@@ -64,6 +64,30 @@ when GraphSim has to pick a neighbor (X measurements, CZ gates), it picks the
 lowest-numbered one. The Python and WebAssembly tests check that the stored
 graph does not depend on the order edges were added in.
 
+## Tests
+
+```
+uv run --group dev pytest      # builds the extension and runs the tests
+uv run --group dev ruff check .
+```
+
+The tests include:
+
+- **Stim comparison** (`tests/test_compare_stim.py`): random Clifford circuits
+  with Pauli measurements run in both GraphSim and
+  [Stim](https://github.com/quantumlib/Stim), which must agree.
+- **Local Clifford names** (`tests/test_local_clifford_mapping.py`): the 24
+  vertex operators checked against products of H and S matrices.
+- **Stabilizer graphs** (`tests/test_stabilizer_graph.py`): states drawn in the
+  notation of Elliott, Eastin and Caves
+  ([quant-ph/0703278](https://arxiv.org/abs/quant-ph/0703278)) and checked
+  against the stored state. These are the same checks as
+  [graphsim-wasm](https://github.com/zhiihan/graphsim-wasm)'s.
+- **Neighbor order** (`tests/test_neighbor_order.py`): the stored graph does
+  not depend on the order edges were added in.
+
+CI runs ruff and pytest on every pull request and on pushes to `master`.
+
 ## Documentation
 
 Documentation regarding the python bindings can be found at:
