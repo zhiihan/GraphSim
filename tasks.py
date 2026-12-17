@@ -10,6 +10,8 @@ def clean(c):
 
 @task
 def build(c):
+    # Clear old builds first, so install finds exactly one wheel.
+    c.run("rm -rf dist")
     c.run("uv build")
 
 
