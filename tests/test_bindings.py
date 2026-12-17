@@ -1,6 +1,7 @@
 import numpy as np
-import graphsim
 import pytest
+
+import graphsim
 
 
 def test_stabilizers_ghz():
