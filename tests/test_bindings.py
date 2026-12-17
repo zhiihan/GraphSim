@@ -87,12 +87,17 @@ def test_adjacency_matrix():
     gr.CZ(0, 1)
     gr.CZ(0, 2)
 
-    assert np.allclose(gr.adjacency_matrix(), np.array([
-        [0, 1, 1, 0],
-        [1, 0, 0, 0],
-        [1, 0, 0, 0],
-        [0, 0, 0, 0],
-    ]))
+    assert np.allclose(
+        gr.adjacency_matrix(),
+        np.array(
+            [
+                [0, 1, 1, 0],
+                [1, 0, 0, 0],
+                [1, 0, 0, 0],
+                [0, 0, 0, 0],
+            ]
+        ),
+    )
 
 
 @pytest.mark.parametrize("id1", ["I", "X", "Y", "Z"])
@@ -159,6 +164,7 @@ def test_out_of_bounds(opname: tuple[str, tuple[int]]):
         getattr(g, opname[0])(*opname[1])
     assert e.type is IndexError
 
+
 def test_auto_expand_edges():
     g = graphsim.GraphRegister(2)
     g.add_edge(2, 4)
@@ -175,16 +181,20 @@ def test_auto_expand_edges():
     assert len(g) == 5
     assert g.adjacency_list() == [set(), set(), {4}, set(), {2}]
 
+
 def test_default_constructor():
     g = graphsim.GraphRegister()
     assert len(g) == 0
     assert g.num_qubits() == 0
 
+
 def test_auto_expand_gates():
     g = graphsim.GraphRegister()
     g.H(3)
     assert len(g) == 4
-    assert g.vop_list()[3] == "IA" # H * H = I (Since QubitVertex initializes with H, H on 3 changes its VOP to H*H = I, i.e., "IA")
+    assert (
+        g.vop_list()[3] == "IA"
+    )  # H * H = I (Since QubitVertex initializes with H, H on 3 changes its VOP to H*H = I, i.e., "IA")
 
     g = graphsim.GraphRegister(2)
     g.CZ(2, 5)
@@ -199,6 +209,7 @@ def test_auto_expand_gates():
     g.VOP(4, graphsim.LocCliffOp("XA"))
     assert g.vop_list()[4] == "XA"
     assert len(g) == 5
+
 
 def test_merge():
     a = graphsim.GraphRegister(5)
@@ -215,14 +226,21 @@ def test_merge():
     b.S(0)
     b.S(0)
     b.S(2)
-    
-    c = a + b # a.merge(b)
 
-    assert np.allclose(b.adjacency_matrix(), c.adjacency_matrix()[-len(b):, -len(b):])
-    assert b.stabilizer_list() == [sign[0]+p[-len(b):] for p, sign in zip(c.stabilizer_list()[-len(b):], b.stabilizer_list(), strict=True)]
-    
-    assert np.allclose(a.adjacency_matrix(), c.adjacency_matrix()[:len(a), :len(a)])
-    assert a.stabilizer_list() == [p[:len(a)+1] for p in c.stabilizer_list()[:len(a)]] # These are different because there is a sign, e.g. '+IXX'
+    c = a + b  # a.merge(b)
+
+    assert np.allclose(b.adjacency_matrix(), c.adjacency_matrix()[-len(b) :, -len(b) :])
+    assert b.stabilizer_list() == [
+        sign[0] + p[-len(b) :]
+        for p, sign in zip(
+            c.stabilizer_list()[-len(b) :], b.stabilizer_list(), strict=True
+        )
+    ]
+
+    assert np.allclose(a.adjacency_matrix(), c.adjacency_matrix()[: len(a), : len(a)])
+    assert a.stabilizer_list() == [
+        p[: len(a) + 1] for p in c.stabilizer_list()[: len(a)]
+    ]  # These are different because there is a sign, e.g. '+IXX'
 
 
 def test_zero_size_register():
@@ -233,21 +251,23 @@ def test_zero_size_register():
     assert gr.adjacency_list() == []
     assert gr.vop_list() == []
     assert gr.adjacency_matrix().shape == (0, 0)
-    
+
     # Check that merge works
     gr2 = graphsim.GraphRegister(2)
     merged = gr + gr2
     assert len(merged) == 2
-    
+
     merged2 = gr2 + gr
     assert len(merged2) == 2
+
 
 def test_negative_size_register():
     with pytest.raises(TypeError):
         graphsim.GraphRegister(-1)
-    
+
     with pytest.raises(TypeError):
         graphsim.GraphRegister(2.5)
+
 
 def test_local_complementation_only_edges():
     # Setup a state 1 - 0 - 2
@@ -257,19 +277,19 @@ def test_local_complementation_only_edges():
     g.H(2)
     g.CZ(0, 1)
     g.CZ(0, 2)
-    
+
     # Save the original VOPs
     original_vops = g.vop_list()
-    
+
     # Perform local complementation on 0
     g.local_complementation(0)
-    
+
     # Check edges: 1 and 2 should now be connected
     assert g.adjacency_list() == [{1, 2}, {0, 2}, {0, 1}]
-    
+
     # Check VOPs: should be unchanged
     assert g.vop_list() == original_vops
-    
+
     # Compare with invert_neighborhood (which adjusts VOPs)
     g2 = graphsim.GraphRegister(3)
     g2.H(0)
@@ -278,11 +298,12 @@ def test_local_complementation_only_edges():
     g2.CZ(0, 1)
     g2.CZ(0, 2)
     g2.invert_neighborhood(0)
-    
+
     # Adjacencies should be the same
     assert g2.adjacency_list() == g.adjacency_list()
     # VOPs should be different (adjusted)
     assert g2.vop_list() != original_vops
+
 
 def test_identity_gate():
     g = graphsim.GraphRegister(2)
