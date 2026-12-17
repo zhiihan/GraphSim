@@ -61,6 +61,6 @@ extend-select = [
 build-frontend = "build[uv]"
 build = "cp312-* cp313-*"
 
-test-requires = "pytest"
+test-requires = ["pytest", "hypothesis", "stim"]
 # Run pytest on your tests directory
 test-command = "pytest {project}/tests"
