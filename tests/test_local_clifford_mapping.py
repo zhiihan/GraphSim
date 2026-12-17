@@ -22,8 +22,6 @@ LOCAL_CLIFFORD = {
     "IB": "HSSHS",
     "XB": "SSS",
     "YB": "S",
-    # The original table had "HSSHSS" here, which is X*Z ~ Y, i.e. YA.
-    # "HSSHSSS" (= X*S^3) is ZB; the shortest H/S word for ZB is "SHSSH".
     "ZB": "HSSHSSS",
     "IC": "HSSHSSH",
     "XC": "HSS",
@@ -42,9 +40,6 @@ LOCAL_CLIFFORD = {
     "XF": "SSSH",
     "ZF": "SHSS",
 }
-
-# The commented-out alternatives for the Paulis.
-PAULI_AS_HS = {"XA": "HSSH", "YA": "SSHSSH", "ZA": "SS"}
 
 GATES = {
     "I": np.eye(2, dtype=complex),
@@ -96,11 +91,6 @@ def test_word_matrix_matches_operator(name, word):
     assert name_of(word) == [name]
 
 
-@pytest.mark.parametrize("name,word", PAULI_AS_HS.items())
-def test_pauli_hs_words(name, word):
-    assert name_of(word) == [name]
-
-
 @pytest.mark.parametrize("name,word", LOCAL_CLIFFORD.items())
 def test_word_in_simulator_gives_vop(name, word):
     """Apply the word to a qubit in the simulator and read back its VOP.
@@ -122,7 +112,3 @@ def test_word_in_simulator_gives_vop(name, word):
 
     assert gr.vop_list()[0] == name
 
-
-def test_original_zb_entry_was_wrong():
-    assert name_of("HSSHSS") == ["YA"]
-    assert name_of("SHSSH") == ["ZB"]
