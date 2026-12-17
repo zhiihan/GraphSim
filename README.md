@@ -30,6 +30,40 @@ then navigate to the `dist/` folder and pip install the wheel.
 uv pip install dist/*.whl
 ```
 
+### WebAssembly (JavaScript)
+
+GraphSim also builds as a WebAssembly ES module for browsers and Node, with the
+same method names as the Python bindings:
+
+```js
+import createGraphSim from "./graphsim.mjs";
+
+const gs = await createGraphSim();
+const gr = new gs.GraphRegister(3);
+gr.H(0); gr.H(1); gr.H(2);
+gr.CZ(0, 1);
+gr.measure(1, 0, "X");          // vertex, forced outcome (-1 = random), basis
+console.log(gr.stabilizer_list());
+gr.delete();                     // registers live in WebAssembly memory
+```
+
+Prebuilt `graphsim.mjs` files are attached to each GitHub release. To build it
+yourself, install [Emscripten](https://emscripten.org/docs/getting_started/)
+and run:
+
+```
+wasm/build.sh        # writes wasm/dist/graphsim.mjs
+node wasm/test.mjs   # checks it against tests/fixtures/determinism.json
+```
+
+### Same results on every platform
+
+Every build (Linux, macOS, Windows, WebAssembly) produces the identical graph
+and vertex operators for the same operations, not just an equivalent state:
+when GraphSim has to pick a neighbor (X measurements, CZ gates), it picks the
+lowest-numbered one. `tests/fixtures/determinism.json` pins this, and both the
+Python and WebAssembly tests check it.
+
 ## Documentation
 
 Documentation regarding the python bindings can be found at:

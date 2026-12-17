@@ -287,3 +287,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# WebAssembly build output
+wasm/dist/

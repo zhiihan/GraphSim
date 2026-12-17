@@ -7,6 +7,22 @@
 #include <utility>
 #include <algorithm>
 
+//! Lowest-numbered neighbor of a vertex, skipping 'avoid' if any other
+//! neighbor exists. Picking by index (instead of hash-set iteration order)
+//! makes the resulting graph the same on every platform and standard library.
+static VertexIndex lowest_neighbor(const unordered_set<VertexIndex> &nbs,
+                                   VertexIndex avoid) {
+    VertexIndex best = 0;
+    bool found = false;
+    for (VertexIndex n : nbs) {
+        if (n != avoid && (!found || n < best)) {
+            best = n;
+            found = true;
+        }
+    }
+    return found ? best : avoid;
+}
+
 //! Random coin toss. Change here to insert your favorite RNG.
 int bool_rand() {
     static mt19937 gen(random_device{}());
@@ -436,7 +452,8 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     }
     DBGOUT("gXm" << v << "," << res << " ");
     DBGOUT("forced: " << force << endl);
-    VertexIndex vb = *vertices[v].neighbors.begin(); // the choosen vertex
+    // the chosen vertex (lowest index, so the result is platform-independent)
+    VertexIndex vb = lowest_neighbor(vertices[v].neighbors, v);
     // D cerr << "vb = " << vb << endl;
     //  preparation step: store the neighborhood of v and vb
     unordered_set<VertexIndex> vn = vertices[v].neighbors;
@@ -598,16 +615,9 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
     if (vertices[v].neighbors.size() == 0) {
         cerr << "remove_byprod_op: called with isolated vertex. Aborting.\n";
     }
-    // This will be the swapping partner:
-    VertexIndex vb = *vertices[v].neighbors.begin();
-    if (vb == avoid) {
-        // Is there an alternative to 'avoid'? If so, use it.
-        VtxIdxIter vbi = vertices[v].neighbors.begin();
-        vbi++;
-        if (vbi != vertices[v].neighbors.end()) {
-            vb = *vbi;
-        }
-    }
+    // This will be the swapping partner: the lowest-numbered neighbor other
+    // than 'avoid', or 'avoid' itself if it is the only neighbor.
+    VertexIndex vb = lowest_neighbor(vertices[v].neighbors, avoid);
 #ifdef DEBUGOUTPUT
     DBGOUT("remove_byprod_op called: (v, avoid, vb):\n");
     print_adj_list_line(cout, v);

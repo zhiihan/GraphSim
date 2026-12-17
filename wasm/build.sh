@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Compile GraphSim to WebAssembly with Emscripten.
+# Requires em++ on PATH (https://emscripten.org/docs/getting_started/).
+# Output: wasm/dist/graphsim.mjs (ES module, .wasm embedded) and graphsim.d.mts.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/src"
+OUT="$ROOT/wasm/dist"
+mkdir -p "$OUT"
+cd "$OUT"
+
+# -DNDEBUG matches the Python wheels (release build, asserts off).
+em++ -O3 -std=c++17 -DNDEBUG \
+  -I "$SRC" \
+  "$SRC/bindings_wasm.cpp" "$SRC/graphsim.cpp" "$SRC/loccliff.cpp" "$SRC/stabilizer.cpp" \
+  -lembind \
+  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createGraphSim \
+  -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 \
+  -sENVIRONMENT=web,worker,node \
+  --emit-tsd graphsim.d.mts \
+  -o graphsim.mjs
+
+echo "Built $OUT/graphsim.mjs"
