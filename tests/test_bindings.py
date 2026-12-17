@@ -107,35 +107,6 @@ def test_apply_local_op(id1: str, id2: str):
     assert g.vop_list()[0] == local_op_id
 
 
-# Skipping because don't know why cibuildwheel takes so long to install stim
-@pytest.mark.skip
-def test_vs_stim():
-    import stim
-
-    gr = graphsim.GraphRegister(2)
-    gr.H(0)
-    gr.S(0)
-    gr.CX(0, 1)
-    gr.S(0)
-    gr.S(0)
-
-    stab_list = (
-        stim.Circuit("""
-    H 0
-    S 0
-    CX 0 1
-    S 0
-    S 0
-    """)
-        .to_tableau()
-        .to_stabilizers()
-    )
-
-    stab_list = list(map(str, stab_list))
-
-    assert gr.stabilizer_list() == stab_list
-
-
 def test_remove_edge():
     g = graphsim.GraphRegister(2)
     g.H(0)
