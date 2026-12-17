@@ -53,7 +53,7 @@ and run:
 
 ```
 wasm/build.sh        # writes wasm/dist/graphsim.mjs
-node wasm/test.mjs   # checks it against tests/fixtures/determinism.json
+node wasm/test.mjs   # tests the built module
 ```
 
 ### Same results on every platform
@@ -61,8 +61,8 @@ node wasm/test.mjs   # checks it against tests/fixtures/determinism.json
 Every build (Linux, macOS, Windows, WebAssembly) produces the identical graph
 and vertex operators for the same operations, not just an equivalent state:
 when GraphSim has to pick a neighbor (X measurements, CZ gates), it picks the
-lowest-numbered one. `tests/fixtures/determinism.json` pins this, and both the
-Python and WebAssembly tests check it.
+lowest-numbered one. The Python and WebAssembly tests check that the stored
+graph does not depend on the order edges were added in.
 
 ## Documentation
 

@@ -41,7 +41,7 @@ jobs:
           source "$HOME/emsdk/emsdk_env.sh"
           wasm/build.sh
 
-      - name: Test against the shared fixture
+      - name: Test the WebAssembly module
         run: node wasm/test.mjs
 
       - name: Upload artifact
