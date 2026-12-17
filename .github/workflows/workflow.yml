@@ -2,7 +2,13 @@ name: Build Wheels
 
 on:
   push:
-    branches: [ main ]
+    branches: [ master ]
+  pull_request:
+    paths:
+      - "src/**"
+      - "CMakeLists.txt"
+      - "pyproject.toml"
+      - ".github/workflows/workflow.yml"
   release:
     types: [published]
   workflow_dispatch:
@@ -30,7 +36,6 @@ jobs: # <--- CRITICAL: All jobs must be under this key
         uses: pypa/cibuildwheel@v4.1.0
         env:
           CIBW_ENVIRONMENT_WINDOWS: "UV_LINK_MODE=copy TMPDIR='C:\\temp' TEMP='C:\\temp' TMP='C:\\temp'"
-          CIBW_BUILD: "cp310-* cp311-* cp312-*"
           CIBW_SKIP: "*-win32 *-manylinux_i686"
           CIBW_CONFIG_SETTINGS: "cmake.define.Python_EXECUTABLE={python}"
           CIBW_BEFORE_BUILD_WINDOWS: "if not exist C:\\temp mkdir C:\\temp"
@@ -45,10 +50,9 @@ jobs: # <--- CRITICAL: All jobs must be under this key
   publish:
     needs: [build_wheels]
     runs-on: ubuntu-latest
-    # This checks if the workflow was triggered by a release
-    if: >-
-      (github.event_name == 'release' && github.event.action == 'published') ||
-      github.event_name == 'workflow_dispatch'
+    # Publish only when a release is published. Push and manual runs build
+    # and test the wheels without uploading them, so they work as a dry run.
+    if: github.event_name == 'release' && github.event.action == 'published'
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
