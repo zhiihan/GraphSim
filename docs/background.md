@@ -56,6 +56,9 @@ Graph states and local Cliffords:
   action of Clifford operators on stabilizer states*,
   [arXiv:quant-ph/0703278](https://arxiv.org/abs/quant-ph/0703278). The test
   suite uses its notation for stabilizer states.
+- T. Hsieh, Y. Lim and H. Wang, *Improved graph formalism for quantum circuit
+  simulation*, [arXiv:2109.10210](https://arxiv.org/abs/2109.10210). The
+  reduced and canonical forms in [Canonical forms](canonical.md).
 
 Circuits and noise:
 
