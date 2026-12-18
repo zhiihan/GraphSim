@@ -55,6 +55,12 @@ Single-qubit gates only change the qubit's VOP, so they are cheap. `CZ` and
 `CX` rewrite the graph near the two qubits. Two-qubit gates need two different
 qubits, and raise `ValueError` otherwise, as Stim does.
 
+### Faster CZ
+
+`CZ` and `CX` can use the O(d) update rules of Hu and Khesin instead. Turn them
+on for one register with `gr.fast_cphase = True`, or for the whole library
+with `graphsim.set_default_fast_cphase(True)`. See [Settings](settings.md).
+
 Gates on a qubit past the end of the register add qubits, in |0⟩, up to
 that index:
 
@@ -243,6 +249,8 @@ differences:
 - `VOP(v, "YC")` takes the name, and `VOP_index(v, 10)` the index.
 - `measure(v, force, basis)` takes all three arguments.
 - `adjacency_list()` returns sorted arrays.
+- `fast_cphase` is a property: `gr.fast_cphase = true`. The library-wide
+  default is `gs.set_default_fast_cphase(true)`.
 - `copy()`, `reduced_form()` and `canonical_form()` return new registers, and
   every register must be freed with `delete()`.
 - There is no `canonical_key()`; compare `vop_list()` and `adjacency_list()` of

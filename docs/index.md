@@ -9,6 +9,7 @@
 graphregister.md
 canonical.md
 circuit.md
+settings.md
 background.md
 ```
 

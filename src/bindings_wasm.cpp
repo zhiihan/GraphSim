@@ -82,6 +82,9 @@ struct Register {
         if (a == b) throw_js("CZ needs two different qubits");
         gr.cphase(a, b);
     }
+    bool get_fast_cphase() const { return gr.fast_cphase; }
+    void set_fast_cphase(bool on) { gr.fast_cphase = on; }
+
     void CX(unsigned c, unsigned t) {
         if (c == t) throw_js("CX needs two different qubits");
         gr.cnot(c, t);
@@ -328,6 +331,7 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("I", &Register::I)
         .function("CZ", &Register::CZ)
         .function("CX", &Register::CX)
+        .property("fast_cphase", &Register::get_fast_cphase, &Register::set_fast_cphase)
         .function("VOP", &Register::vop_name)
         .function("VOP_index", &Register::vop_int)
         .function("measure", &Register::measure)
@@ -348,6 +352,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers());
 
     emscripten::function("supported_gates", &supported_gates_js);
+    emscripten::function("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase);
+    emscripten::function("default_fast_cphase", &GraphRegister::default_fast_cphase);
 
     emscripten::class_<ShotResultJS>("ShotResult")
         .property("measurements", &ShotResultJS::measurements)

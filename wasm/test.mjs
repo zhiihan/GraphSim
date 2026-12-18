@@ -144,6 +144,69 @@ gr.delete();
   }
 }
 
+// fast_cphase: the O(d) CZ rules of arXiv:2109.10210. Same state, so with
+// forced outcomes, every measurement gives the same result either way.
+{
+  const gr = new gs.GraphRegister(2);
+  if (gr.fast_cphase !== false) {
+    failures++;
+    console.error("fast_cphase should default to false");
+  }
+  gr.fast_cphase = true;
+  const copy = gr.copy();
+  if (!copy.fast_cphase) {
+    failures++;
+    console.error("copy lost fast_cphase");
+  }
+  copy.delete();
+  gr.delete();
+
+  // The library-wide default reaches new registers, not existing ones.
+  const before = new gs.GraphRegister(1);
+  gs.set_default_fast_cphase(true);
+  const after = new gs.GraphRegister(1);
+  if (!gs.default_fast_cphase() || !after.fast_cphase || before.fast_cphase) {
+    failures++;
+    console.error("set_default_fast_cphase did not reach new registers only");
+  }
+  gs.set_default_fast_cphase(false);
+  before.delete();
+  after.delete();
+
+  const gates = ["H", "S", "X", "Z", "invert_neighborhood"];
+  for (let seed = 0; seed < 200; seed++) {
+    const random = rng(1000 + seed);
+    const int = (lo, hi) => lo + Math.floor(random() * (hi - lo + 1));
+    const n = int(2, 12);
+    const ops = [];
+    for (let i = int(0, 120); i > 0; i--) {
+      const r = random();
+      const a = int(0, n - 1);
+      let b = int(0, n - 2);
+      if (b >= a) b++;
+      if (r < 0.4) ops.push([gates[int(0, gates.length - 1)], a]);
+      else if (r < 0.85) ops.push([random() < 0.5 ? "CZ" : "CX", a, b]);
+      else ops.push(["measure", a, int(0, 1), "XYZ"[int(0, 2)]]);
+    }
+    for (let q = 0; q < n; q++) ops.push(["measure", q, int(0, 1), "XYZ"[int(0, 2)]]);
+    const outcomes = [false, true].map((fast) => {
+      const gr = new gs.GraphRegister(n);
+      gr.fast_cphase = fast;
+      const out = [];
+      for (const [name, ...args] of ops) {
+        const r = gr[name](...args);
+        if (name === "measure") out.push(r);
+      }
+      gr.delete();
+      return out.join("");
+    });
+    if (outcomes[0] !== outcomes[1]) {
+      failures++;
+      if (failures <= 5) console.error(`seed ${seed}: fast_cphase outcomes ${outcomes[1]} vs ${outcomes[0]}`);
+    }
+  }
+}
+
 function check(ok, msg) {
   if (!ok) {
     failures++;

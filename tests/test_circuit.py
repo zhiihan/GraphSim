@@ -22,9 +22,7 @@ from hypothesis import strategies as st
 import graphsim
 
 SINGLE_QUBIT_GATES = sorted(
-    g.name
-    for g in stim.gate_data().values()
-    if g.is_unitary and g.is_single_qubit_gate
+    g.name for g in stim.gate_data().values() if g.is_unitary and g.is_single_qubit_gate
 )
 TWO_QUBIT_GATES = ["CX", "CY", "CZ", "SWAP"]
 
@@ -89,7 +87,9 @@ def test_generated_circuits_round_trip(task):
 
 
 def test_fuses_like_stim():
-    text = "H 0\nH 1\nDETECTOR rec[-1]\nDETECTOR rec[-1]\nX_ERROR(0.1) 0\nX_ERROR(0.2) 1"
+    text = (
+        "H 0\nH 1\nDETECTOR rec[-1]\nDETECTOR rec[-1]\nX_ERROR(0.1) 0\nX_ERROR(0.2) 1"
+    )
     c = graphsim.Circuit("M 0\n" + text)
     assert len(c) == len(stim.Circuit("M 0\n" + text))
 
@@ -234,7 +234,9 @@ def test_simulate_shot_is_reproducible():
 
 
 def test_shot_result_shapes():
-    c = graphsim.Circuit("H 0\nCX 0 1\nM 0 1\nDETECTOR rec[-1] rec[-2]\nOBSERVABLE_INCLUDE(1) rec[-1]")
+    c = graphsim.Circuit(
+        "H 0\nCX 0 1\nM 0 1\nDETECTOR rec[-1] rec[-2]\nOBSERVABLE_INCLUDE(1) rec[-1]"
+    )
     shot = c.simulate_shot(1)
     assert shot.measurements.dtype == np.bool_
     assert shot.measurements.shape == (2,)
@@ -245,7 +247,9 @@ def test_shot_result_shapes():
 
 
 def test_sampler_shapes():
-    c = graphsim.Circuit("X_ERROR(0.5) 0 1\nM 0 1\nDETECTOR rec[-1]\nOBSERVABLE_INCLUDE(0) rec[-2]")
+    c = graphsim.Circuit(
+        "X_ERROR(0.5) 0 1\nM 0 1\nDETECTOR rec[-1]\nOBSERVABLE_INCLUDE(0) rec[-2]"
+    )
     m = c.compile_sampler(seed=1).sample(7)
     assert m.shape == (7, 2) and m.dtype == np.bool_
     s = c.compile_detector_sampler(seed=1)
@@ -314,12 +318,18 @@ def measured_circuits(draw, max_qubits=6, max_ops=40):
             a, b = draw(pair)
             lines.append(f"{draw(st.sampled_from(TWO_QUBIT_GATES))} {a} {b}")
         elif kind == "m":
-            lines.append(f"{draw(st.sampled_from(['M', 'MX', 'MY']))} {draw(inv)}{draw(qubit)}")
+            lines.append(
+                f"{draw(st.sampled_from(['M', 'MX', 'MY']))} {draw(inv)}{draw(qubit)}"
+            )
         elif kind == "mr":
-            lines.append(f"{draw(st.sampled_from(['MR', 'MRX', 'MRY']))} {draw(inv)}{draw(qubit)}")
+            lines.append(
+                f"{draw(st.sampled_from(['MR', 'MRX', 'MRY']))} {draw(inv)}{draw(qubit)}"
+            )
         elif kind == "pair":
             a, b = draw(pair)
-            lines.append(f"{draw(st.sampled_from(['MXX', 'MYY', 'MZZ']))} {draw(inv)}{a} {b}")
+            lines.append(
+                f"{draw(st.sampled_from(['MXX', 'MYY', 'MZZ']))} {draw(inv)}{a} {b}"
+            )
         else:
             lines.append(f"MPP {product()}")
     return "\n".join(lines)
@@ -399,7 +409,12 @@ def test_resets(basis, prep):
 
 
 @pytest.mark.parametrize(
-    "task", ["surface_code:rotated_memory_z", "surface_code:rotated_memory_x", "repetition_code:memory"]
+    "task",
+    [
+        "surface_code:rotated_memory_z",
+        "surface_code:rotated_memory_x",
+        "repetition_code:memory",
+    ],
 )
 def test_noiseless_generated_circuits_have_no_detection_events(task):
     c = graphsim.Circuit(str(stim.Circuit.generated(task, distance=3, rounds=3)))
@@ -459,7 +474,11 @@ def test_noisy_repetition_code_matches_stim():
         after_reset_flip_probability=0.03,
     )
     shots = 5_000
-    ours = graphsim.Circuit(str(c)).compile_detector_sampler(seed=2).sample(shots, append_observables=True)
+    ours = (
+        graphsim.Circuit(str(c))
+        .compile_detector_sampler(seed=2)
+        .sample(shots, append_observables=True)
+    )
     theirs = c.compile_detector_sampler(seed=2).sample(shots, append_observables=True)
     ma, mb = ours.mean(axis=0), theirs.mean(axis=0)
     p = (ma + mb) / 2

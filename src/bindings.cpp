@@ -133,6 +133,17 @@ PYBIND11_MODULE(_core, m) {
     m.attr("lco_H") = py::cast(lco_H);
     m.attr("lco_S") = py::cast(lco_S);
 
+    m.def("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase, py::arg("on"),
+          R"doc(
+          Set whether new registers use the O(d) CZ rules (GraphRegister.fast_cphase).
+
+          Applies to every GraphRegister created afterwards, including the ones
+          Circuit simulates on. Existing registers and copies keep their own
+          setting. Default False.
+          )doc");
+    m.def("default_fast_cphase", &GraphRegister::default_fast_cphase,
+          "Whether new registers use the O(d) CZ rules. See set_default_fast_cphase.");
+
     py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
         .def(py::init([](VertexIndex num_qubits, int randomize, std::optional<uint64_t> seed) {
                 auto gr = std::make_unique<GraphRegister>(num_qubits, randomize);
@@ -160,6 +171,18 @@ PYBIND11_MODULE(_core, m) {
              "Return an independent copy of the register, generator state included.")
         .def("__copy__", [](const GraphRegister &gr) { return GraphRegister(gr); })
         .def("__deepcopy__", [](const GraphRegister &gr, py::dict) { return GraphRegister(gr); }, py::arg("memo"))
+
+        .def_readwrite("fast_cphase", &GraphRegister::fast_cphase,
+            R"doc(
+            Use the O(d) CZ update rules of Hu and Khesin (arXiv:2109.10210).
+
+            If True, CZ (and CX) use the paper's rules whenever one operand's
+            vertex operator maps Z to +-Z, with d the operands' degree. In the
+            other cases they use the original algorithm. The state is the same
+            either way, but the graph and vertex operators can differ. A new
+            register starts with graphsim.default_fast_cphase() (False unless
+            changed). Copies and merged registers keep their setting.
+            )doc")
 
         .def("merge", &GraphRegister::merge,
              py::arg("other"),
