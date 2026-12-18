@@ -6,6 +6,7 @@
 :maxdepth: 2
 :caption: Contents:
 
+graphregister.md
 circuit.md
 background.md
 api/graphsim.rst

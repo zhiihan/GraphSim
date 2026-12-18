@@ -151,7 +151,8 @@ Documentation regarding the python bindings can be found at:
 
 https://graphsim.readthedocs.io/en/latest/
 
-It includes a guide to `graphsim.Circuit` (`docs/circuit.md`) and a page on
+It includes guides to `graphsim.GraphRegister` (`docs/graphregister.md`) and
+`graphsim.Circuit` (`docs/circuit.md`), and a page on
 the C++ core with references (`docs/background.md`). The generated 2005
 documentation that used to live in `legacy_docs/` is in the git history.
 
