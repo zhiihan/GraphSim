@@ -47,8 +47,33 @@ jobs: # <--- CRITICAL: All jobs must be under this key
           name: cibw-wheels-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
 
+  build_sdist:
+    name: Build source package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Build sdist
+        run: uv build --sdist
+
+      - name: Install the sdist and run the tests
+        run: |
+          uv venv /tmp/sdist-venv
+          VIRTUAL_ENV=/tmp/sdist-venv uv pip install dist/*.tar.gz pytest hypothesis stim
+          /tmp/sdist-venv/bin/python -m pytest tests
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+
   publish:
-    needs: [build_wheels]
+    needs: [build_wheels, build_sdist]
     runs-on: ubuntu-latest
     # Publish only when a release is published. Push and manual runs build
     # and test the wheels without uploading them, so they work as a dry run.
@@ -57,8 +82,8 @@ jobs: # <--- CRITICAL: All jobs must be under this key
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
-          # This pattern matches all "cibw-wheels-*" artifacts and merges them
-          pattern: cibw-wheels-*
+          # Matches the "cibw-wheels-*" artifacts and "cibw-sdist", and merges them
+          pattern: cibw-*
           path: dist
           merge-multiple: true
 
