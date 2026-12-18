@@ -47,6 +47,7 @@ docs = [
   "sphinx-copybutton",
   "sphinx-autodoc-typehints",
   "sphinx-autobuild",
+  "sphinxcontrib-katex",
   "nbsphinx>=0.9.8",
 ]
 
