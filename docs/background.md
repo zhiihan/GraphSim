@@ -27,7 +27,6 @@ the internals.
 | `bindings_wasm.cpp` | JavaScript bindings (Emscripten) |
 | `cphase.tbl`, `multtbl.tbl` | Lookup tables used by the CZ gate and by VOP multiplication |
 | `*.nb` | Mathematica notebooks from the original release, used to derive those tables |
-| `gstest.cpp` | A small C++ program that applies random gates, from the original release |
 
 The original 2005 release shipped generated Doxygen HTML and LaTeX, and a page
 for its SWIG-based Python bindings. Those described an API that has since
