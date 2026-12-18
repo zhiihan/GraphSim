@@ -128,6 +128,11 @@ class GraphRegister {
     /*! Random measurement outcomes. Each register has its own generator, so
     a seeded register gives the same outcomes on every run and platform. */
     std::mt19937_64 rng;
+    /*! If true, cphase first tries the O(d) update rules of Hu and Khesin,
+    arXiv:2109.10210 (see cphase_fast). Off by default: the rules give an
+    equivalent state but a different graph and VOps than the original
+    algorithm. */
+    bool fast_cphase;
     GraphRegister(VertexIndex numQubits = 0, int randomize = -1);
     void seed(uint64_t s);
     int random_bit();
@@ -142,6 +147,7 @@ class GraphRegister {
     void bitflip(VertexIndex v);
     void phaseflip(VertexIndex v);
     void cphase(VertexIndex v1, VertexIndex v2);
+    bool cphase_fast(VertexIndex v1, VertexIndex v2);
     void cnot(VertexIndex vc, VertexIndex vt);
     int measure(VertexIndex v, LocCliffOp basis = lco_Z,
                 bool *determined = NULL, int force = -1);

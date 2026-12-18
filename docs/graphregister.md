@@ -55,6 +55,28 @@ Single-qubit gates only change the qubit's VOP, so they are cheap. `CZ` and
 `CX` rewrite the graph near the two qubits. Two-qubit gates need two different
 qubits, and raise `ValueError` otherwise, as Stim does.
 
+### Faster CZ
+
+Set `fast_cphase` to use the CZ update rules of Hu and Khesin,
+[arXiv:2109.10210](https://arxiv.org/abs/2109.10210) (Section IV, Table I):
+
+```python
+gr = graphsim.GraphRegister(100)
+gr.fast_cphase = True
+```
+
+A CZ conjugates Z through each operand's VOP. When one operand's VOP maps Z
+to ±Z, the rules only toggle edges at that operand, in O(d) for d the
+operands' degree. The original algorithm needs local complementations there,
+each O(d²). In the other cases (both VOPs map Z to X or Y), every method that
+toggles edges needs O(d²) (Theorem IV.2 of the paper), so `CZ` falls back to
+the original algorithm.
+
+The state is the same either way, but the graph and VOPs can differ, so
+`fast_cphase` is off by default. Copies, merged registers and registers grown
+by a gate keep the setting. In random circuits on dense graphs it ran about
+4 to 6 times faster; on sparse graphs the difference is small.
+
 Gates on a qubit past the end of the register add qubits, in |0⟩, up to
 that index:
 
@@ -223,6 +245,7 @@ differences:
 - `VOP(v, "YC")` takes the name, and `VOP_index(v, 10)` the index.
 - `measure(v, force, basis)` takes all three arguments.
 - `adjacency_list()` returns sorted arrays.
+- `fast_cphase` is a property: `gr.fast_cphase = true`.
 - `copy()` returns an independent register, and every register must be freed
   with `delete()`.
 

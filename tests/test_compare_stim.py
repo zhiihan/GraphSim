@@ -1,3 +1,4 @@
+import pytest
 import stim
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -22,8 +23,9 @@ import graphsim
 STIM_NAME = {gate: gate.lower() for gate in SINGLE_GATES + PAIR_GATES}
 
 
-def run_both(n, ops):
+def run_both(n, ops, fast_cphase=False):
     gr = graphsim.GraphRegister(n)  # all qubits start in |0>, as in Stim
+    gr.fast_cphase = fast_cphase
     sim = stim.TableauSimulator()
     sim.set_num_qubits(n)
     for name, *args in ops:
@@ -56,19 +58,22 @@ def assert_same_state(gr, sim, n):
         assert sim.peek_observable_expectation(stim.PauliString(g)) == 1, g
 
 
+# fast_cphase=True uses the O(d) CZ rules of arXiv:2109.10210 where they apply.
+@pytest.mark.parametrize("fast_cphase", [False, True])
 @settings(max_examples=500)
 @given(circuits())
-def test_random_circuit_matches_stim(case):
+def test_random_circuit_matches_stim(fast_cphase, case):
     n, ops = case
-    gr, sim = run_both(n, ops)
+    gr, sim = run_both(n, ops, fast_cphase)
     assert_same_state(gr, sim, n)
 
 
+@pytest.mark.parametrize("fast_cphase", [False, True])
 @settings(max_examples=20, deadline=None)
 @given(circuits(min_qubits=30, max_qubits=60, min_ops=500, max_ops=1500))
-def test_large_random_circuit_matches_stim(case):
+def test_large_random_circuit_matches_stim(fast_cphase, case):
     n, ops = case
-    gr, sim = run_both(n, ops)
+    gr, sim = run_both(n, ops, fast_cphase)
     assert_same_state(gr, sim, n)
 
 

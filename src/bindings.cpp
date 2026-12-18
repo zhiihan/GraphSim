@@ -155,6 +155,17 @@ PYBIND11_MODULE(_core, m) {
             )doc"
         )
 
+        .def_readwrite("fast_cphase", &GraphRegister::fast_cphase,
+            R"doc(
+            Use the O(d) CZ update rules of Hu and Khesin (arXiv:2109.10210).
+
+            If True, CZ (and CX) use the paper's rules whenever one operand's
+            vertex operator maps Z to +-Z, with d the operands' degree. In the
+            other cases they use the original algorithm. The state is the same
+            either way, but the graph and vertex operators can differ. Default
+            False. Copies and merged registers keep the setting.
+            )doc")
+
         .def("merge", &GraphRegister::merge,
              py::arg("other"),
              "Merge another GraphRegister with this one, returning a new combined register.")

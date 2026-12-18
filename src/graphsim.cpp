@@ -31,7 +31,7 @@ from std::random_device. Call seed() for reproducible outcomes. If randomize
 randomize, as in the original release (useful to get different seeds in
 parallel runs). */
 GraphRegister::GraphRegister(VertexIndex numQubits, int randomize)
-    : vertices(numQubits) {
+    : vertices(numQubits), fast_cphase(false) {
     if (randomize > -1) {
         rng.seed((uint64_t)time(NULL) + (uint64_t)randomize);
     } else {
@@ -48,7 +48,8 @@ int GraphRegister::random_bit() { return (int)(rng() >> 63); }
 
 //! Copy constructor
 /*! Clones a register */
-GraphRegister::GraphRegister(const GraphRegister &gr) : vertices(gr.vertices), rng(gr.rng) {}
+GraphRegister::GraphRegister(const GraphRegister &gr)
+    : vertices(gr.vertices), rng(gr.rng), fast_cphase(gr.fast_cphase) {}
 
 //! Merge another quantum register with this one, returning a new combined register.
 GraphRegister GraphRegister::merge(const GraphRegister &other) const {
@@ -302,6 +303,9 @@ void GraphRegister::cphase(VertexIndex v1, VertexIndex v2) {
     print_adj_list_line(cout, v1);
     print_adj_list_line(cout, v2);
 #endif
+    if (fast_cphase && cphase_fast(v1, v2)) {
+        return;
+    }
     ConnectionInfo ci = getConnectionInfo(v1, v2);
 
     if (ci.non1) {
@@ -320,6 +324,75 @@ void GraphRegister::cphase(VertexIndex v1, VertexIndex v2) {
         remove_byprod_op(v1, v2);
     }
     cphase_with_table(v1, v2);
+}
+
+//! Try to apply a CZ with the O(d) update rules of Hu and Khesin.
+/*! Write the state as C|G>, with C the product of the VOps. Then
+CZ C|G> = C (1/2)((I + P_1) + (I - P_1) Q_2)|G>, where P = C_1^dag Z C_1 and
+Q = C_2^dag Z C_2 are Paulis up to sign (arXiv:2109.10210, Section IV). If P
+or Q is +-Z, Table I there gives the new graph by toggling only edges at one
+operand, so the update takes O(d) for d the operands' degree:
+
+  (Z, Z): CZ_{1,2} |G>
+  (Z, X): prod_{x in N(2)} CZ_{1,x} |G>
+  (Z, Y): S_1 Z_1 prod_{x in N(2) + {2}} CZ_{1,x} |G>
+
+where CZ_{x,x} means Z_x. A sign on P multiplies the result by Q_2, and a
+sign on Q multiplies it by P_1. The local operators on the left are absorbed
+into the VOps.
+
+Returns false, changing nothing, if neither P nor Q is +-Z: then every
+update needs O(d^2) edge toggles (Theorem IV.2 there), and cphase uses the
+original algorithm. Requires v1 != v2, both in range. */
+bool GraphRegister::cphase_fast(VertexIndex v1, VertexIndex v2) {
+    assert(v1 != v2 && v1 < vertices.size() && v2 < vertices.size());
+    LocCliffOp p = lco_Z;
+    LocCliffOp q = lco_Z;
+    bool p_neg = p.conjugate(vertices[v1].byprod.herm_adjoint()) == rp_m1;
+    bool q_neg = q.conjugate(vertices[v2].byprod.herm_adjoint()) == rp_m1;
+    // a is an operand whose Pauli is Z; b is the other one, with Pauli r.
+    VertexIndex a, b;
+    LocCliffOp r = lco_Z;
+    if (p == lco_Z) {
+        a = v1;
+        b = v2;
+        r = q;
+    } else if (q == lco_Z) {
+        a = v2;
+        b = v1;
+        r = p;
+    } else {
+        return false;
+    }
+    // Signs: (I + P) + (I - P) Q is symmetric in P and Q, and flipping the
+    // sign of one of them multiplies the state by the other.
+    if (p_neg) {
+        vertices[v2].byprod = vertices[v2].byprod * q;
+    }
+    if (q_neg) {
+        vertices[v1].byprod = vertices[v1].byprod * p;
+    }
+    if (r == lco_Z) {
+        toggle_edge(a, b);
+        return true;
+    }
+    // r is X or Y: CZ_{a,x} for every neighbor x of b (Z_a if x == a) ...
+    const unordered_set<VertexIndex> nb = vertices[b].neighbors;
+    LocCliffOp d = lco_Id;
+    for (VertexIndex x : nb) {
+        if (x == a) {
+            d = lco_Z;
+        } else {
+            toggle_edge(a, x);
+        }
+    }
+    if (r == lco_Y) {
+        // ... and for Y also CZ_{a,b}, then S_a Z_a.
+        toggle_edge(a, b);
+        d = lco_S * lco_Z * d;
+    }
+    vertices[a].byprod = vertices[a].byprod * d;
+    return true;
 }
 
 //! Do a controlled not gate between the vertices vc (control) and vt (target).
