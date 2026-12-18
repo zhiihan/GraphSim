@@ -151,6 +151,10 @@ Documentation regarding the python bindings can be found at:
 
 https://graphsim.readthedocs.io/en/latest/
 
+It includes a guide to `graphsim.Circuit` (`docs/circuit.md`) and a page on
+the C++ core with references (`docs/background.md`). The generated 2005
+documentation that used to live in `legacy_docs/` is in the git history.
+
 ## License
 
 This code is not actively supported or maintained, but pull requests for minor bug fixes will be accepted.
@@ -167,8 +171,6 @@ This code is not actively supported or maintained, but pull requests for minor b
 >      S. Anders, H. J. Briegel:
 >      Fast Simulation of Stabilizer Circuits using a Graph State Formalism
 >      quant-ph/0504117
-> - the documentation of the C++ library in doc/html/index.html
-> - the documentation of the Python bindings in doc/graphsim_py.html
 > - the file COPYING for the text of the GPL
 >
 > If you use this paper for scientific work, please cite the paper 
