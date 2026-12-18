@@ -11,10 +11,12 @@ underneath.
 A register stores its state as a graph plus one local Clifford operator per
 qubit, the vertex operator (VOP):
 
-|ψ⟩ = (VOP₀ ⊗ VOP₁ ⊗ … ⊗ VOPₙ₋₁) |G⟩
+$$
+|\psi\rangle = (\mathrm{VOP}_0 \otimes \mathrm{VOP}_1 \otimes \dots \otimes \mathrm{VOP}_{n-1}) |G\rangle
+$$
 
-where |G⟩ is the graph state of the graph G: |+⟩ on every vertex and a CZ on
-every edge. Every stabilizer state can be written this way. The three ways to
+where $|G\rangle$ is the graph state of the graph $G$: $|+\rangle$ on every
+vertex and a CZ on every edge. Every stabilizer state can be written this way. The three ways to
 look at it are:
 
 ```python
@@ -26,8 +28,8 @@ gr.vop_list()           # ['YC', 'YC', 'YC']: YC is the Hadamard
 gr.stabilizer_list()    # ['+ZII', '+IZI', '+IIZ']: the state |000>
 ```
 
-A new register starts in |0…0⟩: no edges, and a Hadamard as every vertex
-operator, since H|+⟩ = |0⟩.
+A new register starts in $|0 \dots 0\rangle$: no edges, and a Hadamard as
+every vertex operator, since $H|+\rangle = |0\rangle$.
 
 ## Gates
 
@@ -45,7 +47,7 @@ gr.stabilizer_list()    # ['+XZI', '+ZXZ', '+IZX']
 
 | Method | Gate |
 | --- | --- |
-| `H(v)`, `S(v)`, `X(v)`, `Z(v)` | Hadamard, S = diag(1, i), Pauli X, Pauli Z |
+| `H(v)`, `S(v)`, `X(v)`, `Z(v)` | Hadamard $H$, $S = \mathrm{diag}(1, i)$, Pauli $X$, Pauli $Z$ |
 | `I(v)` (also `Id`, `identity`) | nothing, but grows the register to include `v` |
 | `VOP(v, op)` | any of the 24 local Cliffords, as a {class}`~graphsim.LocCliffOp` (below) |
 | `CZ(a, b)` | controlled-Z |
@@ -57,11 +59,11 @@ qubits, and raise `ValueError` otherwise, as Stim does.
 
 ### Faster CZ
 
-`CZ` and `CX` can use the O(d) update rules of Hu and Khesin instead. Turn them
+`CZ` and `CX` can use the $O(d)$ update rules of Hu and Khesin instead. Turn them
 on for one register with `gr.fast_cphase = True`, or for the whole library
 with `graphsim.set_default_fast_cphase(True)`. See [Settings](settings.md).
 
-Gates on a qubit past the end of the register add qubits, in |0⟩, up to
+Gates on a qubit past the end of the register add qubits, in $|0\rangle$, up to
 that index:
 
 ```python
@@ -75,8 +77,8 @@ There is no `Y` or `S_DAG` method. Apply them with `VOP`, or use a
 
 ## Measurements
 
-`measure(vertex, force=-1, basis="Z")` measures one qubit in the X, Y or Z
-basis and returns 0 for the +1 eigenvalue and 1 for −1. The qubit is left in
+`measure(vertex, force=-1, basis="Z")` measures one qubit in the $X$, $Y$ or $Z$
+basis and returns 0 for the $+1$ eigenvalue and 1 for $-1$. The qubit is left in
 the eigenstate it was found in, with no edges.
 
 ```python
@@ -127,21 +129,21 @@ ghz.stabilizer_list()                # ['-XIX', '-IXI', '+ZIZ']
 
 | Method | Returns |
 | --- | --- |
-| `stabilizer_list()` | n stabilizer generators as strings, sign first, e.g. `'+XZI'` |
+| `stabilizer_list()` | $n$ stabilizer generators as strings, sign first, e.g. `'+XZI'` |
 | `adjacency_list()` | a list of neighbor sets, one per qubit |
-| `adjacency_matrix()` | an n × n NumPy `uint8` array |
+| `adjacency_matrix()` | an $n \times n$ NumPy `uint8` array |
 | `vop_list()` | the VOP names, e.g. `['IA', 'YC']` |
 | `print_adjacency_list()` | each vertex's VOP and neighbors, as text |
 | `num_qubits()`, `len(gr)` | the number of qubits |
 
-`stabilizer_list()` gives one generator per qubit: X on that qubit and Z on its
-neighbors, conjugated by the VOPs. Generators are not unique, so two registers
+`stabilizer_list()` gives one generator per qubit: $X$ on that qubit and $Z$
+on its neighbors, conjugated by the VOPs. Generators are not unique, so two registers
 in the same state can list different generators. To compare states, use
 `canonical_key()` or `canonical_stabilizers()`, from
 [Canonical forms](canonical.md).
 
 The stored graph is the same on every platform for the same operations. When
-GraphSim has to pick a neighbor (in X measurements and CZ gates), it picks the
+GraphSim has to pick a neighbor (in $X$ measurements and CZ gates), it picks the
 lowest-numbered one.
 
 ## Changing the graph directly
@@ -225,17 +227,18 @@ gr.VOP(0, graphsim.LocCliffOp("YB"))   # apply S
 gr.vop_list()                           # ['IF']: S after the starting H
 ```
 
-Each name equals a product of H and S matrices, up to global phase. In the
-table, the rightmost letter acts first, so `HS` means "apply S, then H".
+Each name equals a product of $H$ and $S$ matrices, up to global phase. In
+the table, the rightmost letter acts first, so $HS$ means "apply $S$, then
+$H$".
 
 | Name | Gate | Name | Gate | Name | Gate | Name | Gate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `IA` | I | `XA` | X | `YA` | Y | `ZA` | Z |
-| `IB` | HSSHS | `XB` | S† (SSS) | `YB` | S | `ZB` | HSSHSSS |
-| `IC` | HSSHSSH | `XC` | HSS | `YC` | H | `ZC` | SSH |
-| `ID` | SSSHS | `XD` | SSHSH | `YD` | SHS | `ZD` | HSH |
-| `IE` | SHSH | `XE` | SSHS | `YE` | SSSHSH | `ZE` | HS |
-| `IF` | SH | `XF` | SSSH | `YF` | SHSSHSSH | `ZF` | SHSS |
+| `IA` | $I$ | `XA` | $X$ | `YA` | $Y$ | `ZA` | $Z$ |
+| `IB` | $HSSHS$ | `XB` | $S^\dagger$ ($SSS$) | `YB` | $S$ | `ZB` | $HSSHSSS$ |
+| `IC` | $HSSHSSH$ | `XC` | $HSS$ | `YC` | $H$ | `ZC` | $SSH$ |
+| `ID` | $SSSHS$ | `XD` | $SSHSH$ | `YD` | $SHS$ | `ZD` | $HSH$ |
+| `IE` | $SHSH$ | `XE` | $SSHS$ | `YE` | $SSSHSH$ | `ZE` | $HS$ |
+| `IF` | $SH$ | `XF` | $SSSH$ | `YF` | $SHSSHSSH$ | `ZF` | $SHSS$ |
 
 `tests/test_local_clifford_mapping.py` checks this table against the
 matrices.

@@ -2,12 +2,12 @@
 
 ## How GraphSim works
 
-GraphSim stores an n-qubit stabilizer state as a graph state plus one local
+GraphSim stores an $n$-qubit stabilizer state as a graph state plus one local
 Clifford operator per qubit, the vertex operator (VOP). Every stabilizer state
 can be written this way. Single-qubit Cliffords only change a VOP. A CZ, or a
 Pauli measurement, rewrites the graph near the qubits involved, using local
 complementation to make the VOPs simple enough first. Memory grows with the
-number of edges rather than n², which is what makes large, sparse states
+number of edges rather than $n^2$, which is what makes large, sparse states
 cheap. The algorithm is in Anders and Briegel (below), and
 [GraphRegister](graphregister.md) shows the representation from Python.
 

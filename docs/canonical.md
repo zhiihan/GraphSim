@@ -13,35 +13,35 @@ and draw.
 
 ## The forms
 
-Write the state as (C₀ ⊗ C₁ ⊗ … ⊗ Cₙ₋₁)|G⟩, with Cᵢ the VOP of qubit i.
+Write the state as $(C_0 \otimes C_1 \otimes \dots \otimes C_{n-1})|G\rangle$, with $C_i$ the VOP of qubit $i$.
 
-**Reduced form** (Definition III.1). Every VOP is Cᵢ = cᵢ zᵢ, where zᵢ acts
-first, and:
+**Reduced form** (Definition III.1). Every VOP is $C_i = c_i z_i$, where $z_i$
+acts first, and:
 
-- cᵢ is I, S or H, and zᵢ is I or Z;
-- no edge joins two qubits whose c is H.
+- $c_i$ is $I$, $S$ or $H$, and $z_i$ is $I$ or $Z$;
+- no edge joins two qubits whose $c$ is $H$.
 
 So only six VOPs appear. In GraphSim's names:
 
-| c z | I | Z |
+| $c$ \ $z$ | $I$ | $Z$ |
 | --- | --- | --- |
-| **I** | `IA` | `ZA` |
-| **S** | `YB` | `XB` |
-| **H** | `YC` | `XC` |
+| $I$ | `IA` | `ZA` |
+| $S$ | `YB` | `XB` |
+| $H$ | `YC` | `XC` |
 
 A state can have several reduced forms.
 
 **Canonical form** (Definition III.2). Reduced form, and every neighbor of a
-qubit whose c is H has a higher index.
+qubit whose $c$ is $H$ has a higher index.
 
 The canonical form is unique (Theorem III.4): two registers hold the same
 state, up to global phase, if and only if their canonical forms have the same
-edges and the same VOPs. The number of H's is also fixed by the state: a state
-with k H's in reduced form has 2ⁿ⁻ᵏ nonzero amplitudes in the computational
-basis (Lemma III.3).
+edges and the same VOPs. The number of $H$'s is also fixed by the state: a
+state with $k$ $H$'s in reduced form has $2^{n-k}$ nonzero amplitudes in the
+computational basis (Lemma III.3).
 
 Both forms can be drawn as stabilizer graphs in the notation of Elliott,
-Eastin and Caves: H is a hollow node, S a loop and Z a minus sign.
+Eastin and Caves: $H$ is a hollow node, $S$ a loop and $Z$ a minus sign.
 
 ## Using them
 
@@ -55,7 +55,7 @@ Eastin and Caves: H is a hollow node, S a loop and Z a minus sign.
 | `copy()` | an independent copy of the register |
 
 A GHZ state, as GraphSim stores it after the gates, is reduced but not
-canonical: qubit 1 has an H and a lower neighbor, qubit 0.
+canonical: qubit 1 has an $H$ and a lower neighbor, qubit 0.
 
 ```python
 import graphsim
@@ -102,14 +102,15 @@ counts
 #          (('ZA', 'YC', 'ZA'), ((1, 2),)): 48})
 ```
 
-Measuring qubit 0 of the GHZ state in X leaves it in |+⟩ or |−⟩ (`IA` or
-`ZA`) and qubits 1 and 2 in a Bell pair; the two keys are the two outcomes.
+Measuring qubit 0 of the GHZ state in $X$ leaves it in $|+\rangle$ or
+$|-\rangle$ (`IA` or `ZA`) and qubits 1 and 2 in a Bell pair; the two keys are
+the two outcomes.
 
 ### Canonical stabilizers
 
 `canonical_stabilizers()` gives the stabilizer generators in a form that is
 unique to the state. It puts them in reduced row echelon form, with the
-columns in the order X₀, Z₀, X₁, Z₁, …, as Stim's
+columns in the order $X_0, Z_0, X_1, Z_1, \dots$, as Stim's
 `TableauSimulator.canonical_stabilizers()` does, so the two give the same list
 for the same state. The format is that of `stabilizer_list()`: a sign, then
 one of `I`, `X`, `Y`, `Z` per qubit (Stim writes `_` for `I`).
@@ -131,8 +132,8 @@ sim.cx(0, 1, 0, 2)
 # ['+XXX', '+ZIZ', '+IZZ']
 ```
 
-`canonical_key()` costs O(n d²) for maximum degree d, and
-`canonical_stabilizers()` O(n³), so prefer the key for large registers.
+`canonical_key()` costs $O(n d^2)$ for maximum degree $d$, and
+`canonical_stabilizers()` $O(n^3)$, so prefer the key for large registers.
 
 ### JavaScript
 
@@ -150,44 +151,48 @@ c.delete();
 ## How they are computed
 
 The rewrites only use `invert_neighborhood` (local complementation with
-compensating VOPs) and pivots, which are three of them: x, y, x on an edge
-(x, y). GraphSim's own VOP tables keep track of every change, so the state is
+compensating VOPs) and pivots, which are three of them: $x, y, x$ on an edge
+$(x, y)$. GraphSim's own VOP tables keep track of every change, so the state is
 exact at each step.
 
 It is easiest to follow the VOPs up to Pauli operators. The 24 VOPs fall into
-6 classes, C times a Pauli, named I, S, H, SH, HS and HSH. Up to Paulis:
+6 classes, $C$ times a Pauli, named $I$, $S$, $H$, $SH$, $HS$ and $HSH$. Up to
+Paulis:
 
-- `invert_neighborhood(v)` multiplies v's VOP by HSH, and each neighbor's by
-  S;
-- a pivot on (x, y) multiplies the VOPs of x and y by H, and leaves the rest.
+- `invert_neighborhood(v)` multiplies $v$'s VOP by $HSH$, and each neighbor's
+  by $S$;
+- a pivot on $(x, y)$ multiplies the VOPs of $x$ and $y$ by $H$, and leaves
+  the rest.
 
 `reduce()` then runs three steps. Each has a count that drops every time, so
 each ends:
 
-1. **HS and HSH.** Invert about the qubit: HS becomes S and HSH becomes I. The
-   neighbors gain an S, which keeps I and S within {I, S} and keeps everything
-   else out of it. So {I, S} gains a qubit each time.
-2. **SH.** If the qubit has a neighbor in H or SH, pivot with the lowest one:
-   the qubit becomes S and the neighbor I or S. Otherwise invert about the
-   qubit: it becomes H, and its neighbors, all in {I, S}, stay there. Either
-   way there is one SH fewer.
-3. **H next to H.** Pivot on the edge: both become I.
+1. **$HS$ and $HSH$.** Invert about the qubit: $HS$ becomes $S$ and $HSH$
+   becomes $I$. The neighbors gain an $S$, which keeps $I$ and $S$ within
+   $\{I, S\}$ and keeps everything else out of it. So $\{I, S\}$ gains a qubit
+   each time.
+2. **$SH$.** If the qubit has a neighbor in $H$ or $SH$, pivot with the lowest
+   one: the qubit becomes $S$ and the neighbor $I$ or $S$. Otherwise invert
+   about the qubit: it becomes $H$, and its neighbors, all in $\{I, S\}$, stay
+   there. Either way there is one $SH$ fewer.
+3. **$H$ next to $H$.** Pivot on the edge: both become $I$.
 
-`canonicalize()` adds a step before the last one below. While some qubit x
-with an H has a neighbor below it, take the lowest such neighbor y. It is I or
-S, since the form is reduced. If it is S, invert about x first: x becomes SH,
-y becomes I, and x's other neighbors stay in {I, S}. Then pivot on (x, y): the
-H moves from x to y, and x becomes I or S. The sum of the indices of the H
-qubits drops each time. The number of H's is fixed by the state, so no edge
-between two H's can appear, and the form stays reduced.
+`canonicalize()` adds a step before the last one below. While some qubit $x$
+with an $H$ has a neighbor below it, take the lowest such neighbor $y$. It is
+$I$ or $S$, since the form is reduced. If it is $S$, invert about $x$ first:
+$x$ becomes $SH$, $y$ becomes $I$, and $x$'s other neighbors stay in
+$\{I, S\}$. Then pivot on $(x, y)$: the $H$ moves from $x$ to $y$, and $x$
+becomes $I$ or $S$. The sum of the indices of the $H$ qubits drops each time.
+The number of $H$'s is fixed by the state, so no edge between two $H$'s can
+appear, and the form stays reduced.
 
-Last, the Paulis left over are moved into Z's. Each VOP is now c P for a Pauli
-P = XᵃZᵇ. On a graph state Xᵥ|G⟩ = Z_N(v)|G⟩, and Paulis commute up to a
-global phase, so qubit v gets z = Z to the power b plus the number of
-neighbors with an X.
+Last, the Paulis left over are moved into $Z$'s. Each VOP is now $cP$ for a
+Pauli $P = X^a Z^b$. On a graph state $X_v |G\rangle = Z_{N(v)} |G\rangle$, and
+Paulis commute up to a global phase, so qubit $v$ gets $z = Z^{b + m}$, where
+$m$ is the number of neighbors with an $X$.
 
-Each rewrite toggles O(d²) edges for a maximum degree d, and the total is
-O(n d²), as in the paper. Which qubit to rewrite is always chosen by index, so
+Each rewrite toggles $O(d^2)$ edges for a maximum degree $d$, and the total is
+$O(n d^2)$, as in the paper. Which qubit to rewrite is always chosen by index, so
 the result is the same on every platform.
 
 The paper also gives faster update rules for CZ gates (Section IV). GraphSim
@@ -198,7 +203,7 @@ does not use them; its gates work as before.
 `tests/test_canonical_form.py` runs the forms against
 [Stim](https://github.com/quantumlib/Stim). Random circuits are drawn with
 [Hypothesis](https://hypothesis.readthedocs.io/): single-qubit Cliffords, CZ,
-CX, `invert_neighborhood` and X, Y and Z measurements, run in GraphSim and in a
+CX, `invert_neighborhood` and $X$, $Y$ and $Z$ measurements, run in GraphSim and in a
 Stim `TableauSimulator` side by side, as in `tests/test_compare_stim.py`.
 
 | Test | Checks |

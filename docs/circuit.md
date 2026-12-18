@@ -69,26 +69,29 @@ instructions GraphSim doesn't support yet, raises `ValueError`.
 Arguments follow Stim:
 
 - `M(p)`, `MX(p)`, `MR(p)`, `MXX(p)`, `MPP(p)`: flip the recorded result with
-  probability `p`. The state is not affected.
-- `X_ERROR(p)`: apply X with probability `p`. Likewise for `Y_ERROR` and
+  probability $p$. The state is not affected.
+- `X_ERROR(p)`: apply $X$ with probability $p$. Likewise for `Y_ERROR` and
   `Z_ERROR`.
-- `DEPOLARIZE1(p)`: apply X, Y or Z, each with probability `p/3`.
-- `PAULI_CHANNEL_1(px, py, pz)`: apply X, Y or Z with those probabilities.
+- `DEPOLARIZE1(p)`: apply $X$, $Y$ or $Z$, each with probability $p/3$.
+- `PAULI_CHANNEL_1(px, py, pz)`: apply $X$, $Y$ or $Z$ with probabilities
+  $p_x$, $p_y$ and $p_z$.
 - `DEPOLARIZE2(p)`: apply each of the 15 non-identity two-qubit Paulis with
-  probability `p/15`.
+  probability $p/15$.
 - `PAULI_CHANNEL_2(pix, piy, piz, pxi, pxx, ..., pzz)`: 15 probabilities, in
-  the order IX, IY, IZ, XI, XX, XY, XZ, YI, YX, YY, YZ, ZI, ZX, ZY, ZZ.
-- `E(p) X0 Z1`: apply the whole product with probability `p`.
+  the order $IX$, $IY$, $IZ$, $XI$, $XX$, $XY$, $XZ$, $YI$, $YX$, $YY$, $YZ$,
+  $ZI$, $ZX$, $ZY$, $ZZ$.
+- `E(p) X0 Z1`: apply the whole product with probability $p$.
   `ELSE_CORRELATED_ERROR(q) ...` right after it applies its product with
-  probability `q`, but only if no earlier error in the chain fired.
-- `HERALDED_ERASE(p)`: with probability `p`, apply a uniformly random Pauli
-  (I, X, Y or Z). Either way, record a herald bit saying whether it happened.
+  probability $q$, but only if no earlier error in the chain fired.
+- `HERALDED_ERASE(p)`: with probability $p$, apply a uniformly random Pauli
+  ($I$, $X$, $Y$ or $Z$). Either way, record a herald bit saying whether it
+  happened.
 - `HERALDED_PAULI_CHANNEL_1(pi, px, py, pz)`: the herald fires with
-  probability `pi + px + py + pz`, and then applies I, X, Y or Z according to
-  those probabilities. The herald bit is recorded.
+  probability $p_i + p_x + p_y + p_z$, and then applies $I$, $X$, $Y$ or $Z$
+  according to those probabilities. The herald bit is recorded.
 - `DETECTOR(x, y, t)`, `QUBIT_COORDS(x, y)`, `SHIFT_COORDS(...)`: the
   coordinates are kept and printed. They don't affect the simulation.
-- `OBSERVABLE_INCLUDE(k)`: add the targets' parity to logical observable `k`.
+- `OBSERVABLE_INCLUDE(k)`: add the targets' parity to logical observable $k$.
 
 Every herald bit takes a place in the measurement record, so `rec[-k]` and
 `num_measurements` count them, as in Stim.
@@ -146,7 +149,7 @@ for item in memory:
 ### One shot
 
 {meth}`~graphsim.Circuit.simulate_shot` runs the circuit once on a fresh
-register, with every qubit starting in |0⟩. It returns a
+register, with every qubit starting in $|0\rangle$. It returns a
 {class}`~graphsim.ShotResult`:
 
 | Attribute | Contents |
@@ -196,18 +199,18 @@ Stim's Pauli-frame samplers. For large statistics, sample with Stim on
 
 ## Example: a fusion with photonic noise
 
-Fusing two graph states with a dual-rail type-II fusion measures `X1X2` and
-`Z1Z2` on the two fused qubits. With the fusion biased so that a failure
-still returns `Z1Z2`:
+Fusing two graph states with a dual-rail type-II fusion measures $X_1 X_2$ and
+$Z_1 Z_2$ on the two fused qubits. With the fusion biased so that a failure
+still returns $Z_1 Z_2$:
 
 - **Loss** of a photon is a heralded erasure: `HERALDED_ERASE(p_loss)`.
-- **Fusion failure** loses the `X1X2` outcome but keeps `Z1Z2`:
+- **Fusion failure** loses the $X_1 X_2$ outcome but keeps $Z_1 Z_2$:
   `HERALDED_PAULI_CHANNEL_1(p_fail/2, 0, 0, p_fail/2)`. The herald fires with
-  probability `p_fail`, and half the time it applies Z, which randomises
-  `X1X2` and leaves `Z1Z2` alone.
-- **Partial distinguishability** flips the `X1X2` outcome:
-  `Z_ERROR(p_flip)`, with `p_flip ≈ (1 - V)/2` for Hong–Ou–Mandel
-  visibility `V`.
+  probability $p_\text{fail}$, and half the time it applies $Z$, which
+  randomises $X_1 X_2$ and leaves $Z_1 Z_2$ alone.
+- **Partial distinguishability** flips the $X_1 X_2$ outcome:
+  `Z_ERROR(p_flip)`, with $p_\text{flip} \approx (1 - V)/2$ for Hong–Ou–Mandel
+  visibility $V$.
 
 ```python
 fusion = graphsim.Circuit("""
