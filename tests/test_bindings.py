@@ -310,3 +310,48 @@ def test_identity_gate():
     g = graphsim.GraphRegister(2)
     g.I(4)
     assert len(g) == 5
+
+
+def _random_measurements(gr, n, rounds=40):
+    """Make |+> states, entangle them, and measure in random-looking bases."""
+    out = []
+    for r in range(rounds):
+        for q in range(n):
+            gr.H(q)
+        for q in range(n - 1):
+            gr.CZ(q, q + 1)
+        out.append(gr.measure(r % n, -1, "XYZ"[r % 3]))
+    return out
+
+
+def test_seeded_registers_repeat():
+    a = _random_measurements(graphsim.GraphRegister(5, seed=123), 5)
+    b = _random_measurements(graphsim.GraphRegister(5, seed=123), 5)
+    c = _random_measurements(graphsim.GraphRegister(5, seed=124), 5)
+    assert a == b
+    assert a != c
+
+
+def test_copy_keeps_random_stream():
+    gr = graphsim.GraphRegister(4, seed=9)
+    _random_measurements(gr, 4, rounds=3)
+    clone = gr + graphsim.GraphRegister(0)
+    assert _random_measurements(gr, 4) == _random_measurements(clone, 4)
+
+
+def test_unseeded_registers_differ():
+    runs = {tuple(_random_measurements(graphsim.GraphRegister(5), 5)) for _ in range(5)}
+    assert len(runs) > 1
+
+
+@pytest.mark.parametrize("method", ["CZ", "CX", "add_edge", "toggle_edge"])
+def test_same_qubit_pairs_raise(method):
+    gr = graphsim.GraphRegister(2)
+    with pytest.raises(ValueError):
+        getattr(gr, method)(1, 1)
+
+
+def test_del_edge_on_same_qubit_does_nothing():
+    gr = graphsim.GraphRegister(2)
+    gr.del_edge(1, 1)
+    assert gr.adjacency_list() == [set(), set()]

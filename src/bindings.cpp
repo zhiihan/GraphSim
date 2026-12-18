@@ -1,6 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
+#include <optional>
 #include <sstream>
 
 #include "graphsim.h"
@@ -132,12 +133,26 @@ PYBIND11_MODULE(_core, m) {
     m.attr("lco_S") = py::cast(lco_S);
 
     py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
-        .def(py::init([](VertexIndex num_qubits, int randomize) {
-                return std::make_unique<GraphRegister>(num_qubits, randomize);
+        .def(py::init([](VertexIndex num_qubits, int randomize, std::optional<uint64_t> seed) {
+                auto gr = std::make_unique<GraphRegister>(num_qubits, randomize);
+                if (seed) gr->seed(*seed);
+                return gr;
             }),
             py::arg("num_qubits") = 0,
             py::arg("randomize") = -1,
-            "Initialize a quantum register with 'num_qubits' qubits."
+            py::kw_only(),
+            py::arg("seed") = py::none(),
+            R"doc(
+            Initialize a quantum register with 'num_qubits' qubits, all in |0>.
+
+            Args:
+                num_qubits (int): The number of qubits.
+                randomize (int): Kept from the original release. If >= 0 and no seed is
+                    given, seed the generator with the current time plus this value.
+                seed (int | None): Seed for random measurement outcomes, in range(2**64).
+                    The same seed gives the same outcomes on every run and platform.
+                    None seeds from the operating system.
+            )doc"
         )
 
         .def("merge", &GraphRegister::merge,
@@ -155,17 +170,31 @@ PYBIND11_MODULE(_core, m) {
              "Return the number of qubits in the register.")
 
         // Edge operations
-        .def("add_edge", &GraphRegister::add_edge, "Add an edge between two vertices.")
-        .def("del_edge", &GraphRegister::del_edge, "Delete an edge between two vertices.")
-        .def("toggle_edge", &GraphRegister::toggle_edge, "Toggle an edge between two vertices.")
+        .def("add_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("Cannot add a self-loop.");
+            gr.add_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Add an edge between two vertices.")
+        .def("del_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a != b) gr.del_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Delete an edge between two vertices.")
+        .def("toggle_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("Cannot toggle a self-loop.");
+            gr.toggle_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Toggle an edge between two vertices.")
 
         // Quantum gates
         .def("H", &GraphRegister::hadamard, "Apply Hadamard gate to a vertex.")
         .def("S", &GraphRegister::phaserot, "Apply Phase rotation (S gate) to a vertex.")
         .def("X", &GraphRegister::bitflip, "Apply Bit flip (X gate) to a vertex.")
         .def("Z", &GraphRegister::phaseflip, "Apply Phase flip (Z gate) to a vertex.")
-        .def("CZ", &GraphRegister::cphase, "Apply Controlled-Phase (CZ) gate between two vertices.")
-        .def("CX", &GraphRegister::cnot, "Apply Controlled-NOT (CX) gate between control and target vertices.")
+        .def("CZ", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("CZ needs two different qubits.");
+            gr.cphase(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Apply Controlled-Phase (CZ) gate between two vertices.")
+        .def("CX", [](GraphRegister &gr, VertexIndex c, VertexIndex t) {
+            if (c == t) throw py::value_error("CX needs two different qubits.");
+            gr.cnot(c, t);
+        }, py::arg("control"), py::arg("target"), "Apply Controlled-NOT (CX) gate between control and target vertices.")
         .def("I", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")
         .def("Id", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")
         .def("identity", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")

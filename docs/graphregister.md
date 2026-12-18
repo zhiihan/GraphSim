@@ -53,7 +53,7 @@ gr.stabilizer_list()    # ['+XZI', '+ZXZ', '+IZX']
 
 Single-qubit gates only change the qubit's VOP, so they are cheap. `CZ` and
 `CX` rewrite the graph near the two qubits. Two-qubit gates need two different
-qubits.
+qubits, and raise `ValueError` otherwise, as Stim does.
 
 Gates on a qubit past the end of the register add qubits, in |0⟩, up to
 that index:
@@ -86,11 +86,27 @@ ghz.stabilizer_list()            # ['+ZII', '+IZI', '+IIZ'] or ['-ZII', '-IZI', 
 
 When the outcome is random, `force=0` or `force=1` picks it. When the state
 determines the outcome, `force` is ignored and the determined outcome is
-returned. Forcing outcomes is how to make a run reproducible: the random
-outcomes of `measure` come from a generator that can't be seeded. (The
-`randomize` constructor argument is from the original release and doesn't
-affect outcomes.) {meth}`graphsim.Circuit.simulate_shot` takes a seed and
-does this for you.
+returned.
+
+Random outcomes come from a generator that belongs to the register. Give a
+seed to make them reproducible: the same seed and the same operations give the
+same outcomes on every run and platform. Copies and merges carry on from the
+original register's generator state.
+
+```python
+def run(seed):
+    gr = graphsim.GraphRegister(3, seed=seed)
+    gr.H(0)
+    gr.CX(0, 1)
+    gr.CX(0, 2)
+    return [gr.measure(q, basis="X") for q in range(3)]
+
+run(seed=42) == run(seed=42)      # True
+```
+
+Without a seed, the generator is seeded from the operating system. (The
+`randomize` argument is from the original release: given a value of 0 or
+more, and no seed, it seeds with the current time plus that value.)
 
 ```python
 ghz = graphsim.GraphRegister(3)
@@ -130,7 +146,7 @@ These methods work on the stored representation rather than applying a gate:
 | --- | --- | --- |
 | `invert_neighborhood(v)` | local complementation on `v`, with VOPs adjusted to compensate | unchanged |
 | `local_complementation(v)` | toggle every edge between neighbors of `v`; VOPs unchanged | changed |
-| `add_edge(a, b)`, `del_edge(a, b)`, `toggle_edge(a, b)` | edit one edge; VOPs unchanged | changed |
+| `add_edge(a, b)`, `del_edge(a, b)`, `toggle_edge(a, b)` | edit one edge; VOPs unchanged (self-loops raise `ValueError`) | changed |
 
 `invert_neighborhood` gives another way to write the same state, which is how
 GraphSim simplifies VOPs before a CZ. The others are for building states from
@@ -203,6 +219,7 @@ matrices.
 The WebAssembly module's `GraphRegister` has the same methods, with a few
 differences:
 
+- `new gs.GraphRegister(n, seed)` takes the seed as a second argument.
 - `VOP(v, "YC")` takes the name, and `VOP_index(v, 10)` the index.
 - `measure(v, force, basis)` takes all three arguments.
 - `adjacency_list()` returns sorted arrays.
@@ -210,7 +227,7 @@ differences:
   with `delete()`.
 
 ```js
-const gr = new gs.GraphRegister(3);
+const gr = new gs.GraphRegister(3, 42);   // seeded
 gr.H(0); gr.H(1); gr.H(2);
 gr.CZ(0, 1);
 gr.measure(1, -1, "X");

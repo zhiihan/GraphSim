@@ -121,6 +121,29 @@ for (const bad of [() => gr.measure(9, -1, "Z"), () => gr.CZ(0, 0), () => gr.VOP
 }
 gr.delete();
 
+// A seeded register repeats its random outcomes.
+{
+  const run = (seed) => {
+    const gr = new gs.GraphRegister(4, seed);
+    const out = [];
+    for (let r = 0; r < 30; r++) {
+      for (let q = 0; q < 4; q++) gr.H(q);
+      for (let q = 0; q < 3; q++) gr.CZ(q, q + 1);
+      out.push(gr.measure(r % 4, -1, "XYZ"[r % 3]));
+    }
+    gr.delete();
+    return out.join("");
+  };
+  if (run(5) !== run(5)) {
+    failures++;
+    console.error("seeded registers gave different outcomes");
+  }
+  if (run(5) === run(6)) {
+    failures++;
+    console.error("different seeds gave the same outcomes");
+  }
+}
+
 // ---- Circuit (Stim subset) ----
 function check(ok, msg) {
   if (!ok) {

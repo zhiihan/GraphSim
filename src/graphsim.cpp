@@ -23,30 +23,32 @@ static VertexIndex lowest_neighbor(const unordered_set<VertexIndex> &nbs,
     return found ? best : avoid;
 }
 
-//! Random coin toss. Change here to insert your favorite RNG.
-int bool_rand() {
-    static mt19937 gen(random_device{}());
-    static bernoulli_distribution dist(0.5);
-    return dist(gen);
-}
-
 //! Instantiate a quantum register with 'numQubits' qubits, initally all in
 //! state |0>.
-/*! If randomize > -1 the RNG will be seeded with the current time plus the
-value of randomize. (Otherwise, it is not seeded.) That the value of randomize
-is added to the seed is useful in parallel processing settings where you want to
-ensure different seeds. (If you call this from Python, remember, that Python's
-RNG is not seeded.) */
+/*! Random measurement outcomes come from the register's own generator, seeded
+from std::random_device. Call seed() for reproducible outcomes. If randomize
+> -1 the generator is instead seeded with the current time plus the value of
+randomize, as in the original release (useful to get different seeds in
+parallel runs). */
 GraphRegister::GraphRegister(VertexIndex numQubits, int randomize)
     : vertices(numQubits) {
     if (randomize > -1) {
-        srand(time(NULL) + randomize);
+        rng.seed((uint64_t)time(NULL) + (uint64_t)randomize);
+    } else {
+        random_device rd;
+        rng.seed(((uint64_t)rd() << 32) ^ (uint64_t)rd());
     }
 }
 
+//! Seed the generator used for random measurement outcomes.
+void GraphRegister::seed(uint64_t s) { rng.seed(s); }
+
+//! Random coin toss for measurement outcomes.
+int GraphRegister::random_bit() { return (int)(rng() >> 63); }
+
 //! Copy constructor
 /*! Clones a register */
-GraphRegister::GraphRegister(const GraphRegister &gr) : vertices(gr.vertices) {}
+GraphRegister::GraphRegister(const GraphRegister &gr) : vertices(gr.vertices), rng(gr.rng) {}
 
 //! Merge another quantum register with this one, returning a new combined register.
 GraphRegister GraphRegister::merge(const GraphRegister &other) const {
@@ -373,7 +375,7 @@ void GraphRegister::toggle_edges(const unordered_set<VertexIndex> vs1,
 int GraphRegister::graph_Z_measure(VertexIndex v, int force) {
     int res;
     if (force == -1) {
-        res = bool_rand();
+        res = random_bit();
     } else {
         res = force;
     }
@@ -400,7 +402,7 @@ int GraphRegister::graph_Z_measure(VertexIndex v, int force) {
 int GraphRegister::graph_Y_measure(VertexIndex v, int force) {
     int res;
     if (force == -1) {
-        res = bool_rand();
+        res = random_bit();
     } else {
         res = force;
     }
@@ -446,7 +448,7 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     // throw a die:
     int res;
     if (force == -1) {
-        res = bool_rand();
+        res = random_bit();
     } else {
         res = force;
     }

@@ -59,6 +59,12 @@ struct Register {
     GraphRegister gr;
 
     explicit Register(unsigned n) : gr(n) {}
+    Register(unsigned n, double seed) : gr(n) {
+        if (!(seed >= 0) || seed != std::floor(seed) || seed > 9007199254740991.0) {
+            throw_js("seed must be a non-negative integer");
+        }
+        gr.seed((uint64_t)seed);
+    }
     explicit Register(const GraphRegister &g) : gr(g) {}
 
     unsigned num_qubits() const { return gr.num_qubits(); }
@@ -291,6 +297,7 @@ val supported_gates_js() { return to_js_array(graphsim::supported_gate_names());
 EMSCRIPTEN_BINDINGS(graphsim) {
     emscripten::class_<Register>("GraphRegister")
         .constructor<unsigned>()
+        .constructor<unsigned, double>()
         .function("num_qubits", &Register::num_qubits)
         .function("copy", &Register::copy, emscripten::allow_raw_pointers())
         .function("merge", &Register::merge, emscripten::allow_raw_pointers())
