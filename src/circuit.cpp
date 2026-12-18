@@ -1,0 +1,963 @@
+// circuit.cpp
+//
+// Parsing, printing and execution of Stim-compatible circuits on a
+// GraphRegister. See circuit.h.
+//
+// GPL-2.0-or-later, like the rest of GraphSim.
+
+#include "circuit.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace graphsim {
+
+namespace {
+
+enum class Kind {
+    UNITARY1,       // single-qubit Clifford
+    UNITARY2,       // two-qubit Clifford on pairs of targets
+    MEASURE,        // M, MX, MY
+    RESET,          // R, RX, RY
+    MEASURE_RESET,  // MR, MRX, MRY
+    PAIR_MEASURE,   // MXX, MYY, MZZ
+    MPP,            // Pauli product measurement
+    PAULI_NOISE1,   // X_ERROR, Y_ERROR, Z_ERROR, DEPOLARIZE1, PAULI_CHANNEL_1
+    PAULI_NOISE2,   // DEPOLARIZE2, PAULI_CHANNEL_2
+    CORRELATED,     // E / CORRELATED_ERROR
+    ELSE_CORRELATED,
+    HERALDED_ERASE,
+    HERALDED_PAULI1,
+    DETECTOR,
+    OBSERVABLE,
+    QUBIT_COORDS,
+    SHIFT_COORDS,
+    TICK,
+    REPEAT,
+};
+
+constexpr int ANY = -1;
+
+struct GateInfo {
+    const char *name;
+    Kind kind;
+    char basis;       // measurement / reset / error basis, or 0
+    int min_args;
+    int max_args;     // ANY for unbounded
+    bool fusable;     // Stim merges consecutive copies into one instruction
+    const char *word; // UNITARY1: the gate as a sequence of H and S, in time order
+};
+
+// Each single-qubit Clifford is written as H and S gates applied left to
+// right, equal to Stim's gate up to global phase. Found by search with
+// stim.Tableau; checked by tests/test_circuit.py.
+const GateInfo GATES[] = {
+    {"I", Kind::UNITARY1, 0, 0, 0, true, ""},
+    {"X", Kind::UNITARY1, 'X', 0, 0, true, "HSSH"},
+    {"Y", Kind::UNITARY1, 'Y', 0, 0, true, "HSSHSS"},
+    {"Z", Kind::UNITARY1, 'Z', 0, 0, true, "SS"},
+    {"H", Kind::UNITARY1, 0, 0, 0, true, "H"},
+    {"H_XY", Kind::UNITARY1, 0, 0, 0, true, "HSSHS"},
+    {"H_YZ", Kind::UNITARY1, 0, 0, 0, true, "HSHSS"},
+    {"H_NXY", Kind::UNITARY1, 0, 0, 0, true, "SHSSH"},
+    {"H_NXZ", Kind::UNITARY1, 0, 0, 0, true, "SSHSS"},
+    {"H_NYZ", Kind::UNITARY1, 0, 0, 0, true, "SHSSS"},
+    {"S", Kind::UNITARY1, 0, 0, 0, true, "S"},
+    {"S_DAG", Kind::UNITARY1, 0, 0, 0, true, "SSS"},
+    {"SQRT_X", Kind::UNITARY1, 0, 0, 0, true, "HSH"},
+    {"SQRT_X_DAG", Kind::UNITARY1, 0, 0, 0, true, "SHS"},
+    {"SQRT_Y", Kind::UNITARY1, 0, 0, 0, true, "SSH"},
+    {"SQRT_Y_DAG", Kind::UNITARY1, 0, 0, 0, true, "HSS"},
+    {"C_XYZ", Kind::UNITARY1, 0, 0, 0, true, "HSHS"},
+    {"C_ZYX", Kind::UNITARY1, 0, 0, 0, true, "HS"},
+    {"C_NXYZ", Kind::UNITARY1, 0, 0, 0, true, "HSHSSS"},
+    {"C_XNYZ", Kind::UNITARY1, 0, 0, 0, true, "SH"},
+    {"C_XYNZ", Kind::UNITARY1, 0, 0, 0, true, "SHSS"},
+    {"C_NZYX", Kind::UNITARY1, 0, 0, 0, true, "HSHSSH"},
+    {"C_ZNYX", Kind::UNITARY1, 0, 0, 0, true, "HSSS"},
+    {"C_ZYNX", Kind::UNITARY1, 0, 0, 0, true, "SSHS"},
+
+    {"CX", Kind::UNITARY2, 'X', 0, 0, true, nullptr},
+    {"CY", Kind::UNITARY2, 'Y', 0, 0, true, nullptr},
+    {"CZ", Kind::UNITARY2, 'Z', 0, 0, true, nullptr},
+    {"SWAP", Kind::UNITARY2, 'S', 0, 0, true, nullptr},
+
+    {"M", Kind::MEASURE, 'Z', 0, 1, true, nullptr},
+    {"MX", Kind::MEASURE, 'X', 0, 1, true, nullptr},
+    {"MY", Kind::MEASURE, 'Y', 0, 1, true, nullptr},
+    {"R", Kind::RESET, 'Z', 0, 0, true, nullptr},
+    {"RX", Kind::RESET, 'X', 0, 0, true, nullptr},
+    {"RY", Kind::RESET, 'Y', 0, 0, true, nullptr},
+    {"MR", Kind::MEASURE_RESET, 'Z', 0, 1, true, nullptr},
+    {"MRX", Kind::MEASURE_RESET, 'X', 0, 1, true, nullptr},
+    {"MRY", Kind::MEASURE_RESET, 'Y', 0, 1, true, nullptr},
+    {"MXX", Kind::PAIR_MEASURE, 'X', 0, 1, true, nullptr},
+    {"MYY", Kind::PAIR_MEASURE, 'Y', 0, 1, true, nullptr},
+    {"MZZ", Kind::PAIR_MEASURE, 'Z', 0, 1, true, nullptr},
+    {"MPP", Kind::MPP, 0, 0, 1, true, nullptr},
+
+    {"X_ERROR", Kind::PAULI_NOISE1, 'X', 1, 1, true, nullptr},
+    {"Y_ERROR", Kind::PAULI_NOISE1, 'Y', 1, 1, true, nullptr},
+    {"Z_ERROR", Kind::PAULI_NOISE1, 'Z', 1, 1, true, nullptr},
+    {"DEPOLARIZE1", Kind::PAULI_NOISE1, 'D', 1, 1, true, nullptr},
+    {"PAULI_CHANNEL_1", Kind::PAULI_NOISE1, 'P', 3, 3, true, nullptr},
+    {"DEPOLARIZE2", Kind::PAULI_NOISE2, 'D', 1, 1, true, nullptr},
+    {"PAULI_CHANNEL_2", Kind::PAULI_NOISE2, 'P', 15, 15, true, nullptr},
+    {"E", Kind::CORRELATED, 0, 1, 1, false, nullptr},
+    {"ELSE_CORRELATED_ERROR", Kind::ELSE_CORRELATED, 0, 1, 1, false, nullptr},
+    {"HERALDED_ERASE", Kind::HERALDED_ERASE, 0, 1, 1, true, nullptr},
+    {"HERALDED_PAULI_CHANNEL_1", Kind::HERALDED_PAULI1, 0, 4, 4, true, nullptr},
+
+    {"DETECTOR", Kind::DETECTOR, 0, 0, ANY, false, nullptr},
+    {"OBSERVABLE_INCLUDE", Kind::OBSERVABLE, 0, 1, 1, false, nullptr},
+    {"QUBIT_COORDS", Kind::QUBIT_COORDS, 0, 0, ANY, false, nullptr},
+    {"SHIFT_COORDS", Kind::SHIFT_COORDS, 0, 0, ANY, false, nullptr},
+    {"TICK", Kind::TICK, 0, 0, 0, false, nullptr},
+    {"REPEAT", Kind::REPEAT, 0, 0, 0, false, nullptr},
+};
+
+const std::map<std::string, std::string> ALIASES = {
+    {"CNOT", "CX"},   {"ZCX", "CX"},        {"ZCY", "CY"},
+    {"ZCZ", "CZ"},    {"MZ", "M"},          {"RZ", "R"},
+    {"MRZ", "MR"},    {"H_XZ", "H"},        {"SQRT_Z", "S"},
+    {"SQRT_Z_DAG", "S_DAG"},                {"CORRELATED_ERROR", "E"},
+};
+
+const GateInfo *find_gate(const std::string &canonical) {
+    for (const GateInfo &g : GATES) {
+        if (canonical == g.name) return &g;
+    }
+    return nullptr;
+}
+
+const GateInfo &gate_info(const std::string &name) {
+    const GateInfo *g = find_gate(canonical_gate_name(name));
+    return *g;
+}
+
+std::string upper(std::string s) {
+    for (char &c : s) c = (char)std::toupper((unsigned char)c);
+    return s;
+}
+
+std::string trim(const std::string &s) {
+    size_t a = s.find_first_not_of(" \t\r");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r");
+    return s.substr(a, b - a + 1);
+}
+
+// Shortest text that parses back to the same double, e.g. "0.1" or "1e-05",
+// matching Stim's output. (std::to_chars for doubles needs macOS 13.3.)
+std::string format_double(double x) {
+    char buf[64];
+    for (int precision = 1; precision <= 17; precision++) {
+        std::snprintf(buf, sizeof(buf), "%.*g", precision, x);
+        if (std::strtod(buf, nullptr) == x) break;
+    }
+    return buf;
+}
+
+double parse_double(const std::string &s) {
+    std::string t = trim(s);
+    if (t.empty()) throw std::invalid_argument("Empty argument in parentheses.");
+    char *end = nullptr;
+    double v = std::strtod(t.c_str(), &end);
+    if (end != t.c_str() + t.size() || std::isnan(v)) {
+        throw std::invalid_argument("Not a number: '" + t + "'.");
+    }
+    return v;
+}
+
+uint64_t parse_uint(const std::string &s, const std::string &what) {
+    if (s.empty() || !std::all_of(s.begin(), s.end(), [](char c) { return std::isdigit((unsigned char)c); })) {
+        throw std::invalid_argument("Expected a non-negative integer for " + what + ", got '" + s + "'.");
+    }
+    uint64_t v = 0;
+    for (char c : s) {
+        uint64_t digit = (uint64_t)(c - '0');
+        if (v > (UINT64_MAX - digit) / 10) {
+            throw std::invalid_argument("Integer out of range for " + what + ": '" + s + "'.");
+        }
+        v = v * 10 + digit;
+    }
+    return v;
+}
+
+bool is_probability(double p) { return p >= 0 && p <= 1; }
+
+void check_probabilities(const std::string &name, const std::vector<double> &args) {
+    double total = 0;
+    for (double p : args) {
+        if (!is_probability(p)) {
+            throw std::invalid_argument(name + " takes probabilities in [0, 1], got " + format_double(p) + ".");
+        }
+        total += p;
+    }
+    if (total > 1 + 1e-12) {
+        throw std::invalid_argument(name + " probabilities add up to more than 1.");
+    }
+}
+
+[[noreturn]] void bad_target(const std::string &name, const GateTarget &t) {
+    throw std::invalid_argument("Target " + t.str() + " is not valid for " + name + ".");
+}
+
+void validate(const Instruction &ins) {
+    const GateInfo &g = gate_info(ins.name);
+    const std::string &name = ins.name;
+    int n_args = (int)ins.args.size();
+    if (n_args < g.min_args || (g.max_args != ANY && n_args > g.max_args)) {
+        std::string want = g.min_args == g.max_args ? std::to_string(g.min_args)
+                           : g.max_args == ANY      ? "at least " + std::to_string(g.min_args)
+                                                    : std::to_string(g.min_args) + " to " + std::to_string(g.max_args);
+        throw std::invalid_argument(name + " takes " + want + " parens arguments, got " + std::to_string(n_args) + ".");
+    }
+
+    auto qubits_only = [&](bool allow_inverted) {
+        for (const GateTarget &t : ins.targets) {
+            if (t.kind != GateTarget::QUBIT || (t.inverted && !allow_inverted)) bad_target(name, t);
+        }
+    };
+    auto pairs = [&]() {
+        if (ins.targets.size() % 2 != 0) {
+            throw std::invalid_argument(name + " needs an even number of targets (it acts on pairs).");
+        }
+        for (size_t i = 0; i < ins.targets.size(); i += 2) {
+            if (ins.targets[i].value == ins.targets[i + 1].value) {
+                throw std::invalid_argument(name + " needs two different qubits in each pair, got " +
+                                            std::to_string(ins.targets[i].value) + " twice.");
+            }
+        }
+    };
+
+    switch (g.kind) {
+    case Kind::UNITARY1:
+    case Kind::RESET:
+    case Kind::QUBIT_COORDS:
+        qubits_only(false);
+        break;
+    case Kind::UNITARY2:
+        qubits_only(false);
+        pairs();
+        break;
+    case Kind::MEASURE:
+    case Kind::MEASURE_RESET:
+        qubits_only(true);
+        if (n_args) check_probabilities(name, ins.args);
+        break;
+    case Kind::PAIR_MEASURE:
+        qubits_only(true);
+        pairs();
+        if (n_args) check_probabilities(name, ins.args);
+        break;
+    case Kind::MPP: {
+        if (n_args) check_probabilities(name, ins.args);
+        bool expect_pauli = true;
+        std::set<int64_t> seen;
+        for (const GateTarget &t : ins.targets) {
+            if (t.kind == GateTarget::COMBINER) {
+                if (expect_pauli) throw std::invalid_argument("MPP has a misplaced '*'.");
+                expect_pauli = true;
+            } else if (t.kind == GateTarget::PAULI) {
+                if (!expect_pauli) seen.clear();  // a new product starts
+                if (!seen.insert(t.value).second) {
+                    throw std::invalid_argument("MPP products with a repeated qubit (" + std::to_string(t.value) +
+                                                ") are not supported by GraphSim.");
+                }
+                expect_pauli = false;
+            } else {
+                bad_target(name, t);
+            }
+        }
+        if (!ins.targets.empty() && expect_pauli) throw std::invalid_argument("MPP ends with '*'.");
+        break;
+    }
+    case Kind::PAULI_NOISE1:
+        qubits_only(false);
+        check_probabilities(name, ins.args);
+        if (g.basis == 'D' && ins.args[0] > 0.75) {
+            throw std::invalid_argument("DEPOLARIZE1 probability must be at most 3/4.");
+        }
+        break;
+    case Kind::PAULI_NOISE2:
+        qubits_only(false);
+        pairs();
+        check_probabilities(name, ins.args);
+        if (g.basis == 'D' && ins.args[0] > 15.0 / 16.0) {
+            throw std::invalid_argument("DEPOLARIZE2 probability must be at most 15/16.");
+        }
+        break;
+    case Kind::CORRELATED:
+    case Kind::ELSE_CORRELATED:
+        check_probabilities(name, ins.args);
+        for (const GateTarget &t : ins.targets) {
+            if (t.kind != GateTarget::PAULI || t.inverted) bad_target(name, t);
+        }
+        break;
+    case Kind::HERALDED_ERASE:
+    case Kind::HERALDED_PAULI1:
+        qubits_only(false);
+        check_probabilities(name, ins.args);
+        break;
+    case Kind::DETECTOR:
+    case Kind::OBSERVABLE:
+        for (const GateTarget &t : ins.targets) {
+            if (t.kind != GateTarget::REC) bad_target(name, t);
+        }
+        if (g.kind == Kind::OBSERVABLE) {
+            double k = ins.args[0];
+            if (k < 0 || k != std::floor(k) || k > 1e9) {
+                throw std::invalid_argument("OBSERVABLE_INCLUDE takes a non-negative integer index.");
+            }
+        }
+        break;
+    case Kind::SHIFT_COORDS:
+    case Kind::TICK:
+        if (!ins.targets.empty()) throw std::invalid_argument(name + " takes no targets.");
+        break;
+    case Kind::REPEAT:
+        break;
+    }
+}
+
+LocCliffOp basis_op(char basis) {
+    switch (basis) {
+    case 'X': return lco_X;
+    case 'Y': return lco_Y;
+    default: return lco_Z;
+    }
+}
+
+// Executes instructions on a GraphRegister.
+struct Runner {
+    GraphRegister gr;
+    std::mt19937_64 &rng;
+    bool noiseless;
+    std::vector<uint8_t> rec, det, obs;
+    bool chain_fired = false;
+
+    Runner(uint64_t n, std::mt19937_64 &r, bool nl) : gr(n), rng(r), noiseless(nl) {}
+
+    double uniform() { return (double)(rng() >> 11) * 0x1.0p-53; }
+    int coin() { return (int)(rng() & 1); }
+
+    void pauli(VertexIndex q, char p) {
+        switch (p) {
+        case 'X': gr.bitflip(q); break;
+        case 'Y': gr.local_op(q, lco_Y); break;
+        case 'Z': gr.phaseflip(q); break;
+        default: break;
+        }
+    }
+
+    void word(VertexIndex q, const char *w) {
+        for (; *w; w++) {
+            if (*w == 'H') gr.hadamard(q);
+            else gr.phaserot(q);
+        }
+    }
+
+    // A random outcome is drawn from rng; a determined one is returned as is.
+    int measure(VertexIndex q, char basis) { return gr.measure(q, basis_op(basis), nullptr, coin()); }
+
+    // Return the qubit to the +1 eigenstate of the basis after an outcome.
+    void reset_after(VertexIndex q, char basis, int outcome) {
+        if (outcome) pauli(q, basis == 'X' ? 'Z' : 'X');
+    }
+
+    bool flip(const Instruction &ins) { return !noiseless && !ins.args.empty() && uniform() < ins.args[0]; }
+
+    // Measure a product of Paulis on distinct qubits: rotate each factor to
+    // Z, gather the parity onto the first qubit with CNOTs, measure it, and
+    // undo the rotations. The rotations map the product to +Z on that qubit,
+    // so the outcome is the product's eigenvalue.
+    int measure_product(const std::vector<std::pair<char, VertexIndex>> &factors) {
+        for (auto &f : factors) {
+            if (f.first == 'X') gr.hadamard(f.second);
+            else if (f.first == 'Y') word(f.second, "SSSH");  // S_DAG then H: Y -> X -> Z
+        }
+        VertexIndex q0 = factors[0].second;
+        for (size_t i = 1; i < factors.size(); i++) gr.cnot(factors[i].second, q0);
+        int outcome = measure(q0, 'Z');
+        for (size_t i = factors.size() - 1; i >= 1; i--) gr.cnot(factors[i].second, q0);
+        for (auto &f : factors) {
+            if (f.first == 'X') gr.hadamard(f.second);
+            else if (f.first == 'Y') word(f.second, "HS");
+        }
+        return outcome;
+    }
+
+    uint8_t lookup(const GateTarget &t) {
+        int64_t i = (int64_t)rec.size() + t.value;
+        if (i < 0) {
+            throw std::out_of_range("Measurement record lookback " + t.str() + " goes back further than the " +
+                                    std::to_string(rec.size()) + " measurements made so far.");
+        }
+        return rec[(size_t)i];
+    }
+
+    void apply_pauli_index(VertexIndex q, int k) { pauli(q, " XYZ"[k]); }
+
+    void exec(const Circuit &c) {
+        for (const Instruction &ins : c.instructions) exec(ins);
+    }
+
+    void exec(const Instruction &ins) {
+        if (ins.is_repeat()) {
+            for (uint64_t r = 0; r < ins.repeat_count; r++) exec(*ins.body);
+            return;
+        }
+        const GateInfo &g = gate_info(ins.name);
+        const auto &ts = ins.targets;
+        switch (g.kind) {
+        case Kind::UNITARY1:
+            for (const GateTarget &t : ts) {
+                if (g.basis) pauli(t.value, g.basis);
+                else word(t.value, g.word);
+            }
+            break;
+        case Kind::UNITARY2:
+            for (size_t i = 0; i < ts.size(); i += 2) {
+                VertexIndex a = ts[i].value, b = ts[i + 1].value;
+                switch (g.basis) {
+                case 'X': gr.cnot(a, b); break;
+                case 'Z': gr.cphase(a, b); break;
+                case 'Y':  // CY = S_b CX S_b^dagger
+                    word(b, "SSS");
+                    gr.cnot(a, b);
+                    gr.phaserot(b);
+                    break;
+                case 'S':
+                    gr.cnot(a, b);
+                    gr.cnot(b, a);
+                    gr.cnot(a, b);
+                    break;
+                }
+            }
+            break;
+        case Kind::MEASURE:
+        case Kind::MEASURE_RESET:
+            for (const GateTarget &t : ts) {
+                int outcome = measure(t.value, g.basis);
+                rec.push_back((uint8_t)(outcome ^ t.inverted ^ flip(ins)));
+                if (g.kind == Kind::MEASURE_RESET) reset_after(t.value, g.basis, outcome);
+            }
+            break;
+        case Kind::RESET:
+            for (const GateTarget &t : ts) reset_after(t.value, g.basis, measure(t.value, g.basis));
+            break;
+        case Kind::PAIR_MEASURE:
+            for (size_t i = 0; i < ts.size(); i += 2) {
+                int outcome = measure_product({{g.basis, (VertexIndex)ts[i].value},
+                                               {g.basis, (VertexIndex)ts[i + 1].value}});
+                rec.push_back((uint8_t)(outcome ^ ts[i].inverted ^ ts[i + 1].inverted ^ flip(ins)));
+            }
+            break;
+        case Kind::MPP: {
+            size_t i = 0;
+            while (i < ts.size()) {
+                std::vector<std::pair<char, VertexIndex>> factors;
+                bool inv = false;
+                factors.push_back({ts[i].pauli, (VertexIndex)ts[i].value});
+                inv ^= ts[i].inverted;
+                i++;
+                while (i < ts.size() && ts[i].kind == GateTarget::COMBINER) {
+                    factors.push_back({ts[i + 1].pauli, (VertexIndex)ts[i + 1].value});
+                    inv ^= ts[i + 1].inverted;
+                    i += 2;
+                }
+                int outcome = measure_product(factors);
+                rec.push_back((uint8_t)(outcome ^ inv ^ flip(ins)));
+            }
+            break;
+        }
+        case Kind::PAULI_NOISE1: {
+            if (noiseless) break;
+            double px = 0, py = 0, pz = 0;
+            switch (g.basis) {
+            case 'X': px = ins.args[0]; break;
+            case 'Y': py = ins.args[0]; break;
+            case 'Z': pz = ins.args[0]; break;
+            case 'D': px = py = pz = ins.args[0] / 3; break;
+            case 'P': px = ins.args[0]; py = ins.args[1]; pz = ins.args[2]; break;
+            }
+            for (const GateTarget &t : ts) {
+                double u = uniform();
+                if (u < px) pauli(t.value, 'X');
+                else if (u < px + py) pauli(t.value, 'Y');
+                else if (u < px + py + pz) pauli(t.value, 'Z');
+            }
+            break;
+        }
+        case Kind::PAULI_NOISE2: {
+            if (noiseless) break;
+            // Index k = 1..15 is the Pauli pair (k / 4, k % 4) with 0=I, 1=X,
+            // 2=Y, 3=Z: Stim's PAULI_CHANNEL_2 argument order IX, IY, ..., ZZ.
+            double p[16] = {0};
+            for (int k = 1; k < 16; k++) p[k] = g.basis == 'D' ? ins.args[0] / 15 : ins.args[k - 1];
+            for (size_t i = 0; i < ts.size(); i += 2) {
+                double u = uniform(), acc = 0;
+                for (int k = 1; k < 16; k++) {
+                    acc += p[k];
+                    if (u < acc) {
+                        apply_pauli_index(ts[i].value, k / 4);
+                        apply_pauli_index(ts[i + 1].value, k % 4);
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+        case Kind::CORRELATED:
+        case Kind::ELSE_CORRELATED: {
+            if (g.kind == Kind::CORRELATED) chain_fired = false;
+            if (noiseless || chain_fired) break;
+            if (uniform() < ins.args[0]) {
+                chain_fired = true;
+                for (const GateTarget &t : ts) pauli(t.value, t.pauli);
+            }
+            break;
+        }
+        case Kind::HERALDED_ERASE:
+            for (const GateTarget &t : ts) {
+                bool herald = !noiseless && uniform() < ins.args[0];
+                if (herald) apply_pauli_index(t.value, (int)(rng() & 3));
+                rec.push_back(herald);
+            }
+            break;
+        case Kind::HERALDED_PAULI1:
+            for (const GateTarget &t : ts) {
+                bool herald = false;
+                if (!noiseless) {
+                    double u = uniform(), acc = 0;
+                    for (int k = 0; k < 4; k++) {
+                        acc += ins.args[k];
+                        if (u < acc) {
+                            herald = true;
+                            apply_pauli_index(t.value, k);
+                            break;
+                        }
+                    }
+                }
+                rec.push_back(herald);
+            }
+            break;
+        case Kind::DETECTOR: {
+            uint8_t parity = 0;
+            for (const GateTarget &t : ts) parity ^= lookup(t);
+            det.push_back(parity);
+            break;
+        }
+        case Kind::OBSERVABLE: {
+            size_t k = (size_t)ins.args[0];
+            if (obs.size() <= k) obs.resize(k + 1, 0);
+            for (const GateTarget &t : ts) obs[k] ^= lookup(t);
+            break;
+        }
+        case Kind::QUBIT_COORDS:
+        case Kind::SHIFT_COORDS:
+        case Kind::TICK:
+        case Kind::REPEAT:
+            break;
+        }
+    }
+};
+
+// Count measurement record entries, detectors and observables, walking REPEAT blocks.
+struct Counts {
+    uint64_t qubits = 0, measurements = 0, detectors = 0, observables = 0;
+};
+
+void count(const Circuit &c, Counts &out, uint64_t multiplier) {
+    for (const Instruction &ins : c.instructions) {
+        for (const GateTarget &t : ins.targets) {
+            if (t.kind == GateTarget::QUBIT || t.kind == GateTarget::PAULI) {
+                out.qubits = std::max(out.qubits, (uint64_t)t.value + 1);
+            }
+        }
+        if (ins.is_repeat()) {
+            count(*ins.body, out, multiplier * ins.repeat_count);
+            continue;
+        }
+        const GateInfo &g = gate_info(ins.name);
+        uint64_t per = 0;
+        switch (g.kind) {
+        case Kind::MEASURE:
+        case Kind::MEASURE_RESET:
+        case Kind::HERALDED_ERASE:
+        case Kind::HERALDED_PAULI1:
+            per = ins.targets.size();
+            break;
+        case Kind::PAIR_MEASURE:
+            per = ins.targets.size() / 2;
+            break;
+        case Kind::MPP:
+            for (const GateTarget &t : ins.targets) per += t.kind == GateTarget::PAULI;
+            for (const GateTarget &t : ins.targets) per -= t.kind == GateTarget::COMBINER;
+            break;
+        case Kind::DETECTOR:
+            out.detectors += multiplier;
+            break;
+        case Kind::OBSERVABLE:
+            out.observables = std::max(out.observables, (uint64_t)ins.args[0] + 1);
+            break;
+        default:
+            break;
+        }
+        out.measurements += per * multiplier;
+    }
+}
+
+Counts counts(const Circuit &c) {
+    Counts out;
+    count(c, out, 1);
+    return out;
+}
+
+// Split a target field into tokens, separating '*' combiners.
+std::vector<std::string> target_tokens(const std::string &s) {
+    std::vector<std::string> out;
+    std::istringstream in(s);
+    std::string word;
+    while (in >> word) {
+        std::string cur;
+        for (char c : word) {
+            if (c == '*') {
+                if (!cur.empty()) out.push_back(cur);
+                cur.clear();
+                out.push_back("*");
+            } else {
+                cur += c;
+            }
+        }
+        if (!cur.empty()) out.push_back(cur);
+    }
+    return out;
+}
+
+} // namespace
+
+std::string canonical_gate_name(const std::string &name) {
+    std::string u = upper(name);
+    auto alias = ALIASES.find(u);
+    if (alias != ALIASES.end()) u = alias->second;
+    if (!find_gate(u)) {
+        throw std::invalid_argument("Gate not supported by GraphSim: '" + name + "'.");
+    }
+    return u;
+}
+
+std::vector<std::string> supported_gate_names() {
+    std::vector<std::string> out;
+    for (const GateInfo &g : GATES) out.push_back(g.name);
+    return out;
+}
+
+// ---- GateTarget ----
+
+GateTarget GateTarget::qubit(uint64_t q, bool inverted) {
+    GateTarget t;
+    t.kind = QUBIT;
+    t.value = (int64_t)q;
+    t.inverted = inverted;
+    return t;
+}
+
+GateTarget GateTarget::pauli_target(char p, uint64_t q, bool inverted) {
+    p = (char)std::toupper((unsigned char)p);
+    if (p != 'X' && p != 'Y' && p != 'Z') throw std::invalid_argument("Pauli must be X, Y or Z.");
+    GateTarget t;
+    t.kind = PAULI;
+    t.pauli = p;
+    t.value = (int64_t)q;
+    t.inverted = inverted;
+    return t;
+}
+
+GateTarget GateTarget::rec(int64_t lookback) {
+    if (lookback >= 0) throw std::invalid_argument("Record lookbacks must be negative, e.g. rec[-1].");
+    GateTarget t;
+    t.kind = REC;
+    t.value = lookback;
+    return t;
+}
+
+GateTarget GateTarget::combiner() {
+    GateTarget t;
+    t.kind = COMBINER;
+    return t;
+}
+
+GateTarget GateTarget::parse(const std::string &token) {
+    std::string s = token;
+    if (s == "*") return combiner();
+    if (s.rfind("rec[", 0) == 0 && s.back() == ']') {
+        std::string inner = s.substr(4, s.size() - 5);
+        if (inner.size() < 2 || inner[0] != '-') throw std::invalid_argument("Bad record target '" + token + "'.");
+        return rec(-(int64_t)parse_uint(inner.substr(1), "a record lookback"));
+    }
+    if (s.rfind("sweep[", 0) == 0) throw std::invalid_argument("Sweep targets are not supported by GraphSim.");
+    bool inv = false;
+    if (!s.empty() && s[0] == '!') {
+        inv = true;
+        s = s.substr(1);
+    }
+    if (!s.empty() && std::isalpha((unsigned char)s[0])) {
+        char p = (char)std::toupper((unsigned char)s[0]);
+        if (p != 'X' && p != 'Y' && p != 'Z') throw std::invalid_argument("Bad target '" + token + "'.");
+        return pauli_target(p, parse_uint(s.substr(1), "a qubit"), inv);
+    }
+    return qubit(parse_uint(s, "a qubit target"), inv);
+}
+
+std::vector<GateTarget> GateTarget::parse_all(const std::string &text) {
+    std::vector<GateTarget> out;
+    for (const std::string &tok : target_tokens(text)) out.push_back(parse(tok));
+    return out;
+}
+
+std::string GateTarget::str() const {
+    switch (kind) {
+    case COMBINER: return "*";
+    case REC: return "rec[" + std::to_string(value) + "]";
+    case PAULI: return std::string(inverted ? "!" : "") + pauli + std::to_string(value);
+    default: return std::string(inverted ? "!" : "") + std::to_string(value);
+    }
+}
+
+bool GateTarget::operator==(const GateTarget &o) const {
+    return kind == o.kind && pauli == o.pauli && inverted == o.inverted && value == o.value;
+}
+
+// ---- Instruction ----
+
+std::string Instruction::str() const {
+    std::string out = name;
+    if (!tag.empty()) out += "[" + tag + "]";
+    if (is_repeat()) {
+        out += " " + std::to_string(repeat_count) + " {\n";
+        std::string inner = body->str();
+        std::istringstream lines(inner);
+        std::string line;
+        while (std::getline(lines, line)) out += "    " + line + "\n";
+        return out + "}";
+    }
+    if (!args.empty()) {
+        out += "(";
+        for (size_t i = 0; i < args.size(); i++) out += (i ? ", " : "") + format_double(args[i]);
+        out += ")";
+    }
+    for (size_t i = 0; i < targets.size(); i++) {
+        bool glued = targets[i].kind == GateTarget::COMBINER || (i && targets[i - 1].kind == GateTarget::COMBINER);
+        out += (glued ? "" : " ") + targets[i].str();
+    }
+    return out;
+}
+
+bool Instruction::operator==(const Instruction &o) const {
+    if (name != o.name || args != o.args || targets != o.targets || tag != o.tag) return false;
+    if (!is_repeat()) return true;
+    return repeat_count == o.repeat_count && *body == *o.body;
+}
+
+// ---- Circuit ----
+
+Circuit::Circuit(const std::string &text) { append_from_text(text); }
+
+void Circuit::append(const std::string &name, const std::vector<GateTarget> &targets,
+                     const std::vector<double> &args, const std::string &tag) {
+    Instruction ins;
+    ins.name = canonical_gate_name(name);
+    if (ins.name == "REPEAT") throw std::invalid_argument("Use append_repeat (or program text) for REPEAT blocks.");
+    ins.targets = targets;
+    ins.args = args;
+    ins.tag = tag;
+    validate(ins);
+    const GateInfo &g = gate_info(ins.name);
+    if (g.kind == Kind::ELSE_CORRELATED &&
+        (instructions.empty() || (instructions.back().name != "E" && instructions.back().name != ins.name))) {
+        throw std::invalid_argument("ELSE_CORRELATED_ERROR must follow E or another ELSE_CORRELATED_ERROR.");
+    }
+    if (g.fusable && !instructions.empty()) {
+        Instruction &last = instructions.back();
+        if (last.name == ins.name && last.args == ins.args && last.tag == ins.tag) {
+            last.targets.insert(last.targets.end(), ins.targets.begin(), ins.targets.end());
+            return;
+        }
+    }
+    instructions.push_back(std::move(ins));
+}
+
+void Circuit::append_repeat(uint64_t count, const Circuit &body, const std::string &tag) {
+    if (count == 0) throw std::invalid_argument("REPEAT count must be at least 1.");
+    Instruction ins;
+    ins.name = "REPEAT";
+    ins.repeat_count = count;
+    ins.body = std::make_shared<Circuit>(body);
+    ins.tag = tag;
+    instructions.push_back(std::move(ins));
+}
+
+void Circuit::append_circuit(const Circuit &other) {
+    for (const Instruction &ins : other.instructions) {
+        if (ins.is_repeat()) append_repeat(ins.repeat_count, *ins.body, ins.tag);
+        else append(ins.name, ins.targets, ins.args, ins.tag);
+    }
+}
+
+void Circuit::append_from_text(const std::string &text) {
+    size_t pos = 0;
+    append_text_into(text, pos, 0);
+}
+
+void Circuit::append_text_into(const std::string &text, size_t &pos, int depth) {
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(pos, end - pos);
+        pos = end + (end < text.size() ? 1 : 0);
+
+        size_t hash = line.find('#');
+        if (hash != std::string::npos) line = line.substr(0, hash);
+        line = trim(line);
+        if (line.empty()) continue;
+        if (line == "}") {
+            if (depth == 0) throw std::invalid_argument("Unmatched '}'.");
+            return;
+        }
+
+        size_t i = 0;
+        while (i < line.size() && (std::isalnum((unsigned char)line[i]) || line[i] == '_')) i++;
+        std::string name = line.substr(0, i);
+        if (name.empty()) throw std::invalid_argument("Expected an instruction name in line '" + line + "'.");
+        std::string tag;
+        if (i < line.size() && line[i] == '[') {
+            size_t close = line.find(']', i);
+            if (close == std::string::npos) throw std::invalid_argument("Unclosed tag in line '" + line + "'.");
+            tag = line.substr(i + 1, close - i - 1);
+            i = close + 1;
+        }
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) i++;
+        std::vector<double> args;
+        if (i < line.size() && line[i] == '(') {
+            size_t close = line.find(')', i);
+            if (close == std::string::npos) throw std::invalid_argument("Unclosed '(' in line '" + line + "'.");
+            std::string inner = line.substr(i + 1, close - i - 1);
+            if (!trim(inner).empty()) {
+                std::istringstream parts(inner);
+                std::string part;
+                while (std::getline(parts, part, ',')) args.push_back(parse_double(part));
+            }
+            i = close + 1;
+        }
+        std::string rest = trim(line.substr(i));
+
+        if (upper(name) == "REPEAT") {
+            if (rest.empty() || rest.back() != '{') throw std::invalid_argument("REPEAT must end with '{'.");
+            std::string count_text = trim(rest.substr(0, rest.size() - 1));
+            uint64_t count = parse_uint(count_text, "a REPEAT count");
+            Circuit body;
+            body.append_text_into(text, pos, depth + 1);
+            append_repeat(count, body, tag);
+            continue;
+        }
+
+        append(name, GateTarget::parse_all(rest), args, tag);
+    }
+    if (depth > 0) throw std::invalid_argument("REPEAT block is missing its closing '}'.");
+}
+
+std::string Circuit::str() const {
+    std::string out;
+    for (size_t i = 0; i < instructions.size(); i++) {
+        if (i) out += "\n";
+        out += instructions[i].str();
+    }
+    return out;
+}
+
+uint64_t Circuit::num_qubits() const { return counts(*this).qubits; }
+uint64_t Circuit::num_measurements() const { return counts(*this).measurements; }
+uint64_t Circuit::num_detectors() const { return counts(*this).detectors; }
+uint64_t Circuit::num_observables() const { return counts(*this).observables; }
+
+ShotResult Circuit::run(std::mt19937_64 &rng, bool noiseless) const {
+    Counts c = counts(*this);
+    Runner r(c.qubits, rng, noiseless);
+    r.exec(*this);
+    r.obs.resize(c.observables, 0);
+    return ShotResult{std::move(r.rec), std::move(r.det), std::move(r.obs), std::move(r.gr)};
+}
+
+void Circuit::reference_parities(std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) const {
+    std::mt19937_64 rng(0);
+    ShotResult ref = run(rng, true);
+    detectors = std::move(ref.detectors);
+    observables = std::move(ref.observables);
+}
+
+namespace {
+void xor_into(std::vector<uint8_t> &v, const std::vector<uint8_t> &ref) {
+    for (size_t i = 0; i < v.size(); i++) v[i] ^= ref[i];
+}
+} // namespace
+
+ShotResult Circuit::simulate_shot(uint64_t seed) const {
+    std::vector<uint8_t> ref_det, ref_obs;
+    reference_parities(ref_det, ref_obs);
+    std::mt19937_64 rng(seed);
+    ShotResult shot = run(rng, false);
+    xor_into(shot.detectors, ref_det);
+    xor_into(shot.observables, ref_obs);
+    return shot;
+}
+
+// ---- Samplers ----
+
+MeasurementSampler::MeasurementSampler(const Circuit &circuit, uint64_t seed)
+    : circuit_(circuit), rng_(seed), num_measurements_(circuit.num_measurements()) {}
+
+std::vector<uint8_t> MeasurementSampler::sample(uint64_t shots) {
+    std::vector<uint8_t> out;
+    out.reserve(shots * num_measurements_);
+    for (uint64_t s = 0; s < shots; s++) {
+        ShotResult shot = circuit_.run(rng_, false);
+        out.insert(out.end(), shot.measurements.begin(), shot.measurements.end());
+    }
+    return out;
+}
+
+DetectorSampler::DetectorSampler(const Circuit &circuit, uint64_t seed)
+    : circuit_(circuit), rng_(seed), num_detectors_(circuit.num_detectors()),
+      num_observables_(circuit.num_observables()) {
+    circuit_.reference_parities(ref_detectors_, ref_observables_);
+}
+
+void DetectorSampler::sample(uint64_t shots, std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) {
+    detectors.clear();
+    observables.clear();
+    detectors.reserve(shots * num_detectors_);
+    observables.reserve(shots * num_observables_);
+    for (uint64_t s = 0; s < shots; s++) {
+        ShotResult shot = circuit_.run(rng_, false);
+        xor_into(shot.detectors, ref_detectors_);
+        xor_into(shot.observables, ref_observables_);
+        detectors.insert(detectors.end(), shot.detectors.begin(), shot.detectors.end());
+        observables.insert(observables.end(), shot.observables.begin(), shot.observables.end());
+    }
+}
+
+uint64_t random_seed() {
+    std::random_device rd;
+    return ((uint64_t)rd() << 32) ^ (uint64_t)rd();
+}
+
+} // namespace graphsim

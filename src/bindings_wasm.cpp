@@ -5,15 +5,23 @@
 // overloading: VOP takes a name such as "YC", and VOP_index an integer 0..23.
 // copy() returns an independent register; free registers with delete().
 //
+// Circuit mirrors graphsim.Circuit in Python (a subset of Stim's circuit
+// language). Differences: optional arguments are passed positionally
+// (simulate_shot(seed), compile_sampler(seed)), ShotResult.register() is a
+// method returning a new GraphRegister to delete(), and detector samples take
+// an options object {append_observables, separate_observables}.
+//
 // Built by wasm/build.sh. GPL-2.0-or-later, like the rest of GraphSim.
 
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
+#include "circuit.h"
 #include "graphsim.h"
 #include "loccliff.h"
 #include "stabilizer.h"
@@ -51,6 +59,12 @@ struct Register {
     GraphRegister gr;
 
     explicit Register(unsigned n) : gr(n) {}
+    Register(unsigned n, double seed) : gr(n) {
+        if (!(seed >= 0) || seed != std::floor(seed) || seed > 9007199254740991.0) {
+            throw_js("seed must be a non-negative integer");
+        }
+        gr.seed((uint64_t)seed);
+    }
     explicit Register(const GraphRegister &g) : gr(g) {}
 
     unsigned num_qubits() const { return gr.num_qubits(); }
@@ -126,11 +140,164 @@ struct Register {
     val stabilizer_list() const { return to_js_array(gr.stabilizer_list()); }
 };
 
+
+// C++ exceptions from the circuit code become JavaScript Errors.
+template <typename F> auto js_errors(F f) -> decltype(f()) {
+    try {
+        return f();
+    } catch (const std::exception &e) {
+        throw_js(e.what());
+    }
+}
+
+val bits_to_js(const std::vector<uint8_t> &v, size_t begin, size_t count) {
+    val arr = val::array();
+    for (size_t i = 0; i < count; i++) arr.set(i, (int)v[begin + i]);
+    return arr;
+}
+
+val rows_to_js(const std::vector<uint8_t> &v, uint64_t rows, uint64_t cols) {
+    val out = val::array();
+    for (uint64_t r = 0; r < rows; r++) out.set(r, bits_to_js(v, r * cols, cols));
+    return out;
+}
+
+uint64_t js_seed(double seed) {
+    if (!(seed >= 0) || seed != std::floor(seed) || seed > 9007199254740991.0) {
+        throw_js("seed must be a non-negative integer");
+    }
+    return (uint64_t)seed;
+}
+
+// A number is a qubit; a string holds target text such as "!3", "X0*X1" or "rec[-1]".
+void js_targets(std::vector<graphsim::GateTarget> &out, const val &t) {
+    if (t.isNumber()) {
+        double q = t.as<double>();
+        if (!(q >= 0) || q != std::floor(q)) throw_js("Qubit targets must be non-negative integers");
+        out.push_back(graphsim::GateTarget::qubit((uint64_t)q));
+    } else if (t.isString()) {
+        auto parsed = js_errors([&] { return graphsim::GateTarget::parse_all(t.as<std::string>()); });
+        out.insert(out.end(), parsed.begin(), parsed.end());
+    } else {
+        throw_js("Targets must be numbers or strings such as '!3', 'X0*X1' or 'rec[-1]'");
+    }
+}
+
+struct ShotResultJS {
+    graphsim::ShotResult shot;
+    val measurements() const { return bits_to_js(shot.measurements, 0, shot.measurements.size()); }
+    val detectors() const { return bits_to_js(shot.detectors, 0, shot.detectors.size()); }
+    val observables() const { return bits_to_js(shot.observables, 0, shot.observables.size()); }
+    Register *reg() const { return new Register(shot.final_register); }
+};
+
+struct MeasurementSamplerJS {
+    graphsim::MeasurementSampler sampler;
+    val sample(double shots) {
+        uint64_t n = js_seed(shots);
+        return rows_to_js(sampler.sample(n), n, sampler.num_measurements());
+    }
+};
+
+struct DetectorSamplerJS {
+    graphsim::DetectorSampler sampler;
+    val sample_with(double shots, const val &options) {
+        uint64_t n = js_seed(shots);
+        bool append = false, separate = false;
+        if (!options.isUndefined() && !options.isNull()) {
+            append = options["append_observables"].isTrue();
+            separate = options["separate_observables"].isTrue();
+        }
+        if (append && separate) throw_js("Pass at most one of append_observables and separate_observables");
+        std::vector<uint8_t> det, obs;
+        sampler.sample(n, det, obs);
+        uint64_t nd = sampler.num_detectors(), no = sampler.num_observables();
+        if (separate) {
+            val out = val::array();
+            out.set(0, rows_to_js(det, n, nd));
+            out.set(1, rows_to_js(obs, n, no));
+            return out;
+        }
+        if (append) {
+            val out = val::array();
+            for (uint64_t r = 0; r < n; r++) {
+                val row = bits_to_js(det, r * nd, nd);
+                for (uint64_t k = 0; k < no; k++) row.call<void>("push", (int)obs[r * no + k]);
+                out.set(r, row);
+            }
+            return out;
+        }
+        return rows_to_js(det, n, nd);
+    }
+    val sample(double shots) { return sample_with(shots, val::undefined()); }
+};
+
+struct CircuitJS {
+    graphsim::Circuit c;
+
+    CircuitJS() = default;
+    explicit CircuitJS(const std::string &text) : c(js_errors([&] { return graphsim::Circuit(text); })) {}
+
+    void append_from_stim_program_text(const std::string &text) {
+        js_errors([&] { c.append_from_text(text); });
+    }
+    void append_with(const std::string &name, const val &targets, const val &args) {
+        std::vector<graphsim::GateTarget> ts;
+        if (targets.isArray()) {
+            unsigned len = targets["length"].as<unsigned>();
+            for (unsigned i = 0; i < len; i++) js_targets(ts, targets[i]);
+        } else if (!targets.isUndefined()) {
+            js_targets(ts, targets);
+        }
+        std::vector<double> as;
+        if (args.isArray()) {
+            unsigned len = args["length"].as<unsigned>();
+            for (unsigned i = 0; i < len; i++) as.push_back(args[i].as<double>());
+        } else if (args.isNumber()) {
+            as.push_back(args.as<double>());
+        }
+        js_errors([&] { c.append(name, ts, as); });
+    }
+    void append2(const std::string &name, const val &targets) { append_with(name, targets, val::undefined()); }
+    CircuitJS *copy() const { return new CircuitJS(*this); }
+    bool equals(const CircuitJS &o) const { return c == o.c; }
+
+    std::string str() const { return c.str(); }
+    double num_qubits() const { return (double)c.num_qubits(); }
+    double num_measurements() const { return (double)c.num_measurements(); }
+    double num_detectors() const { return (double)c.num_detectors(); }
+    double num_observables() const { return (double)c.num_observables(); }
+
+    ShotResultJS *simulate_shot_seeded(double seed) const {
+        uint64_t s = js_seed(seed);
+        return js_errors([&] { return new ShotResultJS{c.simulate_shot(s)}; });
+    }
+    ShotResultJS *simulate_shot() const {
+        return js_errors([&] { return new ShotResultJS{c.simulate_shot(graphsim::random_seed())}; });
+    }
+    MeasurementSamplerJS *compile_sampler_seeded(double seed) const {
+        return new MeasurementSamplerJS{graphsim::MeasurementSampler(c, js_seed(seed))};
+    }
+    MeasurementSamplerJS *compile_sampler() const {
+        return new MeasurementSamplerJS{graphsim::MeasurementSampler(c, graphsim::random_seed())};
+    }
+    DetectorSamplerJS *compile_detector_sampler_seeded(double seed) const {
+        uint64_t s = js_seed(seed);
+        return js_errors([&] { return new DetectorSamplerJS{graphsim::DetectorSampler(c, s)}; });
+    }
+    DetectorSamplerJS *compile_detector_sampler() const {
+        return js_errors([&] { return new DetectorSamplerJS{graphsim::DetectorSampler(c, graphsim::random_seed())}; });
+    }
+};
+
+val supported_gates_js() { return to_js_array(graphsim::supported_gate_names()); }
+
 } // namespace
 
 EMSCRIPTEN_BINDINGS(graphsim) {
     emscripten::class_<Register>("GraphRegister")
         .constructor<unsigned>()
+        .constructor<unsigned, double>()
         .function("num_qubits", &Register::num_qubits)
         .function("copy", &Register::copy, emscripten::allow_raw_pointers())
         .function("merge", &Register::merge, emscripten::allow_raw_pointers())
@@ -152,4 +319,41 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("adjacency_list", &Register::adjacency_list)
         .function("vop_list", &Register::vop_list)
         .function("stabilizer_list", &Register::stabilizer_list);
+
+    emscripten::function("supported_gates", &supported_gates_js);
+
+    emscripten::class_<ShotResultJS>("ShotResult")
+        .property("measurements", &ShotResultJS::measurements)
+        .property("detectors", &ShotResultJS::detectors)
+        .property("observables", &ShotResultJS::observables)
+        .function("register", &ShotResultJS::reg, emscripten::allow_raw_pointers());
+
+    emscripten::class_<MeasurementSamplerJS>("CompiledMeasurementSampler")
+        .function("sample", &MeasurementSamplerJS::sample);
+
+    emscripten::class_<DetectorSamplerJS>("CompiledDetectorSampler")
+        .function("sample", &DetectorSamplerJS::sample)
+        .function("sample", &DetectorSamplerJS::sample_with);
+
+    emscripten::class_<CircuitJS>("Circuit")
+        .constructor<>()
+        .constructor<const std::string &>()
+        .function("append_from_stim_program_text", &CircuitJS::append_from_stim_program_text)
+        .function("append", &CircuitJS::append2)
+        .function("append", &CircuitJS::append_with)
+        .function("copy", &CircuitJS::copy, emscripten::allow_raw_pointers())
+        .function("equals", &CircuitJS::equals)
+        .function("str", &CircuitJS::str)
+        .function("toString", &CircuitJS::str)
+        .function("num_qubits", &CircuitJS::num_qubits)
+        .function("num_measurements", &CircuitJS::num_measurements)
+        .function("num_detectors", &CircuitJS::num_detectors)
+        .function("num_observables", &CircuitJS::num_observables)
+        .function("simulate_shot", &CircuitJS::simulate_shot, emscripten::allow_raw_pointers())
+        .function("simulate_shot", &CircuitJS::simulate_shot_seeded, emscripten::allow_raw_pointers())
+        .function("compile_sampler", &CircuitJS::compile_sampler, emscripten::allow_raw_pointers())
+        .function("compile_sampler", &CircuitJS::compile_sampler_seeded, emscripten::allow_raw_pointers())
+        .function("compile_detector_sampler", &CircuitJS::compile_detector_sampler, emscripten::allow_raw_pointers())
+        .function("compile_detector_sampler", &CircuitJS::compile_detector_sampler_seeded,
+                  emscripten::allow_raw_pointers());
 }

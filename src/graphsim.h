@@ -72,8 +72,10 @@ file and the namespace identifier.
 #endif // SWIG
 
 #include <cassert>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <random>
 #include <vector>
 
 #include "loccliff.h"
@@ -123,7 +125,12 @@ class GraphRegister {
     /*! This vector stores all the qubits, represented as QubitVertex objects.
     The index of the vector is usually taken as of type VertexIndex. */
     vector<QubitVertex> vertices;
+    /*! Random measurement outcomes. Each register has its own generator, so
+    a seeded register gives the same outcomes on every run and platform. */
+    std::mt19937_64 rng;
     GraphRegister(VertexIndex numQubits = 0, int randomize = -1);
+    void seed(uint64_t s);
+    int random_bit();
     GraphRegister(const GraphRegister &gr);
     ~GraphRegister(){};
     GraphRegister merge(const GraphRegister &other) const;

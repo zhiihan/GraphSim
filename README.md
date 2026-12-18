@@ -56,6 +56,59 @@ wasm/build.sh        # writes wasm/dist/graphsim.mjs
 node wasm/test.mjs   # tests the built module
 ```
 
+### Circuits (Stim subset)
+
+`graphsim.Circuit` reads and writes a subset of
+[Stim's circuit language](https://github.com/quantumlib/Stim/blob/main/doc/file_format_stim_circuit.md),
+with the same instruction names, arguments, targets and `rec[-k]` lookbacks.
+Every circuit GraphSim accepts is also a valid `stim.Circuit`, and
+`stim.Circuit(str(c))` round-trips. Circuits run on a `GraphRegister`.
+
+```python
+import graphsim
+
+# Fuse two 2-qubit graph states with a ZZ-biased fusion on qubits 1 and 2:
+# loss (heralded erasure), fusion failure (XX outcome lost) and
+# distinguishability (XX flipped).
+c = graphsim.Circuit("""
+    H 0 1 2 3
+    CZ 0 1 2 3
+    HERALDED_ERASE(0.05) 1
+    HERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1
+    Z_ERROR(0.05) 1
+    MPP X1*X2 Z1*Z2
+    MX 0 3
+    DETECTOR rec[-1] rec[-2] rec[-3]
+""")
+
+shot = c.simulate_shot(seed=1)    # one shot on a GraphRegister
+shot.measurements                 # record, herald bits included
+shot.detectors                    # detection events (XOR the noiseless parity)
+shot.register.stabilizer_list()   # the state after the shot
+
+c.compile_sampler(seed=1).sample(1000)            # (1000, num_measurements)
+c.compile_detector_sampler(seed=1).sample(1000)   # (1000, num_detectors)
+```
+
+Supported instructions (`graphsim.supported_gates()`):
+
+| Group | Instructions |
+| --- | --- |
+| Gates | `I X Y Z H S S_DAG SQRT_X SQRT_X_DAG SQRT_Y SQRT_Y_DAG H_XY H_YZ H_NXY H_NXZ H_NYZ C_XYZ C_ZYX C_NXYZ C_XNYZ C_XYNZ C_NZYX C_ZNYX C_ZYNX CX CY CZ SWAP` |
+| Measurement and reset | `M MX MY R RX RY MR MRX MRY MXX MYY MZZ MPP` |
+| Noise | `X_ERROR Y_ERROR Z_ERROR DEPOLARIZE1 DEPOLARIZE2 PAULI_CHANNEL_1 PAULI_CHANNEL_2 E ELSE_CORRELATED_ERROR HERALDED_ERASE HERALDED_PAULI_CHANNEL_1` |
+| Annotations | `DETECTOR OBSERVABLE_INCLUDE QUBIT_COORDS SHIFT_COORDS TICK REPEAT` |
+
+Stim aliases such as `CNOT`, `MZ` and `CORRELATED_ERROR` are accepted and
+printed under their canonical names. Other Stim instructions are rejected with
+an error, as are `MPP` products that repeat a qubit. The samplers run one
+GraphSim shot per sample. They are exact, but slower than Stim's Pauli-frame
+sampling.
+
+The WebAssembly module has the same `Circuit` class. Optional arguments are
+positional (`simulate_shot(seed)`, `compile_sampler(seed)`), and
+`shot.register()` returns a new `GraphRegister` to `delete()`.
+
 ### Same results on every platform
 
 Every build (Linux, macOS, Windows, WebAssembly) produces the identical graph
@@ -85,6 +138,10 @@ The tests include:
   [graphsim-wasm](https://github.com/zhiihan/graphsim-wasm)'s.
 - **Neighbor order** (`tests/test_neighbor_order.py`): the stored graph does
   not depend on the order edges were added in.
+- **Circuits** (`tests/test_circuit.py`): circuit text round-trips through
+  Stim; every gate, measurement and reset matches Stim's tableau simulator on
+  random circuits; and noisy circuits give the same outcome frequencies as
+  Stim's samplers.
 
 CI runs ruff and pytest on every pull request and on pushes to `master`.
 
@@ -93,6 +150,11 @@ CI runs ruff and pytest on every pull request and on pushes to `master`.
 Documentation regarding the python bindings can be found at:
 
 https://graphsim.readthedocs.io/en/latest/
+
+It includes guides to `graphsim.GraphRegister` (`docs/graphregister.md`) and
+`graphsim.Circuit` (`docs/circuit.md`), and a page on
+the C++ core with references (`docs/background.md`). The generated 2005
+documentation that used to live in `legacy_docs/` is in the git history.
 
 ## License
 
@@ -110,8 +172,6 @@ This code is not actively supported or maintained, but pull requests for minor b
 >      S. Anders, H. J. Briegel:
 >      Fast Simulation of Stabilizer Circuits using a Graph State Formalism
 >      quant-ph/0504117
-> - the documentation of the C++ library in doc/html/index.html
-> - the documentation of the Python bindings in doc/graphsim_py.html
 > - the file COPYING for the text of the GPL
 >
 > If you use this paper for scientific work, please cite the paper 

@@ -1,0 +1,170 @@
+// circuit.h
+//
+// A Stim-compatible circuit for GraphSim.
+//
+// graphsim::Circuit holds a list of instructions written in a strict subset of
+// Stim's circuit language (https://github.com/quantumlib/Stim/blob/main/doc/file_format_stim_circuit.md):
+// the same instruction names, argument order, target syntax and measurement
+// record lookbacks. Any circuit GraphSim accepts is also a valid stim.Circuit,
+// and printing one gives text that Stim parses to the same circuit.
+//
+// Circuits are executed on a GraphRegister. Noise channels are sampled with a
+// seeded random number generator, and random measurement outcomes are drawn
+// from the same generator, so a shot is reproducible from its seed.
+//
+// GPL-2.0-or-later, like the rest of GraphSim.
+
+#ifndef GRAPHSIM_CIRCUIT_H
+#define GRAPHSIM_CIRCUIT_H
+
+#include <cstdint>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "graphsim.h"
+
+namespace graphsim {
+
+/*! One target of an instruction: a qubit (optionally inverted, for
+measurements), a Pauli on a qubit (for MPP and correlated errors), a
+measurement record lookback such as rec[-1], or the '*' that joins Paulis in a
+product. */
+struct GateTarget {
+    enum Kind : uint8_t { QUBIT, PAULI, REC, COMBINER };
+    Kind kind = QUBIT;
+    char pauli = 0;       //!< 'X', 'Y' or 'Z' when kind == PAULI
+    bool inverted = false;  //!< '!' prefix: flips the recorded result
+    int64_t value = 0;      //!< qubit index, or the (negative) lookback for REC
+
+    static GateTarget qubit(uint64_t q, bool inverted = false);
+    static GateTarget pauli_target(char p, uint64_t q, bool inverted = false);
+    static GateTarget rec(int64_t lookback);
+    static GateTarget combiner();
+    //! Parse one target token, e.g. "5", "!5", "X5", "!Y2", "rec[-1]", "*".
+    static GateTarget parse(const std::string &token);
+    //! Parse whitespace-separated target text, splitting products such as
+    //! "X0*X1" into Paulis and combiners.
+    static std::vector<GateTarget> parse_all(const std::string &text);
+
+    std::string str() const;
+    bool operator==(const GateTarget &o) const;
+    bool operator!=(const GateTarget &o) const { return !(*this == o); }
+};
+
+class Circuit;
+
+/*! One line of a circuit: an instruction with its arguments and targets, or
+a REPEAT block (name "REPEAT") with a repeat count and a body. */
+struct Instruction {
+    std::string name;  //!< canonical Stim name, e.g. "CX" for "CNOT"
+    std::vector<double> args;
+    std::vector<GateTarget> targets;
+    std::string tag;
+    uint64_t repeat_count = 0;      //!< REPEAT only
+    std::shared_ptr<Circuit> body;  //!< REPEAT only
+
+    bool is_repeat() const { return name == "REPEAT"; }
+    std::string str() const;  //!< one line (no trailing newline); REPEAT blocks span lines
+    bool operator==(const Instruction &o) const;
+    bool operator!=(const Instruction &o) const { return !(*this == o); }
+};
+
+/*! The outcome of one shot. Detector and observable values are detection
+events: the parity measured in this shot XORed with the parity of a noiseless
+reference shot, as in Stim's detector sampler. */
+struct ShotResult {
+    std::vector<uint8_t> measurements;
+    std::vector<uint8_t> detectors;
+    std::vector<uint8_t> observables;
+    GraphRegister final_register;
+};
+
+//! Return the canonical name for an instruction name or alias, or throw.
+std::string canonical_gate_name(const std::string &name);
+//! All instruction names GraphSim accepts (canonical names only).
+std::vector<std::string> supported_gate_names();
+
+class Circuit {
+  public:
+    std::vector<Instruction> instructions;
+
+    Circuit() = default;
+    explicit Circuit(const std::string &text);
+
+    //! Parse Stim program text and append its instructions.
+    void append_from_text(const std::string &text);
+    //! Append one instruction, validating it. Fuses with the previous
+    //! instruction when Stim would.
+    void append(const std::string &name, const std::vector<GateTarget> &targets,
+                const std::vector<double> &args, const std::string &tag = "");
+    //! Append a REPEAT block.
+    void append_repeat(uint64_t count, const Circuit &body, const std::string &tag = "");
+    //! Append every instruction of another circuit.
+    void append_circuit(const Circuit &other);
+
+    std::string str() const;
+    bool operator==(const Circuit &o) const { return instructions == o.instructions; }
+    bool operator!=(const Circuit &o) const { return !(*this == o); }
+
+    uint64_t num_qubits() const;
+    uint64_t num_measurements() const;
+    uint64_t num_detectors() const;
+    uint64_t num_observables() const;
+
+    //! Run one noisy shot on a GraphRegister.
+    ShotResult simulate_shot(uint64_t seed) const;
+
+    //! Detector and observable parities of a noiseless shot. Detection events
+    //! are measured against this reference.
+    void reference_parities(std::vector<uint8_t> &detectors,
+                            std::vector<uint8_t> &observables) const;
+
+    //! Run a shot with an existing generator. With noiseless, noise channels
+    //! and measurement flips are skipped and heralds record 0. Detector and
+    //! observable outputs are raw parities (not compared with a reference).
+    ShotResult run(std::mt19937_64 &rng, bool noiseless) const;
+
+  private:
+    void append_text_into(const std::string &text, size_t &pos, int depth);
+};
+
+/*! Samples measurement records, like stim.CompiledMeasurementSampler. */
+class MeasurementSampler {
+  public:
+    MeasurementSampler(const Circuit &circuit, uint64_t seed);
+    //! Row-major shots x num_measurements.
+    std::vector<uint8_t> sample(uint64_t shots);
+    uint64_t num_measurements() const { return num_measurements_; }
+
+  private:
+    Circuit circuit_;
+    std::mt19937_64 rng_;
+    uint64_t num_measurements_;
+};
+
+/*! Samples detection events and observable flips, like
+stim.CompiledDetectorSampler. */
+class DetectorSampler {
+  public:
+    DetectorSampler(const Circuit &circuit, uint64_t seed);
+    //! Row-major shots x num_detectors, and shots x num_observables.
+    void sample(uint64_t shots, std::vector<uint8_t> &detectors,
+                std::vector<uint8_t> &observables);
+    uint64_t num_detectors() const { return num_detectors_; }
+    uint64_t num_observables() const { return num_observables_; }
+
+  private:
+    Circuit circuit_;
+    std::mt19937_64 rng_;
+    std::vector<uint8_t> ref_detectors_, ref_observables_;
+    uint64_t num_detectors_, num_observables_;
+};
+
+//! A seed from std::random_device, for when the caller gives none.
+uint64_t random_seed();
+
+} // namespace graphsim
+
+#endif // GRAPHSIM_CIRCUIT_H

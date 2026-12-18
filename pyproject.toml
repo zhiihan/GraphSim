@@ -19,7 +19,6 @@ sdist.exclude = [
     ".vscode",
     ".travis.yml",
     "docs",
-    "legacy_docs",
     "wasm",
     "src/*.nb",
     "src/bindings_wasm.cpp",

@@ -121,8 +121,128 @@ for (const bad of [() => gr.measure(9, -1, "Z"), () => gr.CZ(0, 0), () => gr.VOP
 }
 gr.delete();
 
+// A seeded register repeats its random outcomes.
+{
+  const run = (seed) => {
+    const gr = new gs.GraphRegister(4, seed);
+    const out = [];
+    for (let r = 0; r < 30; r++) {
+      for (let q = 0; q < 4; q++) gr.H(q);
+      for (let q = 0; q < 3; q++) gr.CZ(q, q + 1);
+      out.push(gr.measure(r % 4, -1, "XYZ"[r % 3]));
+    }
+    gr.delete();
+    return out.join("");
+  };
+  if (run(5) !== run(5)) {
+    failures++;
+    console.error("seeded registers gave different outcomes");
+  }
+  if (run(5) === run(6)) {
+    failures++;
+    console.error("different seeds gave the same outcomes");
+  }
+}
+
+// ---- Circuit (Stim subset) ----
+function check(ok, msg) {
+  if (!ok) {
+    failures++;
+    console.error(msg);
+  }
+}
+
+const REPETITION_CODE = `R 0 1 2 3 4
+TICK
+REPEAT 2 {
+    CX 0 1 2 3
+    CX 2 1 4 3
+    MR 1 3
+    DETECTOR(1, 0) rec[-2]
+    DETECTOR(3, 0) rec[-1]
+}
+M 0 2 4
+DETECTOR(1, 1) rec[-2] rec[-3] rec[-5]
+OBSERVABLE_INCLUDE(0) rec[-1]`;
+
+{
+  const c = new gs.Circuit(REPETITION_CODE);
+  check(c.num_qubits() === 5, `num_qubits ${c.num_qubits()}`);
+  check(c.num_measurements() === 7, `num_measurements ${c.num_measurements()}`);
+  check(c.num_detectors() === 5, `num_detectors ${c.num_detectors()}`);
+  check(c.num_observables() === 1, `num_observables ${c.num_observables()}`);
+  const again = new gs.Circuit(c.str());
+  check(again.equals(c), "str() does not round-trip");
+  again.delete();
+
+  // Noiseless: no detection events.
+  const sampler = c.compile_detector_sampler(1);
+  const rows = sampler.sample(10, { append_observables: true });
+  check(rows.length === 10 && rows.every((r) => r.length === 6 && r.every((b) => b === 0)), "noiseless detectors fired");
+  sampler.delete();
+  c.delete();
+}
+
+{
+  const c = new gs.Circuit();
+  c.append("H", [0, 1]);
+  c.append("DEPOLARIZE1", [0, 1], [0.3]);
+  c.append("MPP", ["X0", "*", "X1", "Z0*Z1"]);
+  c.append("M", ["!0", 1]);
+  check(c.str() === "H 0 1\nDEPOLARIZE1(0.3) 0 1\nMPP X0*X1 Z0*Z1\nM !0 1", `append gave ${c.str()}`);
+
+  // A seed fixes the shot.
+  const a = c.simulate_shot(42);
+  const b = c.simulate_shot(42);
+  check(JSON.stringify(a.measurements) === JSON.stringify(b.measurements), "seeded shots differ");
+  check(a.measurements.length === 4, "wrong record length");
+  const reg = a.register();
+  check(reg.num_qubits() === 2, "register has wrong size");
+  reg.delete();
+  a.delete();
+  b.delete();
+  const unseeded = c.simulate_shot();
+  unseeded.delete();
+
+  const m = c.compile_sampler(3);
+  const shots = m.sample(5);
+  check(shots.length === 5 && shots[0].length === 4, "sampler shape");
+  m.delete();
+  c.delete();
+}
+
+{
+  // Certain errors are deterministic.
+  const c = new gs.Circuit("X_ERROR(1) 0\nHERALDED_ERASE(1) 1\nM 0\nDETECTOR rec[-1]");
+  const shot = c.simulate_shot(7);
+  check(JSON.stringify(shot.measurements) === "[1,1]", `certain errors gave ${shot.measurements}`);
+  check(JSON.stringify(shot.detectors) === "[1]", `certain detector gave ${shot.detectors}`);
+  shot.delete();
+  c.delete();
+}
+
+for (const bad of ["NOT_A_GATE 0", "CX 0", "MPP X0*Z0", "X_ERROR(2) 0", "REPEAT 2 {\nH 0"]) {
+  try {
+    new gs.Circuit(bad).delete();
+    check(false, `expected an error from ${JSON.stringify(bad)}`);
+  } catch (e) {
+    check(e instanceof Error, `expected an Error for ${JSON.stringify(bad)}, got ${e}`);
+  }
+}
+{
+  const c = new gs.Circuit("M 0\nDETECTOR rec[-2]");
+  try {
+    c.simulate_shot(0).delete();
+    check(false, "expected a lookback error");
+  } catch (e) {
+    check(e instanceof Error, `expected an Error, got ${e}`);
+  }
+  c.delete();
+}
+check(gs.supported_gates().includes("HERALDED_PAULI_CHANNEL_1"), "supported_gates is missing gates");
+
 if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);
 }
-console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases`);
+console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit checks passed`);
