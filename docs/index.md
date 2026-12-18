@@ -7,6 +7,7 @@
 :caption: Contents
 
 graphregister.md
+canonical.md
 circuit.md
 background.md
 ```

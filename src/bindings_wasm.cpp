@@ -3,7 +3,8 @@
 // Method names match the Python (pybind11) bindings in bindings.cpp, so the
 // same calls work in both languages. Differences, because JavaScript has no
 // overloading: VOP takes a name such as "YC", and VOP_index an integer 0..23.
-// copy() returns an independent register; free registers with delete().
+// copy(), reduced_form() and canonical_form() return new registers; free
+// registers with delete().
 //
 // Circuit mirrors graphsim.Circuit in Python (a subset of Stim's circuit
 // language). Differences: optional arguments are passed positionally
@@ -138,6 +139,25 @@ struct Register {
 
     val vop_list() const { return to_js_array(gr.vop_list()); }
     val stabilizer_list() const { return to_js_array(gr.stabilizer_list()); }
+    val canonical_stabilizers() const { return to_js_array(gr.canonical_stabilizers()); }
+
+    // Reduced and canonical forms (arXiv:2109.10210, Section III). The state
+    // does not change; reduced_form() and canonical_form() return new
+    // registers, to delete().
+    void reduce() { gr.reduce(); }
+    void canonicalize() { gr.canonicalize(); }
+    bool is_reduced() const { return gr.is_reduced(); }
+    bool is_canonical() const { return gr.is_canonical(); }
+    Register *reduced_form() const {
+        Register *out = new Register(gr);
+        out->gr.reduce();
+        return out;
+    }
+    Register *canonical_form() const {
+        Register *out = new Register(gr);
+        out->gr.canonicalize();
+        return out;
+    }
 };
 
 
@@ -318,7 +338,14 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("toggle_edge", &Register::toggle_edge)
         .function("adjacency_list", &Register::adjacency_list)
         .function("vop_list", &Register::vop_list)
-        .function("stabilizer_list", &Register::stabilizer_list);
+        .function("stabilizer_list", &Register::stabilizer_list)
+        .function("canonical_stabilizers", &Register::canonical_stabilizers)
+        .function("reduce", &Register::reduce)
+        .function("canonicalize", &Register::canonicalize)
+        .function("is_reduced", &Register::is_reduced)
+        .function("is_canonical", &Register::is_canonical)
+        .function("reduced_form", &Register::reduced_form, emscripten::allow_raw_pointers())
+        .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers());
 
     emscripten::function("supported_gates", &supported_gates_js);
 

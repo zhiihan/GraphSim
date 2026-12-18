@@ -1,6 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
+#include <algorithm>
 #include <optional>
 #include <sstream>
 
@@ -155,6 +156,11 @@ PYBIND11_MODULE(_core, m) {
             )doc"
         )
 
+        .def("copy", [](const GraphRegister &gr) { return GraphRegister(gr); },
+             "Return an independent copy of the register, generator state included.")
+        .def("__copy__", [](const GraphRegister &gr) { return GraphRegister(gr); })
+        .def("__deepcopy__", [](const GraphRegister &gr, py::dict) { return GraphRegister(gr); }, py::arg("memo"))
+
         .def("merge", &GraphRegister::merge,
              py::arg("other"),
              "Merge another GraphRegister with this one, returning a new combined register.")
@@ -234,8 +240,65 @@ PYBIND11_MODULE(_core, m) {
             gr.local_complementation(v);
         }, "Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).")
 
+        // Reduced and canonical forms (arXiv:2109.10210, Section III)
+        .def("reduce", &GraphRegister::reduce, R"doc(
+            Rewrite the register into reduced form. The state does not change.
+
+            In reduced form every VOP is c z, with c in {I, S, H} and z in {I, Z}
+            (z applied first), and no edge joins two qubits whose c is H
+            (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
+            )doc")
+        .def("canonicalize", &GraphRegister::canonicalize, R"doc(
+            Rewrite the register into canonical form. The state does not change.
+
+            Canonical form is reduced form in which every neighbor of a qubit
+            whose c is H has a higher index (Definition III.2 of arXiv:2109.10210).
+            It is unique: two registers hold the same state, up to global phase,
+            exactly when their canonical forms have the same edges and VOPs.
+            )doc")
+        .def("reduced_form", [](const GraphRegister &gr) {
+            GraphRegister out(gr);
+            out.reduce();
+            return out;
+        }, "Return a copy of the register in reduced form (see reduce()).")
+        .def("canonical_form", [](const GraphRegister &gr) {
+            GraphRegister out(gr);
+            out.canonicalize();
+            return out;
+        }, "Return a copy of the register in canonical form (see canonicalize()).")
+        .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
+        .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
+        .def("canonical_key", [](const GraphRegister &gr) {
+            GraphRegister c(gr);
+            c.canonicalize();
+            py::list vops;
+            for (const auto &name : c.vop_list()) vops.append(name);
+            py::list edges;
+            for (VertexIndex i = 0; i < c.vertices.size(); i++) {
+                std::vector<VertexIndex> nb(c.vertices[i].neighbors.begin(), c.vertices[i].neighbors.end());
+                std::sort(nb.begin(), nb.end());
+                for (VertexIndex j : nb) {
+                    if (i < j) edges.append(py::make_tuple(i, j));
+                }
+            }
+            return py::make_tuple(py::tuple(vops), py::tuple(edges));
+        }, R"doc(
+            A hashable key for the state: (VOP names, sorted edges) of the canonical form.
+
+            Two registers have the same key exactly when they hold the same state,
+            up to global phase, so the key can be used to count states, e.g. with
+            collections.Counter.
+            )doc")
+
         // Pybindings for exporting the data
         .def("stabilizer_list", &GraphRegister::stabilizer_list, "Get the list of stabilizer generators.")
+        .def("canonical_stabilizers", &GraphRegister::canonical_stabilizers, R"doc(
+            The stabilizer generators in Stim's canonical form.
+
+            Same format as stabilizer_list(), and the same generators that Stim's
+            TableauSimulator.canonical_stabilizers() gives for the same state. The
+            list is unique to the state, so it can be compared directly.
+            )doc")
 
         .def("adjacency_matrix", [](const GraphRegister &gr) {
             auto mat = gr.adjacency_matrix();
