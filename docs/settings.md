@@ -31,11 +31,12 @@ gr.fast_cphase;                          // true
 gr.fast_cphase = false;
 ```
 
-**What it does.** A CZ conjugates Z through each operand's vertex operator
-(VOP). When one operand's VOP maps Z to ±Z, the rules only toggle edges at
-that operand, in O(d) for d the operands' degree. The original algorithm needs
-local complementations there, each O(d²). When both VOPs map Z to X or Y,
-every method that toggles edges needs O(d²) (Theorem IV.2 of the paper), so
+**What it does.** A CZ conjugates $Z$ through each operand's vertex operator
+(VOP). When one operand's VOP maps $Z$ to $\pm Z$, the rules only toggle edges
+at that operand, in $O(d)$ for $d$ the operands' degree. The original algorithm
+needs local complementations there, each $O(d^2)$. When both VOPs map $Z$ to
+$X$ or $Y$, every method that toggles edges needs $O(d^2)$ (Theorem IV.2 of the
+paper), so
 `CZ` uses the original algorithm.
 
 **What changes.** The state is the same either way, but the graph and VOPs

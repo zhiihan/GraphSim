@@ -135,14 +135,14 @@ PYBIND11_MODULE(_core, m) {
 
     m.def("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase, py::arg("on"),
           R"doc(
-          Set whether new registers use the O(d) CZ rules (GraphRegister.fast_cphase).
+          Set whether new registers use the :math:`O(d)` CZ rules (GraphRegister.fast_cphase).
 
           Applies to every GraphRegister created afterwards, including the ones
           Circuit simulates on. Existing registers and copies keep their own
           setting. Default False.
           )doc");
     m.def("default_fast_cphase", &GraphRegister::default_fast_cphase,
-          "Whether new registers use the O(d) CZ rules. See set_default_fast_cphase.");
+          "Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.");
 
     py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
         .def(py::init([](VertexIndex num_qubits, int randomize, std::optional<uint64_t> seed) {
@@ -155,7 +155,7 @@ PYBIND11_MODULE(_core, m) {
             py::kw_only(),
             py::arg("seed") = py::none(),
             R"doc(
-            Initialize a quantum register with 'num_qubits' qubits, all in |0>.
+            Initialize a quantum register with 'num_qubits' qubits, all in :math:`|0\rangle`.
 
             Args:
                 num_qubits (int): The number of qubits.
@@ -174,10 +174,10 @@ PYBIND11_MODULE(_core, m) {
 
         .def_readwrite("fast_cphase", &GraphRegister::fast_cphase,
             R"doc(
-            Use the O(d) CZ update rules of Hu and Khesin (arXiv:2109.10210).
+            Use the :math:`O(d)` CZ update rules of Hu and Khesin (arXiv:2109.10210).
 
             If True, CZ (and CX) use the paper's rules whenever one operand's
-            vertex operator maps Z to +-Z, with d the operands' degree. In the
+            vertex operator maps :math:`Z` to :math:`\pm Z`, with :math:`d` the operands' degree. In the
             other cases they use the original algorithm. The state is the same
             either way, but the graph and vertex operators can differ. A new
             register starts with graphsim.default_fast_cphase() (False unless
@@ -267,15 +267,16 @@ PYBIND11_MODULE(_core, m) {
         .def("reduce", &GraphRegister::reduce, R"doc(
             Rewrite the register into reduced form. The state does not change.
 
-            In reduced form every VOP is c z, with c in {I, S, H} and z in {I, Z}
-            (z applied first), and no edge joins two qubits whose c is H
+            In reduced form every VOP is :math:`cz`, with :math:`c \in \{I, S, H\}`
+            and :math:`z \in \{I, Z\}` (:math:`z` applied first), and no edge joins
+            two qubits whose :math:`c` is :math:`H`
             (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
             )doc")
         .def("canonicalize", &GraphRegister::canonicalize, R"doc(
             Rewrite the register into canonical form. The state does not change.
 
             Canonical form is reduced form in which every neighbor of a qubit
-            whose c is H has a higher index (Definition III.2 of arXiv:2109.10210).
+            whose :math:`c` is :math:`H` has a higher index (Definition III.2 of arXiv:2109.10210).
             It is unique: two registers hold the same state, up to global phase,
             exactly when their canonical forms have the same edges and VOPs.
             )doc")
