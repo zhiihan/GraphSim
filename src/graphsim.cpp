@@ -96,7 +96,6 @@ void GraphRegister::add_edge(VertexIndex v1, VertexIndex v2) {
 
 //! Delete an edge to the graph underlying the state.
 void GraphRegister::del_edge(VertexIndex v1, VertexIndex v2) {
-    DBGOUT("deling edge " << v1 << " - " << v2 << endl);
     if (v1 >= vertices.size() || v2 >= vertices.size()) {
         VertexIndex max_v = std::max(v1, v2);
         VertexIndex required = max_v + 1;
@@ -125,24 +124,6 @@ void GraphRegister::toggle_edge(VertexIndex v1, VertexIndex v2) {
     }
 }
 
-//! Create the Stabilizer of the state.
-/*! This is useful to print out the stabilizer (or to compare with CHP).
-You can also use print_stabilizer.*/
-Stabilizer &GraphRegister::get_full_stabilizer(void) const {
-
-    vector<VertexIndex> all_qubits;
-    all_qubits.reserve(vertices.size());
-
-    for (VertexIterConst i = vertices.begin(); i != vertices.end(); ++i) {
-        all_qubits.push_back(i - vertices.begin());
-    }
-    
-    sort(all_qubits.begin(), all_qubits.end());
-    
-    Stabilizer *s = new Stabilizer(*this, all_qubits);
-    return *s;
-}
-
 //! Prints out the description of the current state
 /*! in terms of adjacency lists of the graph and the VOps.*/
 void GraphRegister::print_adj_list(ostream &os) const {
@@ -161,11 +142,6 @@ void GraphRegister::print_adj_list_line(ostream &os, VertexIndex i) const {
         os << *j << " ";
     }
     os << endl;
-}
-
-//! Print the current state in stabilizer representation.
-void GraphRegister::print_stabilizer(ostream &os) const {
-    get_full_stabilizer().print(os);
 }
 
 // Pybindings for exporting the data
@@ -248,11 +224,6 @@ void GraphRegister::cphase_with_table(VertexIndex v1, VertexIndex v2) {
     static const unsigned short cphase_tbl[2][24][24][3] =
 #include "cphase.tbl"
         ;
-#ifdef DEBUGOUTPUT
-    DBGOUT("cphase_with_table called on:\n");
-    print_adj_list_line(cout, v1);
-    print_adj_list_line(cout, v2);
-#endif
     ConnectionInfo ci = getConnectionInfo(v1, v2);
     unsigned op1 = vertices[v1].byprod.op;
     unsigned op2 = vertices[v2].byprod.op;
@@ -262,18 +233,11 @@ void GraphRegister::cphase_with_table(VertexIndex v1, VertexIndex v2) {
     assert((!ci.non2) || vertices[v2].byprod.is_diagonal());
     if (cphase_tbl[ci.wasEdge][op1][op2][0]) {
         add_edge(v1, v2);
-        DBGOUT("adding edge" << endl);
     } else {
         del_edge(v1, v2);
-        DBGOUT("deling edge" << endl);
     }
     vertices[v1].byprod.op = cphase_tbl[ci.wasEdge][op1][op2][1];
     vertices[v2].byprod.op = cphase_tbl[ci.wasEdge][op1][op2][2];
-#ifdef DEBUGOUTPUT
-    DBGOUT("cphase_with_table: after:\n");
-    print_adj_list_line(cout, v1);
-    print_adj_list_line(cout, v2);
-#endif
     // The condition above must also hold afterwards:
     ci = getConnectionInfo(v1, v2);
     assert((!ci.non1) || vertices[v1].byprod.is_diagonal());
@@ -308,29 +272,21 @@ void GraphRegister::cphase(VertexIndex v1, VertexIndex v2) {
 // If there are non-operand neighbors, we can use neighborhood inversion
 // to remove the byprod operators.
 // These will store whether the operand vertices have nonoperand neighbors.
-#ifdef DEBUGOUTPUT
-    DBGOUT("before cphase between " << v1 << " and " << v2 << endl);
-    print_adj_list_line(cout, v1);
-    print_adj_list_line(cout, v2);
-#endif
     if (fast_cphase && cphase_fast(v1, v2)) {
         return;
     }
     ConnectionInfo ci = getConnectionInfo(v1, v2);
 
     if (ci.non1) {
-        DBGOUT("cphase: left vertex has NONs -> putting it to Id\n");
         remove_byprod_op(v1, v2);
     }
     ci = getConnectionInfo(v1, v2);
     if (ci.non2) {
-        DBGOUT("cphase: right vertex has NONs -> putting it to Id\n");
         remove_byprod_op(v2, v1);
     }
     ci = getConnectionInfo(v1, v2);
     if (ci.non1 && !vertices[v1].byprod.is_diagonal()) {
         // this can happen if v1 was first skipped
-        DBGOUT("cphase: left one needs treatment again -> putting it to Id\n");
         remove_byprod_op(v1, v2);
     }
     cphase_with_table(v1, v2);
@@ -462,10 +418,6 @@ int GraphRegister::graph_Z_measure(VertexIndex v, int force) {
     } else {
         res = force;
     }
-    DBGOUT("gZm" << v << "," << res << " ");
-#ifdef DEBUGOUTPUT
-    print_adj_list_line(cout, v);
-#endif
     unordered_set<VertexIndex> nbg = vertices[v].neighbors;
     for (VtxIdxIter i = nbg.begin(); i != nbg.end(); i++) {
         del_edge(v, *i);
@@ -489,7 +441,6 @@ int GraphRegister::graph_Y_measure(VertexIndex v, int force) {
     } else {
         res = force;
     }
-    DBGOUT("gYm" << v << "," << res << " ");
     unordered_set<VertexIndex> vnbg = vertices[v].neighbors;
     for (VtxIdxIter i = vnbg.begin(); i != vnbg.end(); i++) {
         if (res) {
@@ -520,7 +471,6 @@ int GraphRegister::graph_Y_measure(VertexIndex v, int force) {
 int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     if (vertices[v].neighbors.size() == 0) {
         // not entangled qubit => result always 0
-        DBGOUT("gXm" << v << ",D ");
         if (determined != NULL)
             *determined = true;
         return 0;
@@ -535,8 +485,6 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     } else {
         res = force;
     }
-    DBGOUT("gXm" << v << "," << res << " ");
-    DBGOUT("forced: " << force << endl);
     // the chosen vertex (lowest index, so the result is platform-independent)
     VertexIndex vb = lowest_neighbor(vertices[v].neighbors, v);
     // D cerr << "vb = " << vb << endl;
@@ -652,10 +600,6 @@ int GraphRegister::measure(VertexIndex v, LocCliffOp basis, bool *determined,
 the necessary correction to the VOps are applied. */
 void GraphRegister::invert_neighborhood(VertexIndex v) {
 // Invert the neighborhood:
-#ifdef DEBUGOUTPUT
-    DBGOUT("Inverting about ");
-    print_adj_list_line(cout, v);
-#endif
     unordered_set<VertexIndex> vn = vertices[v].neighbors;
     for (VtxIdxIter i = vn.begin(); i != vn.end(); i++) {
         for (VtxIdxIter j = i; j != vn.end(); j++) {
@@ -703,32 +647,17 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
     // This will be the swapping partner: the lowest-numbered neighbor other
     // than 'avoid', or 'avoid' itself if it is the only neighbor.
     VertexIndex vb = lowest_neighbor(vertices[v].neighbors, avoid);
-#ifdef DEBUGOUTPUT
-    DBGOUT("remove_byprod_op called: (v, avoid, vb):\n");
-    print_adj_list_line(cout, v);
-    print_adj_list_line(cout, avoid);
-    print_adj_list_line(cout, vb);
-#endif
     const char *comp = comp_tbl[vertices[v].byprod.op];
-    DBGOUT("using " << comp << endl);
     for (int pos = strlen(comp) - 1; pos >= 0; pos--) {
         if (comp[pos] == 'U') {
             // A U will vanish if we do an inversion on v
-            DBGOUT("U ->");
             invert_neighborhood(v);
         } else {
             assert(comp[pos] == 'V');
-            DBGOUT("V ->");
             // For this we need to invert on a neighbor of v
             invert_neighborhood(vb);
         }
     }
-#ifdef DEBUGOUTPUT
-    DBGOUT("remove_byprod_op, after: (v, avoid, vb):\n");
-    print_adj_list_line(cout, v);
-    print_adj_list_line(cout, avoid);
-    print_adj_list_line(cout, vb);
-#endif
     // Now, we should have lco_Id left
     assert(vertices[v].byprod == lco_Id);
     return true;

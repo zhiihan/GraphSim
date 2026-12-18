@@ -39,37 +39,10 @@ This header file defines the main interface of graphsim.
 
 (c) Simon Anders, University of Innsbruck, 2005
 released under GPL.
-
-Note: If you have trouble compiling this, please note:
-This file uses the "unordered_set" template, which is an extension
-to the Standard C++ Library and the Standard Template Library,
-specified by SGI. Most C++ compilers have this template.
-For GNU C++, the header file <ext/unordered_set> hasa to be included
-and unordered_set has to be prefixed with namespace __gnu_cxx.
-If you use another compiler, you might have to change the include
-file and the namespace identifier.
 */
 
 #ifndef GRAPHSIM_H
 #define GRAPHSIM_H
-
-// The following directives are for SWIG, see http://www.swig.org
-#ifdef SWIG
-%module (docstring="Graph State Stabilizer Simulator -- S. Anders") graphsim
-%{
-#include "graphsim.h"
-#include "loccliff.h"
-#include "stabilizer.h"
-%}
-%include "cpointer.i"
-%pointer_class (bool, boolpc);
-%feature ("autodoc", "1");
-%rename (print_tbl) Stabilizer::print;
-%rename (print_kets) CBDecomposition::print;
-%include "graphsim.h"
-%include "loccliff.h"
-%include "stabilizer.h"
-#endif // SWIG
 
 #include <cassert>
 #include <cstdint>
@@ -107,14 +80,12 @@ struct QubitVertex {
     QubitVertex(void) : byprod(lco_H){};
 };
 
-#ifndef SWIG
 /*! This structure is only for internal use for the cphase functions. */
 struct ConnectionInfo {
     bool wasEdge;
     bool non1;
     bool non2;
 };
-#endif
 
 //! A quantum register.
 /*! GraphRegister is the central class of graphsim. It represents a register of
@@ -156,12 +127,10 @@ class GraphRegister {
     void cnot(VertexIndex vc, VertexIndex vt);
     int measure(VertexIndex v, LocCliffOp basis = lco_Z,
                 bool *determined = NULL, int force = -1);
-    Stabilizer &get_full_stabilizer(void) const;
     void invert_neighborhood(VertexIndex v);
     void local_complementation(VertexIndex v);
     void print_adj_list(ostream &os = cout) const;
     void print_adj_list_line(ostream &os, VertexIndex i) const;
-    void print_stabilizer(ostream &os = cout) const;
     void add_edge(VertexIndex v1, VertexIndex v2);
     void del_edge(VertexIndex v1, VertexIndex v2);
     void toggle_edge(VertexIndex v1, VertexIndex v2);
@@ -189,7 +158,6 @@ class GraphRegister {
     void absorb_paulis();
 };
 
-#ifndef SWIG
 /*! As we often iterate over sublists of GraphRegister::vertices, this
 iterator typedef is a handy abbreviation. */
 typedef vector<QubitVertex>::iterator VertexIter;
@@ -227,15 +195,5 @@ inline void GraphRegister::phaseflip(VertexIndex v) { local_op(v, lco_Z); }
 
 /*! Apply an identity gate on vertex v */
 inline void GraphRegister::identity(VertexIndex v) { local_op(v, lco_Id); }
-
-#endif // SWIG
-
-// #define DEBUGOUTPUT
-
-#ifdef DEBUGOUTPUT
-#define DBGOUT(a) cout << a
-#else
-#define DBGOUT(a)
-#endif
 
 #endif // GRAPHSIM_H

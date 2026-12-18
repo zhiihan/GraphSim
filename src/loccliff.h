@@ -55,16 +55,11 @@ struct RightPhase {
 
 // ----=== RightMatrix ===----
 
-#ifndef SWIG
 struct RightMatrix {
     bool sqrt2norm;
     bool ampls[2][2];
     RightPhase phases[2][2];
-    bool apply_on_state(vector<bool>::reference ampl1,
-                        vector<bool>::reference ampl2, RightPhase &ph1,
-                        RightPhase &ph2);
 };
-#endif
 
 // ----=== LocCliffOp ===----
 
@@ -106,9 +101,6 @@ struct LocCliffOp {
 
 // ----=== operators ===----
 
-#ifndef SWIG // I should add names for the operators so that SWIG
-             // can handle them
-
 //! muliplies two local Clifford operators. Not commutative!
 LocCliffOp operator*(LocCliffOp a, LocCliffOp b);
 
@@ -124,8 +116,6 @@ RightPhase operator+(RightPhase ph1, RightPhase ph2);
 bool operator==(RightPhase ph1, RightPhase ph2);
 //! Check two phases for inequality
 bool operator!=(RightPhase ph1, RightPhase ph2);
-
-#endif // SWIG
 
 // ---=== constants ===---
 
@@ -154,8 +144,6 @@ const RightPhase rp_m1 = 2; //!< -1
 const RightPhase rp_mI = 3; //!< -i
 
 // ---=== internals ===---
-
-#ifndef SWIG
 
 //! Inline functions and tables needed by them. Consider them as private.
 // (all others functions in loccliff.cpp)
@@ -227,6 +215,5 @@ inline bool operator==(RightPhase a, RightPhase b) {
 inline bool operator!=(RightPhase a, RightPhase b) {
     return ((a.ph ^ b.ph) & 0x03) != 0;
 }
-#endif // SWIG
 
 #endif // LOCCLIFF_H
