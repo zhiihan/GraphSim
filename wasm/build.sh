@@ -11,9 +11,10 @@ mkdir -p "$OUT"
 cd "$OUT"
 
 # -DNDEBUG matches the Python wheels (release build, asserts off).
-em++ -O3 -std=c++17 -DNDEBUG \
+# -fexceptions lets the circuit parser's errors reach JavaScript as Errors.
+em++ -O3 -std=c++17 -DNDEBUG -fexceptions \
   -I "$SRC" \
-  "$SRC/bindings_wasm.cpp" "$SRC/graphsim.cpp" "$SRC/loccliff.cpp" "$SRC/stabilizer.cpp" \
+  "$SRC/bindings_wasm.cpp" "$SRC/circuit.cpp" "$SRC/graphsim.cpp" "$SRC/loccliff.cpp" "$SRC/stabilizer.cpp" \
   -lembind \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createGraphSim \
   -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 \

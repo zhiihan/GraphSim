@@ -9,6 +9,8 @@ include_directories(src)
 # Add all source files that contain the method implementations
 set(SOURCES
     src/bindings.cpp
+    src/bindings_circuit.cpp
+    src/circuit.cpp
     src/graphsim.cpp      
     src/loccliff.cpp
     src/stabilizer.cpp

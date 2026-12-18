@@ -1,5 +1,44 @@
 from __future__ import annotations
 
-from graphsim._core import GraphRegister, LocCliffOp, __doc__
+from graphsim._core import (
+    Circuit,
+    CircuitInstruction,
+    CircuitRepeatBlock,
+    CompiledDetectorSampler,
+    CompiledMeasurementSampler,
+    GateTarget,
+    GraphRegister,
+    LocCliffOp,
+    ShotResult,
+    __doc__,
+    supported_gates,
+    target_combiner,
+    target_inv,
+    target_pauli,
+    target_rec,
+    target_x,
+    target_y,
+    target_z,
+)
 
-__all__ = ["GraphRegister", "LocCliffOp", "__doc__", "__version__"]
+__all__ = [
+    "Circuit",
+    "CircuitInstruction",
+    "CircuitRepeatBlock",
+    "CompiledDetectorSampler",
+    "CompiledMeasurementSampler",
+    "GateTarget",
+    "GraphRegister",
+    "LocCliffOp",
+    "ShotResult",
+    "__doc__",
+    "__version__",
+    "supported_gates",
+    "target_combiner",
+    "target_inv",
+    "target_pauli",
+    "target_rec",
+    "target_x",
+    "target_y",
+    "target_z",
+]

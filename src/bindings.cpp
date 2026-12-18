@@ -10,6 +10,8 @@
 
 namespace py = pybind11;
 
+void bind_circuit(py::module_ &m);  // bindings_circuit.cpp
+
 PYBIND11_MODULE(_core, m) {
     m.doc() = "Pybind11 bindings for GraphSim";
 
@@ -238,4 +240,6 @@ PYBIND11_MODULE(_core, m) {
             gr.print_adj_list(oss);
             return oss.str();
         });
+
+    bind_circuit(m);
 }
