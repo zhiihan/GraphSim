@@ -204,9 +204,11 @@ vector<string> GraphRegister::vop_list() const {
 
 // Pybindings for exporting the data
 vector<string> GraphRegister::stabilizer_list() const {
-    Stabilizer full_stabilizer = get_full_stabilizer();
-
     const size_t n = vertices.size();
+    vector<VertexIndex> all_qubits(n);
+    for (VertexIndex i = 0; i < n; i++) all_qubits[i] = i;
+    Stabilizer full_stabilizer(*this, all_qubits);
+
     vector<string> stab_list(n);
 
     for (unsigned i = 0; i < n; i++) {
@@ -649,4 +651,282 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
     // Now, we should have lco_Id left
     assert(vertices[v].byprod == lco_Id);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Reduced and canonical forms
+//
+// Definitions from T. Hsieh, Y. Lim, H. Wang, "Improved Graph Formalism for
+// Quantum Circuit Simulation", arXiv:2109.10210, Section III. A register
+// (C_1 x ... x C_n)|G> is in reduced form when every VOP is C_i = c_i z_i
+// (z_i applied first) with c_i in {I, S, H} and z_i in {I, Z}, and no edge
+// joins two qubits whose c is H. It is in canonical form when, in addition,
+// every neighbor of a qubit whose c is H has a higher index. The canonical
+// form of a state is unique (Theorem III.4).
+//
+// The rewrites only use invert_neighborhood, which keeps the state, so the
+// state is the same before and after. Which vertex is rewritten is always
+// decided by index, so the result does not depend on hash-set order.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The 24 local Cliffords split into 6 cosets C * {I, X, Y, Z} of the Pauli
+// group. Each coset is named by a product of H and S that lies in it.
+enum Coset { CO_I = 0, CO_S, CO_H, CO_SH, CO_HS, CO_HSH };
+
+struct CosetEntry {
+    unsigned char coset;
+    unsigned char pauli; // 0..3 for I, X, Y, Z: op = rep(coset) * pauli
+};
+
+const LocCliffOp &coset_rep(int c) {
+    static const LocCliffOp reps[6] = {
+        lco_Id,        lco_S,         lco_H,
+        lco_S * lco_H, lco_H * lco_S, lco_H * lco_S * lco_H};
+    return reps[c];
+}
+
+const CosetEntry &coset_of(LocCliffOp op) {
+    static const auto table = [] {
+        std::vector<CosetEntry> t(num_LocCliffOps);
+        std::vector<bool> seen(num_LocCliffOps, false);
+        for (unsigned char c = 0; c < 6; c++) {
+            for (unsigned char p = 0; p < 4; p++) {
+                LocCliffOp prod = coset_rep(c) * LocCliffOp(p);
+                assert(!seen[prod.op]);
+                seen[prod.op] = true;
+                t[prod.op] = CosetEntry{c, p};
+            }
+        }
+        return t;
+    }();
+    return table[op.op];
+}
+
+int coset(const QubitVertex &v) { return coset_of(v.byprod).coset; }
+
+bool is_identity_or_s(int c) { return c == CO_I || c == CO_S; }
+
+} // namespace
+
+//! Pivot on the edge (x, y): three local complementations, x, y, x.
+/*! The state is unchanged. Up to Pauli operators, the VOPs of x and y are
+multiplied (on the right) by H, and no other VOP changes. This is Theorem III.11
+of arXiv:2109.10210 (Elliott et al.). */
+void GraphRegister::pivot(VertexIndex x, VertexIndex y) {
+    assert(vertices[x].neighbors.count(y));
+    invert_neighborhood(x);
+    invert_neighborhood(y);
+    invert_neighborhood(x);
+}
+
+//! Rewrite the graph until every VOP is in the coset of I, S or H and no edge
+//! joins two vertices in the coset of H.
+/* Up to Paulis, invert_neighborhood(v) multiplies v's VOP by HSH and each
+neighbor's by S. A pivot on (x, y) multiplies x's and y's by H. */
+void GraphRegister::reduce_cosets() {
+    const VertexIndex n = vertices.size();
+
+    // 1. HS -> S and HSH -> I by inverting about the vertex itself. The
+    // neighbors gain an S, which keeps {I, S} in {I, S} and anything else out
+    // of it, so each step puts one more vertex in {I, S}: at most n steps.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (VertexIndex v = 0; v < n; v++) {
+            int c = coset(vertices[v]);
+            if (c == CO_HS || c == CO_HSH) {
+                invert_neighborhood(v);
+                changed = true;
+            }
+        }
+    }
+
+    // 2. Now every coset is I, S, H or SH. Remove the SH's. If v has a neighbor
+    // y in H or SH, a pivot on (v, y) sends v to S and y to I or S. Otherwise
+    // inverting about v sends it to H, and its neighbors stay in {I, S}.
+    // Either way the number of SH's drops.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (VertexIndex v = 0; v < n; v++) {
+            if (coset(vertices[v]) != CO_SH) continue;
+            changed = true;
+            bool found = false;
+            VertexIndex y = 0;
+            for (VertexIndex u : vertices[v].neighbors) {
+                int cu = coset(vertices[u]);
+                if ((cu == CO_H || cu == CO_SH) && (!found || u < y)) {
+                    y = u;
+                    found = true;
+                }
+            }
+            if (found) {
+                pivot(v, y);
+            } else {
+                invert_neighborhood(v);
+            }
+        }
+    }
+
+    // 3. Every coset is I, S or H. A pivot on an edge between two H's sends
+    // both to I, and leaves the others.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (VertexIndex x = 0; x < n; x++) {
+            if (coset(vertices[x]) != CO_H) continue;
+            bool found = false;
+            VertexIndex y = 0;
+            for (VertexIndex u : vertices[x].neighbors) {
+                if (coset(vertices[u]) == CO_H && (!found || u < y)) {
+                    y = u;
+                    found = true;
+                }
+            }
+            if (found) {
+                pivot(x, y);
+                changed = true;
+            }
+        }
+    }
+}
+
+//! Write each VOP as c * P, with c in {I, S, H} and P a Pauli, and move the
+//! X parts of the P's onto the neighbors as Z's.
+/* On a graph state X_v |G> = Z_N(v) |G>, and Paulis commute up to a global
+phase, so each VOP becomes c_v z_v with z_v = Z^(b_v + sum of a_u over the
+neighbors u), where P_v = X^a_v Z^b_v up to phase. */
+void GraphRegister::absorb_paulis() {
+    const VertexIndex n = vertices.size();
+    vector<unsigned char> xs(n), zs(n);
+    for (VertexIndex v = 0; v < n; v++) {
+        const CosetEntry &e = coset_of(vertices[v].byprod);
+        assert(e.coset == CO_I || e.coset == CO_S || e.coset == CO_H);
+        xs[v] = (e.pauli == 1 || e.pauli == 2);
+        zs[v] = (e.pauli == 2 || e.pauli == 3);
+    }
+    for (VertexIndex v = 0; v < n; v++) {
+        if (!xs[v]) continue;
+        for (VertexIndex u : vertices[v].neighbors) zs[u] ^= 1;
+    }
+    for (VertexIndex v = 0; v < n; v++) {
+        const LocCliffOp &c = coset_rep(coset(vertices[v]));
+        vertices[v].byprod = zs[v] ? c * lco_Z : c;
+    }
+}
+
+//! Rewrite the register into reduced form without changing its state.
+/*! Reduced form (Definition III.1 of arXiv:2109.10210): every VOP is c z,
+with c in {I, S, H} and z in {I, Z} (z applied first), and no edge joins
+two vertices whose c is H. A state has many reduced forms; canonicalize()
+picks a unique one. */
+void GraphRegister::reduce() {
+    reduce_cosets();
+    absorb_paulis();
+}
+
+//! Rewrite the register into canonical form without changing its state.
+/*! Canonical form (Definition III.2 of arXiv:2109.10210): reduced form, and
+every neighbor of a vertex whose c is H has a higher index. Two registers
+hold the same state (up to global phase) if and only if their canonical forms
+have the same edges and VOPs (Theorem III.4). */
+void GraphRegister::canonicalize() {
+    reduce_cosets();
+    const VertexIndex n = vertices.size();
+    // Move each H down to its lowest neighbor y below it. If y is in the coset
+    // of I, a pivot on (x, y) moves the H: x -> I, y -> H. If y is in S,
+    // inverting about x first sends x to SH and y to I (x's other neighbors
+    // stay in {I, S}), then the pivot gives x -> S, y -> H. The sum of the
+    // indices of the H's drops each time, so this ends. The number of H's is
+    // fixed by the state (Lemma III.3), so no edge between two H's can
+    // appear: the form stays reduced.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (VertexIndex x = n; x-- > 0;) {
+            if (coset(vertices[x]) != CO_H) continue;
+            bool found = false;
+            VertexIndex y = 0;
+            for (VertexIndex u : vertices[x].neighbors) {
+                if (u < x && (!found || u < y)) {
+                    y = u;
+                    found = true;
+                }
+            }
+            if (!found) continue;
+            assert(coset(vertices[y]) == CO_I || coset(vertices[y]) == CO_S);
+            if (coset(vertices[y]) == CO_S) invert_neighborhood(x);
+            pivot(x, y);
+            changed = true;
+        }
+    }
+    absorb_paulis();
+}
+
+//! Whether the register is in reduced form (see reduce()).
+bool GraphRegister::is_reduced() const {
+    const LocCliffOp allowed[6] = {lco_Id, lco_Z,         lco_S,
+                                   lco_S * lco_Z, lco_H, lco_H * lco_Z};
+    for (VertexIndex v = 0; v < vertices.size(); v++) {
+        const LocCliffOp op = vertices[v].byprod;
+        if (std::find(allowed, allowed + 6, op) == allowed + 6) return false;
+        if (coset(vertices[v]) != CO_H) continue;
+        for (VertexIndex u : vertices[v].neighbors) {
+            if (coset(vertices[u]) == CO_H) return false;
+        }
+    }
+    return true;
+}
+
+//! Whether the register is in canonical form (see canonicalize()).
+bool GraphRegister::is_canonical() const {
+    if (!is_reduced()) return false;
+    for (VertexIndex v = 0; v < vertices.size(); v++) {
+        if (coset(vertices[v]) != CO_H) continue;
+        for (VertexIndex u : vertices[v].neighbors) {
+            if (u < v) return false;
+        }
+    }
+    return true;
+}
+
+//! The stabilizer group in Stim's canonical form.
+/*! The generators are put in reduced row echelon form, with the columns in
+the order X_0, Z_0, X_1, Z_1, ..., as Stim's TableauSimulator.
+canonical_stabilizers() does. That form is unique, so two registers hold the
+same state if and only if they give the same list, and the list matches
+Stim's for the same state. The format is that of stabilizer_list(). */
+vector<string> GraphRegister::canonical_stabilizers() const {
+    const VertexIndex n = vertices.size();
+    vector<VertexIndex> all(n);
+    for (VertexIndex i = 0; i < n; i++) all[i] = i;
+    Stabilizer s(*this, all);
+
+    auto has = [&](VertexIndex row, VertexIndex q, int b) {
+        unsigned short p = s.paulis[row][q].op;
+        return b == 0 ? (p == 1 || p == 2) : (p == 2 || p == 3);
+    };
+    VertexIndex min_pivot = 0;
+    for (VertexIndex q = 0; q < n; q++) {
+        for (int b = 0; b < 2; b++) {
+            VertexIndex pivot_row = min_pivot;
+            while (pivot_row < n && !has(pivot_row, q, b)) pivot_row++;
+            if (pivot_row == n) continue;
+            for (VertexIndex r = 0; r < n; r++) {
+                if (r != pivot_row && has(r, q, b)) s.add_row(r, pivot_row);
+            }
+            if (pivot_row != min_pivot) {
+                std::swap(s.paulis[pivot_row], s.paulis[min_pivot]);
+                std::swap(s.rowsigns[pivot_row], s.rowsigns[min_pivot]);
+            }
+            min_pivot++;
+        }
+    }
+
+    vector<string> out(n);
+    for (VertexIndex i = 0; i < n; i++) {
+        out[i] = s.rowsigns[i].get_name();
+        for (VertexIndex j = 0; j < n; j++) {
+            out[i] += s.paulis[i][j].get_name().substr(0, 1);
+        }
+    }
+    return out;
 }

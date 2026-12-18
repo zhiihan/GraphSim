@@ -130,9 +130,8 @@ ghz.stabilizer_list()                # ['-XIX', '-IXI', '+ZIZ']
 
 `stabilizer_list()` gives one generator per qubit: X on that qubit and Z on its
 neighbors, conjugated by the VOPs. Generators are not unique, so two registers
-in the same state can list different generators. To compare states, compare
-the groups, for example by checking each generator's expectation in the other
-state with Stim.
+in the same state can list different generators. To compare states, use
+`canonical_stabilizers()` or `canonical_key()`, below.
 
 The stored graph is the same on every platform for the same operations. When
 GraphSim has to pick a neighbor (in X measurements and CZ gates), it picks the
@@ -164,6 +163,79 @@ star.stabilizer_list()         # ['+XZZZ', '+ZXII', '+ZIXI', '+ZIIX']
 star.local_complementation(0)
 star.adjacency_list()          # [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 ```
+
+## Reduced and canonical forms
+
+Many graphs and VOPs describe the same state, and the ones GraphSim stores
+depend on the order of operations. Hsieh, Lim and Wang
+([arXiv:2109.10210](https://arxiv.org/abs/2109.10210), Section III) define two
+standard ways to write a state:
+
+- **Reduced form**: every VOP is c z, with c one of I, S or H and z one of I
+  or Z (z acts first), and no edge joins two qubits whose c is H. In
+  GraphSim's names the six VOPs are `IA` (I), `ZA` (Z), `YB` (S), `XB` (S Z),
+  `YC` (H) and `XC` (H Z).
+- **Canonical form**: reduced form in which every neighbor of a qubit whose c
+  is H has a higher index. Each state has exactly one canonical form, so two
+  registers hold the same state (up to global phase) if and only if their
+  canonical forms have the same edges and VOPs.
+
+| Method | Returns |
+| --- | --- |
+| `reduce()`, `canonicalize()` | nothing: rewrites the register in place, keeping the state |
+| `reduced_form()`, `canonical_form()` | a new register in that form; the original is unchanged |
+| `is_reduced()`, `is_canonical()` | whether the register is already in that form |
+| `canonical_key()` | a hashable `(VOP names, sorted edges)` tuple of the canonical form |
+| `canonical_stabilizers()` | the stabilizer group in Stim's canonical form |
+| `copy()` | an independent copy of the register |
+
+The rewrites only use `invert_neighborhood` (local complementation, with the
+VOPs adjusted), so the state never changes. Which qubit is rewritten is chosen
+by index, so the result is the same on every platform. For a register with
+maximum degree d, they take O(n d²) time.
+
+```python
+gr = graphsim.GraphRegister(3)
+gr.H(0)
+gr.CX(0, 1)
+gr.CX(0, 2)                      # GHZ state
+gr.vop_list()                    # ['IA', 'YC', 'YC']
+gr.adjacency_list()              # [{1, 2}, {0}, {0}]
+gr.is_reduced()                  # True
+gr.is_canonical()                # False: qubit 1 has H and a lower neighbor, 0
+
+c = gr.canonical_form()
+c.vop_list()                     # ['YC', 'YC', 'IA']
+c.adjacency_list()               # [{2}, {2}, {0, 1}]
+c.is_canonical()                 # True
+```
+
+`canonical_key()` makes it easy to count how often each final state appears,
+for example over shots of a circuit:
+
+```python
+from collections import Counter
+
+circuit = graphsim.Circuit("H 0\nCX 0 1 0 2\nMX 0")
+counts = Counter(
+    circuit.simulate_shot(seed=s).register.canonical_key() for s in range(100)
+)
+len(counts)                      # 2: one state for each outcome of MX 0
+```
+
+`canonical_stabilizers()` puts the generators in reduced row echelon form,
+with the columns in the order X₀, Z₀, X₁, Z₁, …, which is how Stim's
+`TableauSimulator.canonical_stabilizers()` does it. The list is unique to the
+state, and equal to Stim's for the same state (written with `I` where Stim
+writes `_`):
+
+```python
+gr.canonical_stabilizers()       # ['+XXX', '+ZIZ', '+IZZ']
+```
+
+`tests/test_canonical_form.py` checks all of this against Stim, and checks
+that the canonical forms of all 1080 three-qubit stabilizer states are
+different.
 
 ## Combining registers
 
@@ -223,8 +295,10 @@ differences:
 - `VOP(v, "YC")` takes the name, and `VOP_index(v, 10)` the index.
 - `measure(v, force, basis)` takes all three arguments.
 - `adjacency_list()` returns sorted arrays.
-- `copy()` returns an independent register, and every register must be freed
-  with `delete()`.
+- `copy()`, `reduced_form()` and `canonical_form()` return new registers, and
+  every register must be freed with `delete()`.
+- There is no `canonical_key()`; compare `vop_list()` and `adjacency_list()` of
+  the canonical forms instead.
 
 ```js
 const gr = new gs.GraphRegister(3, 42);   // seeded

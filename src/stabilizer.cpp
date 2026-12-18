@@ -58,8 +58,10 @@ Stabilizer::Stabilizer(struct QState *qs)
     }
 }
 
+//! Replace row 'target' by the product of rows 'target' and 'addend', sign
+//! included.
 void Stabilizer::add_row(unsigned target, unsigned addend) {
-    // D cerr << "adding row " << addend << " to row " << target << endl;
+    rowsigns[target] = rowsigns[target] + rowsigns[addend];
     for (unsigned col = 0; col < numQubits; col++) {
         rowsigns[target] =
             rowsigns[target] +
