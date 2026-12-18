@@ -9,7 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -154,10 +154,15 @@ std::string trim(const std::string &s) {
     return s.substr(a, b - a + 1);
 }
 
+// Shortest text that parses back to the same double, e.g. "0.1" or "1e-05",
+// matching Stim's output. (std::to_chars for doubles needs macOS 13.3.)
 std::string format_double(double x) {
     char buf[64];
-    auto res = std::to_chars(buf, buf + sizeof(buf), x);
-    return std::string(buf, res.ptr);
+    for (int precision = 1; precision <= 17; precision++) {
+        std::snprintf(buf, sizeof(buf), "%.*g", precision, x);
+        if (std::strtod(buf, nullptr) == x) break;
+    }
+    return buf;
 }
 
 double parse_double(const std::string &s) {
@@ -176,9 +181,12 @@ uint64_t parse_uint(const std::string &s, const std::string &what) {
         throw std::invalid_argument("Expected a non-negative integer for " + what + ", got '" + s + "'.");
     }
     uint64_t v = 0;
-    auto res = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (res.ec != std::errc() || res.ptr != s.data() + s.size()) {
-        throw std::invalid_argument("Integer out of range for " + what + ": '" + s + "'.");
+    for (char c : s) {
+        uint64_t digit = (uint64_t)(c - '0');
+        if (v > (UINT64_MAX - digit) / 10) {
+            throw std::invalid_argument("Integer out of range for " + what + ": '" + s + "'.");
+        }
+        v = v * 10 + digit;
     }
     return v;
 }

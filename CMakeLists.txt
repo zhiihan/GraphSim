@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.15)
 project("graphsim" LANGUAGES CXX)
 
+# The circuit code uses C++17 (std::optional in the bindings).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 set(PYBIND11_FINDPYTHON ON)
 find_package(pybind11 CONFIG REQUIRED)
 
