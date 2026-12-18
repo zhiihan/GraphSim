@@ -8,6 +8,7 @@
 
 graphregister.md
 circuit.md
+settings.md
 background.md
 ```
 

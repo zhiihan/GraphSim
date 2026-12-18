@@ -3,6 +3,7 @@
 #include "graphsim.h"
 
 #include <ctime>
+#include <atomic>
 #include <random>
 #include <utility>
 #include <algorithm>
@@ -30,8 +31,15 @@ from std::random_device. Call seed() for reproducible outcomes. If randomize
 > -1 the generator is instead seeded with the current time plus the value of
 randomize, as in the original release (useful to get different seeds in
 parallel runs). */
+// Library-wide default for GraphRegister::fast_cphase.
+static std::atomic<bool> fast_cphase_default(false);
+
+void GraphRegister::set_default_fast_cphase(bool on) { fast_cphase_default = on; }
+
+bool GraphRegister::default_fast_cphase() { return fast_cphase_default; }
+
 GraphRegister::GraphRegister(VertexIndex numQubits, int randomize)
-    : vertices(numQubits), fast_cphase(false) {
+    : vertices(numQubits), fast_cphase(fast_cphase_default) {
     if (randomize > -1) {
         rng.seed((uint64_t)time(NULL) + (uint64_t)randomize);
     } else {

@@ -75,6 +75,7 @@ file and the namespace identifier.
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <atomic>
 #include <random>
 #include <vector>
 
@@ -133,6 +134,10 @@ class GraphRegister {
     equivalent state but a different graph and VOps than the original
     algorithm. */
     bool fast_cphase;
+    /*! The value of fast_cphase for new registers (not copies), including
+    the ones a Circuit simulates on. Default false. */
+    static void set_default_fast_cphase(bool on);
+    static bool default_fast_cphase();
     GraphRegister(VertexIndex numQubits = 0, int randomize = -1);
     void seed(uint64_t s);
     int random_bit();

@@ -111,4 +111,3 @@ def test_word_in_simulator_gives_vop(name, word):
             getattr(gr, c)(0)
 
     assert gr.vop_list()[0] == name
-

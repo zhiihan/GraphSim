@@ -132,3 +132,40 @@ def test_high_degree_star_toggles_only_d_edges():
     assert_same_state(slow, sim, n)
     assert len(set(edges) ^ edges_of(fast)) == 50
     assert edges_of(slow) != edges_of(fast)
+
+
+@pytest.fixture
+def default_on():
+    graphsim.set_default_fast_cphase(True)
+    yield
+    graphsim.set_default_fast_cphase(False)
+
+
+def test_library_default_is_off():
+    assert graphsim.default_fast_cphase() is False
+    assert graphsim.GraphRegister(2).fast_cphase is False
+
+
+def test_library_default(default_on):
+    old = graphsim.GraphRegister(2)
+    old.fast_cphase = False
+    assert graphsim.default_fast_cphase() is True
+    assert graphsim.GraphRegister(2).fast_cphase is True
+    # Copies and merges keep the register's own setting.
+    assert old.merge(graphsim.GraphRegister(1)).fast_cphase is False
+
+
+def test_library_default_reaches_circuits(default_on):
+    # A CZ on a high-degree vertex whose fast and original results differ:
+    # the register a Circuit returns must have used the fast rules.
+    c = graphsim.Circuit()
+    c.append("H", list(range(52)))
+    c.append("CZ", [x for k in range(1, 51) for x in (0, k)])
+    c.append("H", [0])
+    c.append("CZ", [0, 51])
+    fast = c.simulate_shot(seed=1).register
+    assert fast.fast_cphase is True
+    graphsim.set_default_fast_cphase(False)
+    slow = c.simulate_shot(seed=1).register
+    assert edges_of(fast) != edges_of(slow)
+    assert len({(0, k) for k in range(1, 51)} ^ edges_of(fast)) == 50

@@ -161,6 +161,18 @@ gr.delete();
   copy.delete();
   gr.delete();
 
+  // The library-wide default reaches new registers, not existing ones.
+  const before = new gs.GraphRegister(1);
+  gs.set_default_fast_cphase(true);
+  const after = new gs.GraphRegister(1);
+  if (!gs.default_fast_cphase() || !after.fast_cphase || before.fast_cphase) {
+    failures++;
+    console.error("set_default_fast_cphase did not reach new registers only");
+  }
+  gs.set_default_fast_cphase(false);
+  before.delete();
+  after.delete();
+
   const gates = ["H", "S", "X", "Z", "invert_neighborhood"];
   for (let seed = 0; seed < 200; seed++) {
     const random = rng(1000 + seed);

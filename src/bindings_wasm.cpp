@@ -325,6 +325,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("stabilizer_list", &Register::stabilizer_list);
 
     emscripten::function("supported_gates", &supported_gates_js);
+    emscripten::function("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase);
+    emscripten::function("default_fast_cphase", &GraphRegister::default_fast_cphase);
 
     emscripten::class_<ShotResultJS>("ShotResult")
         .property("measurements", &ShotResultJS::measurements)
