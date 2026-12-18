@@ -15,6 +15,7 @@ import pytest
 import stim
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from strategies import apply, circuits
 from test_compare_stim import assert_same_state
 
 import graphsim
@@ -169,3 +170,17 @@ def test_library_default_reaches_circuits(default_on):
     slow = c.simulate_shot(seed=1).register
     assert edges_of(fast) != edges_of(slow)
     assert len({(0, k) for k in range(1, 51)} ^ edges_of(fast)) == 50
+
+
+@settings(max_examples=200)
+@given(circuits(forced_only=True))
+def test_same_canonical_form(case):
+    # Same state, so the same canonical form, with or without the fast rules.
+    n, ops = case
+    keys = []
+    for fast in (False, True):
+        gr = graphsim.GraphRegister(n)
+        gr.fast_cphase = fast
+        apply(gr, ops)
+        keys.append(gr.canonical_key())
+    assert keys[0] == keys[1]

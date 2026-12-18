@@ -136,9 +136,9 @@ ghz.stabilizer_list()                # ['-XIX', '-IXI', '+ZIZ']
 
 `stabilizer_list()` gives one generator per qubit: X on that qubit and Z on its
 neighbors, conjugated by the VOPs. Generators are not unique, so two registers
-in the same state can list different generators. To compare states, compare
-the groups, for example by checking each generator's expectation in the other
-state with Stim.
+in the same state can list different generators. To compare states, use
+`canonical_key()` or `canonical_stabilizers()`, from
+[Canonical forms](canonical.md).
 
 The stored graph is the same on every platform for the same operations. When
 GraphSim has to pick a neighbor (in X measurements and CZ gates), it picks the
@@ -170,6 +170,26 @@ star.stabilizer_list()         # ['+XZZZ', '+ZXII', '+ZIXI', '+ZIIX']
 star.local_complementation(0)
 star.adjacency_list()          # [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 ```
+
+## Reduced and canonical forms
+
+Many graphs and VOPs describe the same state. `canonical_form()` rewrites a
+register into the one standard form of its state, so two registers hold the
+same state exactly when their canonical forms are equal, and
+`canonical_key()` gives a hashable key for counting states:
+
+```python
+from collections import Counter
+
+circuit = graphsim.Circuit("H 0\nCX 0 1 0 2\nMX 0")
+counts = Counter(
+    circuit.simulate_shot(seed=s).register.canonical_key() for s in range(100)
+)
+len(counts)                      # 2: one state for each outcome of MX 0
+```
+
+[Canonical forms](canonical.md) explains the forms, all the methods, how they
+are computed and how they are tested.
 
 ## Combining registers
 
@@ -231,8 +251,10 @@ differences:
 - `adjacency_list()` returns sorted arrays.
 - `fast_cphase` is a property: `gr.fast_cphase = true`. The library-wide
   default is `gs.set_default_fast_cphase(true)`.
-- `copy()` returns an independent register, and every register must be freed
-  with `delete()`.
+- `copy()`, `reduced_form()` and `canonical_form()` return new registers, and
+  every register must be freed with `delete()`.
+- There is no `canonical_key()`; compare `vop_list()` and `adjacency_list()` of
+  the canonical forms instead.
 
 ```js
 const gr = new gs.GraphRegister(3, 42);   // seeded

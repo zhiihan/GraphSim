@@ -19,6 +19,9 @@ def build(c):
 def install(c):
     c.run("uv pip install dist/*.whl")
 
+@task
+def test(c):
+    c.run("pytest")
 
 @task(clean)
 def buildwheel(c):

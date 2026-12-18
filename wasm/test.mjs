@@ -207,13 +207,44 @@ gr.delete();
   }
 }
 
-// ---- Circuit (Stim subset) ----
 function check(ok, msg) {
   if (!ok) {
     failures++;
     console.error(msg);
   }
 }
+
+// ---- Reduced and canonical forms (arXiv:2109.10210) ----
+// A random state, rewritten at random with invert_neighborhood (same state,
+// other graph), must keep its canonical stabilizers and get the same
+// canonical form. The Python tests check the same against Stim.
+{
+  const REDUCED = new Set(["IA", "ZA", "YB", "XB", "YC", "XC"]);
+  for (let seed = 0; seed < 200; seed++) {
+    const random = rng(1000 + seed);
+    const c = randomCase(random);
+    const gr = graphState(c.n, c.edges, []);
+    for (const [name, ...args] of c.ops) {
+      if (name !== "local_complementation" && !name.endsWith("_edge")) gr[name](...args);
+    }
+    const stabs = JSON.stringify(gr.canonical_stabilizers());
+    const other = gr.copy();
+    for (let i = 0; i < 2 * c.n; i++) other.invert_neighborhood(Math.floor(random() * c.n));
+    const reduced = gr.reduced_form();
+    const canon = gr.canonical_form();
+    other.canonicalize();
+    const tag = `seed ${seed}`;
+    check(reduced.is_reduced() && reduced.vop_list().every((v) => REDUCED.has(v)), `${tag}: not reduced`);
+    check(canon.is_canonical() && other.is_canonical(), `${tag}: not canonical`);
+    for (const r of [other, reduced, canon]) {
+      check(JSON.stringify(r.canonical_stabilizers()) === stabs, `${tag}: state changed`);
+    }
+    check(snapshot(canon) === snapshot(other), `${tag}: canonical forms differ`);
+    for (const r of [gr, other, reduced, canon]) r.delete();
+  }
+}
+
+// ---- Circuit (Stim subset) ----
 
 const REPETITION_CODE = `R 0 1 2 3 4
 TICK

@@ -169,6 +169,11 @@ class GraphRegister {
     vector<unordered_set<unsigned long>> adjacency_list() const;
     vector<string> vop_list() const;
     vector<string> stabilizer_list() const;
+    vector<string> canonical_stabilizers() const;
+    void reduce();
+    void canonicalize();
+    bool is_reduced() const;
+    bool is_canonical() const;
 
   private:
     int graph_Z_measure(VertexIndex v, int force = -1);
@@ -179,6 +184,9 @@ class GraphRegister {
     bool remove_byprod_op(VertexIndex v, VertexIndex use_not);
     void cphase_with_table(VertexIndex v1, VertexIndex v2);
     ConnectionInfo getConnectionInfo(VertexIndex v1, VertexIndex v2);
+    void pivot(VertexIndex x, VertexIndex y);
+    void reduce_cosets();
+    void absorb_paulis();
 };
 
 #ifndef SWIG
