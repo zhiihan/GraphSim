@@ -188,7 +188,7 @@ if __name__ == "__main__":  # adaptive_collect starts worker processes
     sinter.plot_error_rate(ax=ax, stats=stats, x_func=lambda s: s.json_metadata["p"])
 ```
 
-While it runs, it shows a live table in the colours of btop's panels: a row
+While it runs, it shows a live table, with column colours from btop's panels: a row
 for all tasks, then one for each unfinished task, with a column for each
 `json_metadata` key (`d`, `p`, ...), the decoder when there is more than
 one, a bar, `x3` when three workers share the task, shots done out of the

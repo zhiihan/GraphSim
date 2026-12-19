@@ -335,8 +335,7 @@ def _worker_loop(
 # ---- Progress bars -----------------------------------------------------------
 
 
-# btop's default theme: the panel colours (cpu, mem, net, proc) and the
-# green-yellow-red meter gradient.
+# Column colours from btop's default theme (cpu, mem, net and proc panels).
 _THEME = {
     "header": "bold #eeeeee",
     "label": "#cccccc",
@@ -347,43 +346,14 @@ _THEME = {
     "workers": "#f2e266",
     "spinner": "#50f095",
     "done": "#50f095",
-    "track": "#3a3a3a",
 }
-_GRADIENT = [(0x50, 0xF0, 0x95), (0xF2, 0xE2, 0x66), (0xFA, 0x1E, 0x1E)]
 
 
-def _gradient(x: float) -> str:
-    """btop's meter colour at x in [0, 1]: green, then yellow, then red."""
-    x = min(max(x, 0.0), 1.0) * (len(_GRADIENT) - 1)
-    i = min(int(x), len(_GRADIENT) - 2)
-    t = x - i
-    a, b = _GRADIENT[i], _GRADIENT[i + 1]
-    r, g, bl = (round(a[k] + (b[k] - a[k]) * t) for k in range(3))
-    return f"#{r:02x}{g:02x}{bl:02x}"
+def _bar(fraction: float) -> Any:
+    """rich's thin progress bar, filling the width it is given."""
+    from rich.progress_bar import ProgressBar
 
-
-class _Meter:
-    """A bar that fills the width it is given, coloured like btop's meters."""
-
-    def __init__(self, fraction: float):
-        self.fraction = fraction
-
-    def __rich_console__(self, console, options):
-        from rich.segment import Segment
-        from rich.style import Style
-
-        width = max(1, options.max_width)
-        filled = round(self.fraction * width)
-        for i in range(width):
-            if i < filled:
-                yield Segment("■", Style(color=_gradient(i / max(1, width - 1))))
-            else:
-                yield Segment("■", Style(color=_THEME["track"]))
-
-    def __rich_measure__(self, console, options):
-        from rich.measure import Measurement
-
-        return Measurement(8, options.max_width)
+    return ProgressBar(total=1.0, completed=fraction)
 
 
 def _hms(seconds: float | None) -> str:
@@ -528,7 +498,7 @@ class _Bars:
         table.add_row(
             spinner(0, all_done),
             *first,
-            _Meter(done / total if total else 1.0),
+            _bar(done / total if total else 1.0),
             f"x{busy}" if busy > 1 else "",
             f"{done:,}/{total:,}",
             f"{sum(s.errors for s in self.states):,}",
@@ -548,7 +518,7 @@ class _Bars:
             table.add_row(
                 spinner(i + 1, False),
                 *cells,
-                _Meter(v["shots"] / v["total"] if v["total"] else 1.0),
+                _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
                 f"{v['shots']:,}/{v['total']:,}",
                 f"{v['errors']:,}",
