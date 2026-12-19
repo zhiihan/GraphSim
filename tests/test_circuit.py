@@ -561,3 +561,80 @@ def test_noise_events():
     assert "HERALDED_ERASE" in repr(errors[4])
     # The same seed gives the same events.
     assert c.simulate_shot(7).errors == errors
+
+
+# ---- Pauli frame: flipped results -----------------------------------------
+
+
+def detector_records(circuit: stim.Circuit) -> list[list[int]]:
+    """The absolute record indices each DETECTOR reads, in order."""
+    out, n = [], 0
+    for ins in circuit.flattened():
+        if ins.name == "DETECTOR":
+            out.append([n + t.value for t in ins.targets_copy()])
+        n += ins.num_measurements
+    return out
+
+
+FRAME_CIRCUITS = [
+    stim.Circuit.generated(
+        "repetition_code:memory",
+        distance=3,
+        rounds=3,
+        after_clifford_depolarization=0.05,
+        before_measure_flip_probability=0.05,
+        after_reset_flip_probability=0.05,
+    ),
+    stim.Circuit.generated(
+        "surface_code:rotated_memory_x",
+        distance=3,
+        rounds=2,
+        after_clifford_depolarization=0.02,
+        before_round_data_depolarization=0.02,
+        before_measure_flip_probability=0.02,
+    ),
+    # A fusion network with failure and distinguishability noise (no loss).
+    stim.Circuit(
+        "H 0 1 2 3\nCZ 0 1 2 3\nHERALDED_PAULI_CHANNEL_1(0.2, 0, 0, 0.2) 1\n"
+        "PAULI_CHANNEL_1(0.1, 0.1, 0.1) 2\nMPP X1*X2 Z1*Z2\nMX 0 3\n"
+        "DETECTOR rec[-1] rec[-2] rec[-3]"
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "circuit", FRAME_CIRCUITS, ids=["repetition", "surface", "fusion"]
+)
+def test_flipped_explains_detection_events(circuit):
+    # Without loss, a detection event is exactly the parity of the flipped
+    # results it reads.
+    c = graphsim.Circuit(str(circuit))
+    records = detector_records(circuit)
+    fired = 0
+    for seed in range(200):
+        shot = c.simulate_shot(seed)
+        parities = [bool(np.bitwise_xor.reduce(shot.flipped[r])) for r in records]
+        assert shot.detectors.tolist() == parities
+        fired += sum(parities)
+    assert fired > 0
+
+
+def test_flipped_and_frame():
+    cases = {
+        "H 0\nZ_ERROR(1) 0\nMX 0": ([1], "Z"),
+        "X_ERROR(1) 0\nCX 0 1\nM 0 1": ([1, 1], "XX"),
+        "H 0 1\nCZ 0 1\nZ_ERROR(1) 1\nH 1\nM 1\nMPP X0*Z1": ([1, 1], "IX"),
+        "Y_ERROR(1) 0\nMY 0\nR 0\nM 0": (
+            [0, 0],
+            "I",
+        ),  # Y commutes with Y; a reset clears it
+        "M(1) 0\nHERALDED_ERASE(1) 1\nM 1": (
+            [1, 0, 0],
+            "II",
+        ),  # loss is erasure, not a flip
+    }
+    for text, (flipped, frame) in cases.items():
+        shot = graphsim.Circuit(text).simulate_shot(1)
+        assert shot.flipped.astype(int).tolist() == flipped, text
+        assert shot.frame == frame, text
+    assert graphsim.Circuit("H 0\nM 0").simulate_shot(1).flipped.dtype == np.bool_

@@ -246,7 +246,13 @@ void bind_circuit(py::module_ &m) {
                                "One flag per measurement record entry: True where a qubit of that measurement "
                                "was lost (a HERALDED_ERASE fired on it) since it was last reset.")
         .def_property_readonly("errors", [](const ShotResult &s) { return s.errors; },
-                               "The noise events that fired, in order, as NoiseEvent objects.");
+                               "The noise events that fired, in order, as NoiseEvent objects.")
+        .def_property_readonly("flipped", [](const ShotResult &s) { return bool_array(s.flipped); },
+                               "One flag per measurement record entry: True where noise flipped the result "
+                               "(a measurement flip, or Pauli noise that anticommutes with what was measured).")
+        .def_property_readonly("frame", [](const ShotResult &s) { return s.frame; },
+                               "The Pauli frame at the end of the shot: one of I, X, Y, Z per qubit, the "
+                               "Pauli noise the state carries relative to a noiseless shot.");
 
     py::class_<MeasurementSampler>(m, "CompiledMeasurementSampler", "Samples measurement records from a circuit.")
         .def("sample", [](MeasurementSampler &s, uint64_t shots) {

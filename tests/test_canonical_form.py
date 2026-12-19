@@ -24,7 +24,7 @@ from math import prod
 
 import pytest
 import stim
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from strategies import circuits
 from test_compare_stim import assert_same_state, run_both
@@ -94,7 +94,11 @@ def test_forms_keep_the_state(case):
     assert gr.canonical_stabilizers() == expected
 
 
-@settings(max_examples=20, deadline=None)
+# Large circuits are the point of this test, so Hypothesis's check that
+# inputs stay small (which fails at random on 500-1500 operations) is off.
+@settings(
+    max_examples=20, deadline=None, suppress_health_check=[HealthCheck.data_too_large]
+)
 @given(circuits(min_qubits=30, max_qubits=60, min_ops=500, max_ops=1500))
 def test_forms_keep_the_state_large(case):
     n, ops = case

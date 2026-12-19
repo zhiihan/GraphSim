@@ -327,6 +327,8 @@ OBSERVABLE_INCLUDE(0) rec[-1]`;
         `loss event ${JSON.stringify(errors[0])}`);
   check(JSON.stringify(errors[1]) === '{"gate":"X_ERROR","instruction":3,"qubits":[0],"paulis":"X","measurement":null}',
         `X_ERROR event ${JSON.stringify(errors[1])}`);
+  check(JSON.stringify(shot.flipped) === "[0,0,0,1]", `flipped gave ${JSON.stringify(shot.flipped)}`);
+  check(shot.frame === "XII", `frame gave ${shot.frame}`);
   shot.delete();
   const cut = new gs.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1");
   const s2 = cut.simulate_shot(0);

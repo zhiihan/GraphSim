@@ -101,6 +101,14 @@ struct ShotResult {
     std::vector<uint8_t> erased;
     //! Every noise event that fired, in the order it fired.
     std::vector<NoiseEvent> errors;
+    //! One flag per record entry: the result was flipped by noise. That is,
+    //! a measurement flip fired, or the Pauli noise so far (carried through
+    //! the gates) anticommutes with what was measured. Loss is not included:
+    //! it is reported by erased. Herald bits are never flipped.
+    std::vector<uint8_t> flipped;
+    //! The Pauli frame at the end of the shot, one of 'I', 'X', 'Y', 'Z' per
+    //! qubit: the Pauli noise the state carries relative to a noiseless shot.
+    std::string frame;
 };
 
 //! Return the canonical name for an instruction name or alias, or throw.

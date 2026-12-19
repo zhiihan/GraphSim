@@ -346,14 +346,71 @@ struct Runner {
     // lost[q]: a HERALDED_ERASE fired on q since it was last reset. Measuring
     // doesn't clear it: a lost photon stays lost until a new one is prepared.
     std::vector<uint8_t> lost;
+    // The Pauli frame: the product of the Pauli noise so far, carried through
+    // the gates, as X and Z bits per qubit. A measurement whose observable
+    // anticommutes with it is flipped by noise, as in Stim's frame simulator.
+    std::vector<uint8_t> fx, fz;
+    std::vector<uint8_t> flipped;
     uint64_t instruction = 0;  // index of the instruction being executed
     bool chain_fired = false;
 
-    Runner(uint64_t n, std::mt19937_64 &r, bool nl) : gr(n), rng(r), noiseless(nl), lost(n, 0) {}
+    Runner(uint64_t n, std::mt19937_64 &r, bool nl)
+        : gr(n), rng(r), noiseless(nl), lost(n, 0), fx(n, 0), fz(n, 0) {}
 
-    void record(uint8_t bit, uint8_t erased_bit = 0) {
+    void record(uint8_t bit, uint8_t erased_bit = 0, uint8_t flipped_bit = 0) {
         rec.push_back(bit);
         erased.push_back(erased_bit);
+        flipped.push_back(flipped_bit);
+    }
+
+    // Gates that also carry the frame through.
+    void hadamard(VertexIndex q) {
+        gr.hadamard(q);
+        std::swap(fx[q], fz[q]);
+    }
+    void phaserot(VertexIndex q) {  // S: X -> Y, Z -> Z
+        gr.phaserot(q);
+        fz[q] ^= fx[q];
+    }
+    void cnot(VertexIndex c, VertexIndex t) {
+        gr.cnot(c, t);
+        fx[t] ^= fx[c];
+        fz[c] ^= fz[t];
+    }
+    void cphase(VertexIndex a, VertexIndex b) {
+        gr.cphase(a, b);
+        fz[a] ^= fx[b];
+        fz[b] ^= fx[a];
+    }
+
+    // Apply a Pauli as noise: to the state and to the frame.
+    void noise_pauli(VertexIndex q, char p) {
+        pauli(q, p);
+        if (p == 'X' || p == 'Y') fx[q] ^= 1;
+        if (p == 'Z' || p == 'Y') fz[q] ^= 1;
+    }
+    void clear_frame(VertexIndex q) { fx[q] = fz[q] = 0; }
+
+    // Whether the frame anticommutes with a single-qubit measurement, and
+    // drop the part of the frame that the measured eigenstate absorbs.
+    uint8_t frame_flips(VertexIndex q, char basis) {
+        uint8_t f;
+        switch (basis) {
+        case 'X':
+            f = fz[q];
+            fx[q] = 0;
+            break;
+        case 'Y':
+            f = fx[q] ^ fz[q];
+            fx[q] = 0;
+            fz[q] = f;
+            break;
+        default:
+            f = fx[q];
+            fz[q] = 0;
+            break;
+        }
+        return f;
     }
 
     // Whether any of the qubits was lost.
@@ -367,11 +424,13 @@ struct Runner {
         errors.push_back(NoiseEvent{ins.name, instruction, std::move(qubits), std::move(paulis), m});
     }
 
-    // Record a measurement result, applying the instruction's flip probability.
-    void record_result(const Instruction &ins, int outcome, uint8_t erased_bit, std::vector<uint64_t> qubits) {
-        bool flipped = flip(ins);
-        if (flipped) event(ins, std::move(qubits), "", (int64_t)rec.size());
-        record((uint8_t)(outcome ^ flipped), erased_bit);
+    // Record a measurement result, applying the instruction's flip
+    // probability. frame_flip says whether Pauli noise flipped it.
+    void record_result(const Instruction &ins, int outcome, uint8_t erased_bit, uint8_t frame_flip,
+                       std::vector<uint64_t> qubits) {
+        bool flipped_here = flip(ins);
+        if (flipped_here) event(ins, std::move(qubits), "", (int64_t)rec.size());
+        record((uint8_t)(outcome ^ flipped_here), erased_bit, (uint8_t)(frame_flip ^ flipped_here));
     }
 
     double uniform() { return (double)(rng() >> 11) * 0x1.0p-53; }
@@ -388,8 +447,8 @@ struct Runner {
 
     void word(VertexIndex q, const char *w) {
         for (; *w; w++) {
-            if (*w == 'H') gr.hadamard(q);
-            else gr.phaserot(q);
+            if (*w == 'H') hadamard(q);
+            else phaserot(q);
         }
     }
 
@@ -407,17 +466,19 @@ struct Runner {
     // Z, gather the parity onto the first qubit with CNOTs, measure it, and
     // undo the rotations. The rotations map the product to +Z on that qubit,
     // so the outcome is the product's eigenvalue.
-    int measure_product(const std::vector<std::pair<char, VertexIndex>> &factors) {
+    // frame_flip is set to whether the Pauli frame flips the result.
+    int measure_product(const std::vector<std::pair<char, VertexIndex>> &factors, uint8_t &frame_flip) {
         for (auto &f : factors) {
-            if (f.first == 'X') gr.hadamard(f.second);
+            if (f.first == 'X') hadamard(f.second);
             else if (f.first == 'Y') word(f.second, "SSSH");  // S_DAG then H: Y -> X -> Z
         }
         VertexIndex q0 = factors[0].second;
-        for (size_t i = 1; i < factors.size(); i++) gr.cnot(factors[i].second, q0);
+        for (size_t i = 1; i < factors.size(); i++) cnot(factors[i].second, q0);
         int outcome = measure(q0, 'Z');
-        for (size_t i = factors.size() - 1; i >= 1; i--) gr.cnot(factors[i].second, q0);
+        frame_flip = frame_flips(q0, 'Z');
+        for (size_t i = factors.size() - 1; i >= 1; i--) cnot(factors[i].second, q0);
         for (auto &f : factors) {
-            if (f.first == 'X') gr.hadamard(f.second);
+            if (f.first == 'X') hadamard(f.second);
             else if (f.first == 'Y') word(f.second, "HS");
         }
         return outcome;
@@ -461,17 +522,17 @@ struct Runner {
             for (size_t i = 0; i < ts.size(); i += 2) {
                 VertexIndex a = ts[i].value, b = ts[i + 1].value;
                 switch (g.basis) {
-                case 'X': gr.cnot(a, b); break;
-                case 'Z': gr.cphase(a, b); break;
+                case 'X': cnot(a, b); break;
+                case 'Z': cphase(a, b); break;
                 case 'Y':  // CY = S_b CX S_b^dagger
                     word(b, "SSS");
-                    gr.cnot(a, b);
-                    gr.phaserot(b);
+                    cnot(a, b);
+                    phaserot(b);
                     break;
                 case 'S':
-                    gr.cnot(a, b);
-                    gr.cnot(b, a);
-                    gr.cnot(a, b);
+                    cnot(a, b);
+                    cnot(b, a);
+                    cnot(a, b);
                     std::swap(lost[a], lost[b]);  // a lost photon moves with its state
                     break;
                 }
@@ -481,10 +542,12 @@ struct Runner {
         case Kind::MEASURE_RESET:
             for (const GateTarget &t : ts) {
                 int outcome = measure(t.value, g.basis);
-                record_result(ins, outcome ^ t.inverted, any_lost({(VertexIndex)t.value}), {(uint64_t)t.value});
+                uint8_t ff = frame_flips(t.value, g.basis);
+                record_result(ins, outcome ^ t.inverted, any_lost({(VertexIndex)t.value}), ff, {(uint64_t)t.value});
                 if (g.kind == Kind::MEASURE_RESET) {
                     reset_after(t.value, g.basis, outcome);
                     lost[t.value] = 0;
+                    clear_frame(t.value);
                 }
             }
             break;
@@ -492,13 +555,15 @@ struct Runner {
             for (const GateTarget &t : ts) {
                 reset_after(t.value, g.basis, measure(t.value, g.basis));
                 lost[t.value] = 0;
+                clear_frame(t.value);
             }
             break;
         case Kind::PAIR_MEASURE:
             for (size_t i = 0; i < ts.size(); i += 2) {
                 VertexIndex a = ts[i].value, b = ts[i + 1].value;
-                int outcome = measure_product({{g.basis, a}, {g.basis, b}});
-                record_result(ins, outcome ^ ts[i].inverted ^ ts[i + 1].inverted, any_lost({a, b}),
+                uint8_t ff = 0;
+                int outcome = measure_product({{g.basis, a}, {g.basis, b}}, ff);
+                record_result(ins, outcome ^ ts[i].inverted ^ ts[i + 1].inverted, any_lost({a, b}), ff,
                               {(uint64_t)a, (uint64_t)b});
             }
             break;
@@ -515,14 +580,15 @@ struct Runner {
                     inv ^= ts[i + 1].inverted;
                     i += 2;
                 }
-                int outcome = measure_product(factors);
+                uint8_t ff = 0;
+                int outcome = measure_product(factors, ff);
                 uint8_t was_lost = 0;
                 std::vector<uint64_t> qubits;
                 for (auto &f : factors) {
                     was_lost |= any_lost({f.second});
                     qubits.push_back(f.second);
                 }
-                record_result(ins, outcome ^ inv, was_lost, std::move(qubits));
+                record_result(ins, outcome ^ inv, was_lost, ff, std::move(qubits));
             }
             break;
         }
@@ -540,7 +606,7 @@ struct Runner {
                 double u = uniform();
                 char p = u < px ? 'X' : u < px + py ? 'Y' : u < px + py + pz ? 'Z' : 0;
                 if (p) {
-                    pauli(t.value, p);
+                    noise_pauli(t.value, p);
                     event(ins, {(uint64_t)t.value}, std::string(1, p));
                 }
             }
@@ -557,8 +623,8 @@ struct Runner {
                 for (int k = 1; k < 16; k++) {
                     acc += p[k];
                     if (u < acc) {
-                        apply_pauli_index(ts[i].value, k / 4);
-                        apply_pauli_index(ts[i + 1].value, k % 4);
+                        noise_pauli(ts[i].value, " XYZ"[k / 4]);
+                        noise_pauli(ts[i + 1].value, " XYZ"[k % 4]);
                         event(ins, {(uint64_t)ts[i].value, (uint64_t)ts[i + 1].value},
                               std::string{"IXYZ"[k / 4], "IXYZ"[k % 4]});
                         break;
@@ -576,7 +642,7 @@ struct Runner {
                 std::vector<uint64_t> qubits;
                 std::string paulis;
                 for (const GateTarget &t : ts) {
-                    pauli(t.value, t.pauli);
+                    noise_pauli(t.value, t.pauli);
                     qubits.push_back(t.value);
                     paulis += t.pauli;
                 }
@@ -598,6 +664,7 @@ struct Runner {
                     gr.measure(t.value, lco_Z, nullptr, (int)((r >> 2) & 1));
                     apply_pauli_index(t.value, (int)(r & 3));
                     lost[t.value] = 1;
+                    clear_frame(t.value);  // a lost qubit is covered by its erasure, not the frame
                     event(ins, {(uint64_t)t.value}, std::string(1, "IXYZ"[r & 3]), (int64_t)rec.size());
                 }
                 record(herald);
@@ -612,7 +679,7 @@ struct Runner {
                         acc += ins.args[k];
                         if (u < acc) {
                             herald = true;
-                            apply_pauli_index(t.value, k);
+                            noise_pauli(t.value, " XYZ"[k]);
                             event(ins, {(uint64_t)t.value}, std::string(1, "IXYZ"[k]), (int64_t)rec.size());
                             break;
                         }
@@ -965,8 +1032,10 @@ ShotResult Circuit::run(std::mt19937_64 &rng, bool noiseless) const {
     Runner r(c.qubits, rng, noiseless);
     r.exec(*this);
     r.obs.resize(c.observables, 0);
-    return ShotResult{std::move(r.rec), std::move(r.det), std::move(r.obs), std::move(r.gr), std::move(r.erased),
-                      std::move(r.errors)};
+    std::string frame(c.qubits, 'I');
+    for (uint64_t q = 0; q < c.qubits; q++) frame[q] = "IXZY"[r.fx[q] | (r.fz[q] << 1)];
+    return ShotResult{std::move(r.rec), std::move(r.det),     std::move(r.obs),     std::move(r.gr),
+                      std::move(r.erased), std::move(r.errors), std::move(r.flipped), std::move(frame)};
 }
 
 void Circuit::reference_parities(std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) const {
