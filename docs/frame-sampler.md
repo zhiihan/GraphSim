@@ -178,14 +178,14 @@ Another decoder needs no change to the sampler. Pass another of
 `sinter.Decoder`, as `GraphSimSampler(MyDecoder())`.
 
 `examples/graphsim_sinter.py` in the repository is a fuller version to copy
-next to your scripts. It adds:
+next to your scripts, and `examples/sinter_threshold.py` uses it for a
+threshold sweep. The module adds:
 
 - postselection, discards and sinter's custom counts;
 - decoders that only implement `decode_via_files`;
 - `graphsim_decoders()`, which names the samplers `"graphsim+<decoder>"` for
   `sinter.collect` and for sinter's command line
   (`--custom_decoders_module_function graphsim_sinter:graphsim_decoders`);
-- a small threshold run when the file is run as a script.
 
 These are logical error rates from `sinter.collect`, with 4,000,000 shots for
 each sampler, for rotated surface codes with every noise parameter of

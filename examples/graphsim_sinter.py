@@ -26,11 +26,13 @@ From sinter's command line, with this folder on PYTHONPATH:
         --custom_decoders_module_function graphsim_sinter:graphsim_decoders \\
         --processes 4 --max_shots 1000000 --save_resume_filepath stats.csv
 
-Run this file for a small surface code threshold, against sinter's own
-Stim sampler:
+sinter runs the samplers in worker processes, which import them by module
+name, so keep them in this module and import it: a GraphSimSampler defined in
+the script you run (or in a notebook) can't be found by the workers.
+sinter_threshold.py, next to this file, is an example script:
 
     pip install graphstatesim sinter pymatching
-    python examples/graphsim_sinter.py
+    python examples/sinter_threshold.py
 """
 
 from __future__ import annotations
@@ -242,38 +244,4 @@ class _CompiledGraphSimSampler(sinter.CompiledSampler):
             discards=discards,
             seconds=time.monotonic() - t0,
             custom_counts=counts,
-        )
-
-
-def _surface_code_tasks():
-    for d in (3, 5, 7):
-        for p in (0.002, 0.004, 0.006, 0.008):
-            circuit = stim.Circuit.generated(
-                "surface_code:rotated_memory_x",
-                distance=d,
-                rounds=d,
-                after_clifford_depolarization=p,
-                before_measure_flip_probability=p,
-                after_reset_flip_probability=p,
-                before_round_data_depolarization=p,
-            )
-            yield sinter.Task(circuit=circuit, json_metadata={"d": d, "p": p})
-
-
-if __name__ == "__main__":  # sinter starts worker processes
-    stats = sinter.collect(
-        num_workers=4,
-        tasks=_surface_code_tasks(),
-        decoders=["graphsim+pymatching", "pymatching"],  # "pymatching": Stim's sampler
-        custom_decoders=graphsim_decoders(),
-        max_shots=1_000_000,
-        max_errors=2_000,
-    )
-    for s in sorted(
-        stats, key=lambda s: (s.json_metadata["d"], s.json_metadata["p"], s.decoder)
-    ):
-        rate = s.errors / s.shots
-        print(
-            f"d={s.json_metadata['d']} p={s.json_metadata['p']:.3f} {s.decoder:20} "
-            f"{s.errors:5} / {s.shots:8} = {rate:.5f}"
         )
