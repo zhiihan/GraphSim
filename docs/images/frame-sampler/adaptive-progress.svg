@@ -1,0 +1,88 @@
+<svg class="rich-terminal" viewBox="0 0 1580 220.79999999999998" xmlns="http://www.w3.org/2000/svg">
+    <!-- Generated with Rich https://www.textualize.io -->
+    <style>
+
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Regular"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Regular.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Regular.woff") format("woff");
+        font-style: normal;
+        font-weight: 400;
+    }
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Bold"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Bold.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Bold.woff") format("woff");
+        font-style: bold;
+        font-weight: 700;
+    }
+
+    .terminal-4158290840-matrix {
+        font-family: Fira Code, monospace;
+        font-size: 20px;
+        line-height: 24.4px;
+        font-variant-east-asian: full-width;
+    }
+
+    .terminal-4158290840-title {
+        font-size: 18px;
+        font-weight: bold;
+        font-family: arial;
+    }
+
+    .terminal-4158290840-r1 { fill: #c5c8c6 }
+.terminal-4158290840-r2 { fill: #f92672 }
+.terminal-4158290840-r3 { fill: #3a3a3a }
+.terminal-4158290840-r4 { fill: #98a84b }
+.terminal-4158290840-r5 { fill: #cc555a }
+.terminal-4158290840-r6 { fill: #68a0b3 }
+.terminal-4158290840-r7 { fill: #98729f }
+    </style>
+
+    <defs>
+    <clipPath id="terminal-4158290840-clip-terminal">
+      <rect x="0" y="0" width="1560.6" height="169.79999999999998" />
+    </clipPath>
+    <clipPath id="terminal-4158290840-line-0">
+    <rect x="0" y="1.5" width="1561.6" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-4158290840-line-1">
+    <rect x="0" y="25.9" width="1561.6" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-4158290840-line-2">
+    <rect x="0" y="50.3" width="1561.6" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-4158290840-line-3">
+    <rect x="0" y="74.7" width="1561.6" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-4158290840-line-4">
+    <rect x="0" y="99.1" width="1561.6" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-4158290840-line-5">
+    <rect x="0" y="123.5" width="1561.6" height="24.65"/>
+            </clipPath>
+    </defs>
+
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1578" height="218.8" rx="8"/><text class="terminal-4158290840-title" fill="#c5c8c6" text-anchor="middle" x="789" y="27">adaptive_collect</text>
+            <g transform="translate(26,22)">
+            <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
+            <circle cx="22" cy="0" r="7" fill="#febc2e"/>
+            <circle cx="44" cy="0" r="7" fill="#28c840"/>
+            </g>
+        
+    <g transform="translate(9, 41)" clip-path="url(#terminal-4158290840-clip-terminal)">
+    
+    <g class="terminal-4158290840-matrix">
+    <text class="terminal-4158290840-r1" x="0" y="20" textLength="390.4" clip-path="url(#terminal-4158290840-line-0)">all&#160;tasks&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-4158290840-r2" x="402.6" y="20" textLength="97.6" clip-path="url(#terminal-4158290840-line-0)">━━━━━━━━</text><text class="terminal-4158290840-r2" x="500.2" y="20" textLength="12.2" clip-path="url(#terminal-4158290840-line-0)">╸</text><text class="terminal-4158290840-r3" x="512.4" y="20" textLength="231.8" clip-path="url(#terminal-4158290840-line-0)">━━━━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="20" textLength="280.6" clip-path="url(#terminal-4158290840-line-0)">405,064/1,315,658&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="20" textLength="207.4" clip-path="url(#terminal-4158290840-line-0)">384,939&#160;shots/s&#160;&#160;</text><text class="terminal-4158290840-r1" x="1268.8" y="20" textLength="36.6" clip-path="url(#terminal-4158290840-line-0)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="20" textLength="85.4" clip-path="url(#terminal-4158290840-line-0)">0:00:01</text><text class="terminal-4158290840-r7" x="1415.2" y="20" textLength="146.4" clip-path="url(#terminal-4158290840-line-0)">3,650&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="20" textLength="12.2" clip-path="url(#terminal-4158290840-line-0)">
+</text><text class="terminal-4158290840-r1" x="0" y="44.4" textLength="390.4" clip-path="url(#terminal-4158290840-line-1)">d=3,&#160;p=0.004&#160;graphsim+pymatching</text><text class="terminal-4158290840-r3" x="402.6" y="44.4" textLength="341.6" clip-path="url(#terminal-4158290840-line-1)">━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="44.4" textLength="231.8" clip-path="url(#terminal-4158290840-line-1)">1,000/222,481&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="44.4" textLength="207.4" clip-path="url(#terminal-4158290840-line-1)">1,278,282&#160;shots/s</text><text class="terminal-4158290840-r1" x="1268.8" y="44.4" textLength="36.6" clip-path="url(#terminal-4158290840-line-1)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="44.4" textLength="85.4" clip-path="url(#terminal-4158290840-line-1)">0:00:00</text><text class="terminal-4158290840-r7" x="1415.2" y="44.4" textLength="109.8" clip-path="url(#terminal-4158290840-line-1)">13&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="44.4" textLength="12.2" clip-path="url(#terminal-4158290840-line-1)">
+</text><text class="terminal-4158290840-r1" x="0" y="68.8" textLength="390.4" clip-path="url(#terminal-4158290840-line-2)">d=3,&#160;p=0.008&#160;graphsim+pymatching</text><text class="terminal-4158290840-r2" x="402.6" y="68.8" textLength="12.2" clip-path="url(#terminal-4158290840-line-2)">╸</text><text class="terminal-4158290840-r3" x="414.8" y="68.8" textLength="329.4" clip-path="url(#terminal-4158290840-line-2)">━━━━━━━━━━━━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="68.8" textLength="219.6" clip-path="url(#terminal-4158290840-line-2)">2,000/64,213&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="68.8" textLength="207.4" clip-path="url(#terminal-4158290840-line-2)">1,086,122&#160;shots/s</text><text class="terminal-4158290840-r1" x="1268.8" y="68.8" textLength="36.6" clip-path="url(#terminal-4158290840-line-2)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="68.8" textLength="85.4" clip-path="url(#terminal-4158290840-line-2)">0:00:00</text><text class="terminal-4158290840-r7" x="1415.2" y="68.8" textLength="109.8" clip-path="url(#terminal-4158290840-line-2)">93&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="68.8" textLength="12.2" clip-path="url(#terminal-4158290840-line-2)">
+</text><text class="terminal-4158290840-r1" x="0" y="93.2" textLength="390.4" clip-path="url(#terminal-4158290840-line-3)">d=5,&#160;p=0.004&#160;graphsim+pymatching</text><text class="terminal-4158290840-r2" x="402.6" y="93.2" textLength="85.4" clip-path="url(#terminal-4158290840-line-3)">━━━━━━━</text><text class="terminal-4158290840-r3" x="488" y="93.2" textLength="12.2" clip-path="url(#terminal-4158290840-line-3)">╺</text><text class="terminal-4158290840-r3" x="500.2" y="93.2" textLength="244" clip-path="url(#terminal-4158290840-line-3)">━━━━━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="93.2" textLength="244" clip-path="url(#terminal-4158290840-line-3)">86,152/338,575&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="93.2" textLength="207.4" clip-path="url(#terminal-4158290840-line-3)">413,690&#160;shots/s&#160;&#160;</text><text class="terminal-4158290840-r1" x="1268.8" y="93.2" textLength="36.6" clip-path="url(#terminal-4158290840-line-3)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="93.2" textLength="85.4" clip-path="url(#terminal-4158290840-line-3)">0:00:01</text><text class="terminal-4158290840-r7" x="1415.2" y="93.2" textLength="122" clip-path="url(#terminal-4158290840-line-3)">763&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="93.2" textLength="12.2" clip-path="url(#terminal-4158290840-line-3)">
+</text><text class="terminal-4158290840-r1" x="0" y="117.6" textLength="390.4" clip-path="url(#terminal-4158290840-line-4)">d=5,&#160;p=0.008&#160;graphsim+pymatching</text><text class="terminal-4158290840-r2" x="402.6" y="117.6" textLength="12.2" clip-path="url(#terminal-4158290840-line-4)">╸</text><text class="terminal-4158290840-r3" x="414.8" y="117.6" textLength="329.4" clip-path="url(#terminal-4158290840-line-4)">━━━━━━━━━━━━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="117.6" textLength="219.6" clip-path="url(#terminal-4158290840-line-4)">1,000/50,478&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="117.6" textLength="207.4" clip-path="url(#terminal-4158290840-line-4)">162,397&#160;shots/s&#160;&#160;</text><text class="terminal-4158290840-r1" x="1268.8" y="117.6" textLength="36.6" clip-path="url(#terminal-4158290840-line-4)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="117.6" textLength="85.4" clip-path="url(#terminal-4158290840-line-4)">0:00:00</text><text class="terminal-4158290840-r7" x="1415.2" y="117.6" textLength="109.8" clip-path="url(#terminal-4158290840-line-4)">59&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="117.6" textLength="12.2" clip-path="url(#terminal-4158290840-line-4)">
+</text><text class="terminal-4158290840-r1" x="0" y="142" textLength="390.4" clip-path="url(#terminal-4158290840-line-5)">d=7,&#160;p=0.004&#160;graphsim+pymatching</text><text class="terminal-4158290840-r2" x="402.6" y="142" textLength="158.6" clip-path="url(#terminal-4158290840-line-5)">━━━━━━━━━━━━━</text><text class="terminal-4158290840-r2" x="561.2" y="142" textLength="12.2" clip-path="url(#terminal-4158290840-line-5)">╸</text><text class="terminal-4158290840-r3" x="573.4" y="142" textLength="170.8" clip-path="url(#terminal-4158290840-line-5)">━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="142" textLength="256.2" clip-path="url(#terminal-4158290840-line-5)">297,290/596,869&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="142" textLength="207.4" clip-path="url(#terminal-4158290840-line-5)">133,510&#160;shots/s&#160;&#160;</text><text class="terminal-4158290840-r1" x="1268.8" y="142" textLength="36.6" clip-path="url(#terminal-4158290840-line-5)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="142" textLength="85.4" clip-path="url(#terminal-4158290840-line-5)">0:00:01</text><text class="terminal-4158290840-r7" x="1415.2" y="142" textLength="146.4" clip-path="url(#terminal-4158290840-line-5)">1,494&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="142" textLength="12.2" clip-path="url(#terminal-4158290840-line-5)">
+</text><text class="terminal-4158290840-r1" x="0" y="166.4" textLength="390.4" clip-path="url(#terminal-4158290840-line-6)">d=7,&#160;p=0.008&#160;graphsim+pymatching</text><text class="terminal-4158290840-r2" x="402.6" y="166.4" textLength="134.2" clip-path="url(#terminal-4158290840-line-6)">━━━━━━━━━━━</text><text class="terminal-4158290840-r3" x="536.8" y="166.4" textLength="12.2" clip-path="url(#terminal-4158290840-line-6)">╺</text><text class="terminal-4158290840-r3" x="549" y="166.4" textLength="195.2" clip-path="url(#terminal-4158290840-line-6)">━━━━━━━━━━━━━━━━</text><text class="terminal-4158290840-r4" x="756.4" y="166.4" textLength="231.8" clip-path="url(#terminal-4158290840-line-6)">17,622/43,042&#160;shots</text><text class="terminal-4158290840-r5" x="1049.2" y="166.4" textLength="207.4" clip-path="url(#terminal-4158290840-line-6)">55,286&#160;shots/s&#160;&#160;&#160;</text><text class="terminal-4158290840-r1" x="1268.8" y="166.4" textLength="36.6" clip-path="url(#terminal-4158290840-line-6)">eta</text><text class="terminal-4158290840-r6" x="1317.6" y="166.4" textLength="85.4" clip-path="url(#terminal-4158290840-line-6)">0:00:00</text><text class="terminal-4158290840-r7" x="1415.2" y="166.4" textLength="146.4" clip-path="url(#terminal-4158290840-line-6)">1,228&#160;errors</text><text class="terminal-4158290840-r1" x="1561.6" y="166.4" textLength="12.2" clip-path="url(#terminal-4158290840-line-6)">
+</text>
+    </g>
+    </g>
+</svg>

@@ -1,7 +1,6 @@
-"""Tests for examples/graphsim_sinter.py: GraphSim's frame sampler in sinter."""
+"""Tests for graphsim_sinter: GraphSim's frame sampler in sinter."""
 
 import pathlib
-import sys
 
 import numpy as np
 import pytest
@@ -11,10 +10,13 @@ import graphsim
 
 sinter = pytest.importorskip("sinter")
 pytest.importorskip("pymatching")
+pytest.importorskip("rich")
 
-# The sinter glue is an example script, not part of the graphsim package.
-sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "examples"))
-from graphsim_sinter import GraphSimSampler, graphsim_decoders  # noqa: E402
+from graphsim_sinter import (  # noqa: E402
+    GraphSimSampler,
+    adaptive_collect,
+    graphsim_decoders,
+)
 
 
 def surface_code(p=0.006, distance=3):
@@ -183,3 +185,109 @@ def test_collect_with_workers():
     assert stats[0].decoder == "graphsim+pymatching"
     assert stats[0].shots >= 20_000
     assert 0 < stats[0].errors < stats[0].shots / 10
+
+
+def surface_tasks():
+    return [
+        sinter.Task(circuit=surface_code(p, d), json_metadata={"d": d, "p": p})
+        for d in (3, 5)
+        for p in (0.004, 0.008)
+    ]
+
+
+def test_adaptive_collect_matches_sinter_collect():
+    tasks = surface_tasks()
+    ours = adaptive_collect(
+        tasks,
+        decoders=["pymatching"],
+        num_workers=2,
+        max_shots=40_000,
+        seed=5,
+        print_progress=False,
+    )
+    theirs = sinter.collect(
+        num_workers=2, tasks=tasks, decoders=["pymatching"], max_shots=40_000
+    )
+    assert [s.decoder for s in ours] == ["graphsim+pymatching"] * 4
+    by_meta = {(t.json_metadata["d"], t.json_metadata["p"]): t for t in theirs}
+    for s in ours:
+        t = by_meta[s.json_metadata["d"], s.json_metadata["p"]]
+        assert s.shots == 40_000 and t.shots >= 40_000
+        rate, ref = s.errors / s.shots, t.errors / t.shots
+        sigma = np.sqrt(rate / s.shots + ref / t.shots)
+        assert abs(rate - ref) <= 5 * sigma
+
+
+def test_adaptive_collect_stops_at_max_errors():
+    stats = adaptive_collect(
+        surface_tasks()[:2],
+        num_workers=2,
+        max_shots=10_000_000,
+        max_errors=200,
+        initial_batch_size=200,
+        print_progress=False,
+    )
+    for s in stats:
+        assert 200 <= s.errors < 400
+        assert s.shots < 10_000_000
+
+
+def test_adaptive_collect_resumes_from_checkpoint(tmp_path):
+    path = tmp_path / "stats.csv"
+    tasks = surface_tasks()[:2]
+    kwargs = dict(num_workers=2, print_progress=False, checkpoint_path=path)
+    first = adaptive_collect(tasks, max_shots=5_000, **kwargs)
+    saved = sinter.read_stats_from_csv_files(path)
+    assert sorted(s.shots for s in saved) == [5_000, 5_000]
+    second = adaptive_collect(tasks, max_shots=12_000, **kwargs)
+    assert [s.shots for s in second] == [12_000, 12_000]
+    for a, b in zip(first, second, strict=True):
+        assert b.errors >= a.errors
+    # Nothing left to do: no workers start and the totals come back as they are.
+    third = adaptive_collect(tasks, max_shots=12_000, **kwargs)
+    assert [(s.strong_id, s.shots, s.errors) for s in third] == [
+        (s.strong_id, s.shots, s.errors) for s in second
+    ]
+
+
+@pytest.mark.parametrize("start_method", [None, "spawn"])
+def test_adaptive_collect_custom_decoders(start_method):
+    # A sinter.Decoder is sampled with GraphSim; a sinter.Sampler runs as it is.
+    stats = adaptive_collect(
+        surface_tasks()[:1],
+        decoders=["zero", "vacuous", "my_sampler"],
+        custom_decoders={
+            "zero": ZeroDecoder(),
+            "my_sampler": GraphSimSampler(ZeroDecoder()),
+        },
+        start_method=start_method,
+        num_workers=2,
+        max_shots=5_000,
+        print_progress=False,
+    )
+    assert [s.decoder for s in stats] == [
+        "graphsim+zero",
+        "graphsim+vacuous",
+        "my_sampler",
+    ]
+    assert all(s.shots == 5_000 for s in stats)
+    with pytest.raises(ValueError, match="Unknown decoder"):
+        adaptive_collect(surface_tasks()[:1], decoders=["nope"], max_shots=10)
+
+
+def test_adaptive_collect_progress_bars():
+    from rich.console import Console
+
+    from graphsim_sinter._adaptive import _Bars, _prepare_states, _resolve_samplers
+
+    samplers = _resolve_samplers(["pymatching"], {}, {})
+    states = _prepare_states(surface_tasks(), ["pymatching"], samplers, 1000, None)
+    states[0].shots, states[0].errors = 400, 7
+    console = Console(width=150, record=True, force_terminal=False)
+    bars = _Bars(states, console=console)
+    with bars:
+        pass
+    text = console.export_text()
+    assert "all tasks" in text and "400/4,000 shots" in text
+    assert "d=3, p=0.004 graphsim+pymatching" in text
+    assert "400/1,000 shots" in text and "7 errors" in text

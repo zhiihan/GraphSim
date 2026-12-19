@@ -1,18 +1,20 @@
 """Surface code threshold, sampled with GraphSim and decoded with pymatching.
 
-Compares GraphSim's sampler ("graphsim+pymatching") with sinter's usual Stim
-sampler ("pymatching") on rotated surface codes of distance 3, 5 and 7.
+Runs rotated surface codes of distance 3, 5 and 7 through
+graphsim_sinter.adaptive_collect, with progress bars, then the same tasks
+through sinter.collect with Stim's sampler for comparison.
 
-    pip install graphstatesim sinter pymatching
+    pip install "graphstatesim[sinter]"
     python examples/sinter_threshold.py
 
-The samplers live in graphsim_sinter.py, a module next to this file, because
-sinter's worker processes import them by module name.
+Any sinter decoder works: add "fusion_blossom" (pip install fusion-blossom)
+or your own sinter.Decoder to the decoders list.
 """
 
-import graphsim_sinter
 import sinter
 import stim
+
+from graphsim_sinter import adaptive_collect
 
 
 def tasks():
@@ -31,16 +33,23 @@ def tasks():
 
 
 def main():
-    stats = sinter.collect(
+    ours = adaptive_collect(
+        list(tasks()),
+        decoders=["pymatching"],
+        max_shots=1_000_000,
+        max_errors=2_000,
+        checkpoint_path="sinter_threshold.csv",
+    )
+    stim_stats = sinter.collect(
         num_workers=4,
         tasks=tasks(),
-        decoders=["graphsim+pymatching", "pymatching"],
-        custom_decoders=graphsim_sinter.graphsim_decoders(["pymatching"]),
+        decoders=["pymatching"],
         max_shots=1_000_000,
         max_errors=2_000,
     )
     for s in sorted(
-        stats, key=lambda s: (s.json_metadata["d"], s.json_metadata["p"], s.decoder)
+        ours + stim_stats,
+        key=lambda s: (s.json_metadata["d"], s.json_metadata["p"], s.decoder),
     ):
         d, p = s.json_metadata["d"], s.json_metadata["p"]
         print(
@@ -48,5 +57,5 @@ def main():
         )
 
 
-if __name__ == "__main__":  # sinter's worker processes import this file too
+if __name__ == "__main__":  # worker processes import this file too
     main()

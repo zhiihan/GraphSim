@@ -1,39 +1,4 @@
-"""Sample with GraphSim, decode with sinter.
-
-Sinter normally samples with Stim, then decodes. GraphSimSampler is a
-sinter.Sampler that samples detection events with GraphSim's Pauli-frame
-detector sampler instead, then hands them to any sinter decoder: one of
-sinter's built-in decoders by name ("pymatching", "fusion_blossom", ...) or
-your own sinter.Decoder. The decoder sees only the circuit's detector error
-model and the detection events, as with sinter's own sampler.
-
-This file is not part of the graphsim package: it uses only graphsim's public
-API, so copy it next to your own scripts, or put this folder on the path.
-
-    import graphsim_sinter
-    sinter.collect(
-        tasks=...,
-        decoders=["graphsim+pymatching"],
-        custom_decoders=graphsim_sinter.graphsim_decoders(),
-    )
-
-A new decoder needs no change here: pass GraphSimSampler(MyDecoder()), or
-graphsim_decoders(extra={"mine": MyDecoder()}), which names it "graphsim+mine".
-
-From sinter's command line, with this folder on PYTHONPATH:
-
-    sinter collect --circuits d3.stim --decoders graphsim+pymatching \\
-        --custom_decoders_module_function graphsim_sinter:graphsim_decoders \\
-        --processes 4 --max_shots 1000000 --save_resume_filepath stats.csv
-
-sinter runs the samplers in worker processes, which import them by module
-name, so keep them in this module and import it: a GraphSimSampler defined in
-the script you run (or in a notebook) can't be found by the workers.
-sinter_threshold.py, next to this file, is an example script:
-
-    pip install graphstatesim sinter pymatching
-    python examples/sinter_threshold.py
-"""
+"""GraphSimSampler: sample with GraphSim, decode with any sinter decoder."""
 
 from __future__ import annotations
 
@@ -49,7 +14,12 @@ import stim
 
 import graphsim
 
-__all__ = ["DECODER_PREFIX", "GraphSimSampler", "graphsim_decoders"]
+__all__ = [
+    "DECODER_PREFIX",
+    "GraphSimSampler",
+    "detector_error_model",
+    "graphsim_decoders",
+]
 
 #: Prefix of the decoder names that graphsim_decoders gives sinter.
 DECODER_PREFIX = "graphsim+"
@@ -82,9 +52,12 @@ class GraphSimSampler(sinter.Sampler):
             ``--count_detection_events`` does.
         count_observable_error_combos: Count which observables were
             mispredicted, as sinter's ``--count_observable_error_combos`` does.
+        seed: Seed for GraphSim's sampler. Leave it as None in sinter, so
+            each compiled sampler takes a fresh random seed and sinter's
+            worker processes never repeat each other's shots.
 
-    Each compiled sampler takes a fresh random seed, so sinter's worker
-    processes never repeat each other's shots.
+    The decoder sees only the circuit's detector error model, built by Stim,
+    and the detection events, as with sinter's own sampler.
     """
 
     def __init__(
@@ -93,8 +66,10 @@ class GraphSimSampler(sinter.Sampler):
         *,
         count_detection_events: bool = False,
         count_observable_error_combos: bool = False,
+        seed: int | None = None,
     ):
         self.decoder = _resolve_decoder(decoder)
+        self.seed = seed
         self.count_detection_events = count_detection_events
         self.count_observable_error_combos = count_observable_error_combos
 
@@ -155,8 +130,12 @@ class _FileDecoder(sinter.CompiledDecoder):
             return predictions.reshape((num_shots, num_bytes))
 
 
-def _detector_error_model(circuit: stim.Circuit) -> stim.DetectorErrorModel:
-    # The same fallbacks sinter.collect uses when a task has no model.
+def detector_error_model(circuit: stim.Circuit) -> stim.DetectorErrorModel:
+    """The detector error model sinter.collect builds for a task without one.
+
+    Decomposed into graphlike errors where possible, for matching decoders,
+    with the same fallbacks as sinter.
+    """
     try:
         return circuit.detector_error_model(
             decompose_errors=True, approximate_disjoint_errors=True
@@ -179,10 +158,12 @@ class _CompiledGraphSimSampler(sinter.CompiledSampler):
             if task.circuit is not None
             else stim.Circuit.from_file(task.circuit_path)
         )
-        self.sampler = graphsim.Circuit(str(circuit)).compile_detector_sampler()
+        self.sampler = graphsim.Circuit(str(circuit)).compile_detector_sampler(
+            seed=parent.seed
+        )
         dem = task.detector_error_model
         if dem is None:
-            dem = _detector_error_model(circuit)
+            dem = detector_error_model(circuit)
         try:
             self.decoder = parent.decoder.compile_decoder_for_dem(dem=dem)
         except NotImplementedError:
