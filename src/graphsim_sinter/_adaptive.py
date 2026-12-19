@@ -365,26 +365,24 @@ def _hms(seconds: float | None) -> str:
 
 
 def _metadata_text(metadata: Any) -> str:
+    """json_metadata for the table, without d, which has its own column."""
     if isinstance(metadata, dict):
-        return ", ".join(f"{k}={v}" for k, v in metadata.items())
+        return ", ".join(f"{k}={v}" for k, v in metadata.items() if k != "d")
     return "" if metadata is None else str(metadata)
 
 
-def _distance(task: sinter.Task) -> int | None:
-    """The circuit's graphlike code distance, as Stim finds it."""
-    try:
-        dem = task.detector_error_model
-        return dem.shortest_graphlike_error(ignore_ungraphlike_errors=True).num_errors
-    except Exception:  # no logical observable, or no graphlike error
-        return None
+def _metadata_d(metadata: Any) -> str:
+    if isinstance(metadata, dict) and "d" in metadata:
+        return str(metadata["d"])
+    return ""
 
 
 class _Bars:
     """A live table: a row for all tasks, then one per unfinished task.
 
-    Columns: the code distance (Stim's shortest graphlike error), a
+    Columns: d from the task's json_metadata (blank without one), a
     spinner, a bar, "xN" when N workers share the task, logical errors, shots
-    taken, time left, speed, and the task's json_metadata (with the decoder,
+    taken, time left, speed, and the rest of the task's json_metadata (with the decoder,
     when there is more than one). A task's row goes away when it finishes.
     The table is laid out again at every refresh, so it follows the
     terminal's width, and its columns only grow, so numbers stay put.
@@ -416,7 +414,7 @@ class _Bars:
             or s.decoder
             for s in states
         ]
-        self.distances = [_distance(s.task) for s in states]
+        self.ds = [_metadata_d(s.task.json_metadata) for s in states]
         self.spinners = [
             Spinner("dots", style=_THEME["spinner"]) for _ in range(len(states) + 1)
         ]
@@ -476,7 +474,7 @@ class _Bars:
             header_style=_THEME["header"],
             expand=True,
         )
-        table.add_column("dist", justify="right", no_wrap=True, style=_THEME["label"])
+        table.add_column("d", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("", width=1, no_wrap=True)
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
         table.add_column("", width=3, no_wrap=True, style=_THEME["workers"])
@@ -528,9 +526,8 @@ class _Bars:
         for i, s, v in rows:
             if s.completed:
                 continue
-            distance = self.distances[i]
             table.add_row(
-                "?" if distance is None else str(distance),
+                self.ds[i],
                 spinner(i + 1, False),
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",

@@ -293,7 +293,7 @@ def test_adaptive_collect_progress_bars():
         assert max(len(line) for line in lines) <= width
         header = lines[0].split()
         assert header == [
-            "dist",
+            "d",
             "progress",
             "errors",
             "total",
@@ -304,10 +304,10 @@ def test_adaptive_collect_progress_bars():
         assert lines[1].split()[-2:] == ["all", "tasks"]
         assert lines[1].split()[2:4] == ["x3", "7"]  # workers, errors
         assert lines[1].split()[4] == "1,400"
-        # d=3, p=0.004: distance 3, 7 errors, 400 shots, 3 workers.
+        # d=3, p=0.004: d 3, 7 errors, 400 shots, 3 workers.
         row = lines[2].split()
         assert row[0] == "3" and row[3:6] == ["x3", "7", "400"]
-        assert lines[2].split()[-2:] == ["d=3,", "p=0.004"]
+        assert lines[2].split()[-1] == "p=0.004"
         # The finished task (d=3, p=0.008) has no row.
         assert len(lines) == 5
-        assert not any("d=3, p=0.008" in line for line in lines)
+        assert not any(line.split()[0] == "3" and "0.008" in line for line in lines)

@@ -190,9 +190,8 @@ if __name__ == "__main__":  # adaptive_collect starts worker processes
 
 While it runs, it shows a live table, with column colours from btop's
 panels: a row for all tasks, then one for each unfinished task. Each row has
-the code distance (`dist`, the length of Stim's shortest graphlike logical
-error), a bar, `x3` when three workers share the task, logical errors,
-shots taken (`total`), time left, speed, and the task's `json_metadata`,
+`d` from the task's `json_metadata` (blank if it has none), a bar, `x3` when three workers share the task, logical errors,
+shots taken (`total`), time left, speed, and the rest of the task's `json_metadata`,
 plus the decoder when there is more than one. A task's row goes away when
 it finishes. The table follows the terminal's width, and its columns only
 grow, so numbers stay put. A task's speed is that of one worker on it, and
