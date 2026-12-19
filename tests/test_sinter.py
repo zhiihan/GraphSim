@@ -1,6 +1,7 @@
-"""Tests for graphsim.sinter: GraphSim's frame sampler as a sinter sampler."""
+"""Tests for examples/graphsim_sinter.py: GraphSim's frame sampler in sinter."""
 
 import pathlib
+import sys
 
 import numpy as np
 import pytest
@@ -11,7 +12,9 @@ import graphsim
 sinter = pytest.importorskip("sinter")
 pytest.importorskip("pymatching")
 
-from graphsim.sinter import GraphSimSampler, graphsim_decoders  # noqa: E402
+# The sinter glue is an example script, not part of the graphsim package.
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "examples"))
+from graphsim_sinter import GraphSimSampler, graphsim_decoders  # noqa: E402
 
 
 def surface_code(p=0.006, distance=3):

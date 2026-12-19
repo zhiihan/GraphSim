@@ -101,12 +101,6 @@ nitpick_ignore = [
     ("py:class", "_io.StringIO"),
     ("py:class", "_io.BytesIO"),
 ]
-# graphsim.sinter's signatures name sinter and stim classes, which have no
-# Sphinx inventory to link to.
-nitpick_ignore_regex = [
-    ("py:class", r"(sinter|stim)\..*"),
-    ("py:class", r"collections\.abc\.Mapping"),
-]
 
 always_document_param_types = True
 

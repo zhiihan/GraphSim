@@ -8,11 +8,6 @@ dependencies = [
     "numpy>=2.4.2",
 ]
 
-[project.optional-dependencies]
-# graphsim.sinter: GraphSim's frame sampler in sinter, decoded with pymatching
-# or any other sinter decoder.
-sinter = ["sinter>=1.14", "pymatching>=2"]
-
 [tool.scikit-build]
 minimum-version = "build-system.requires"
 build-dir = "build/{wheel_tag}"
@@ -25,6 +20,7 @@ sdist.exclude = [
     ".travis.yml",
     "benchmarks",
     "docs",
+    "examples",
     "wasm",
     "src/*.nb",
     "src/bindings_wasm.cpp",
@@ -60,8 +56,6 @@ docs = [
   "sphinxcontrib-bibtex",
   "nbsphinx>=0.9.8",
   "sphinx-codeautolink>=0.20.0",
-  # To document graphsim.sinter.
-  "sinter>=1.14",
 ]
 
 [tool.pytest]

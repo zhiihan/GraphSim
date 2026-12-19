@@ -1,22 +1,36 @@
-"""Use GraphSim's frame sampler in `sinter <https://pypi.org/project/sinter/>`_.
+"""Sample with GraphSim, decode with sinter.
 
-Sinter normally samples with Stim and then decodes. :class:`GraphSimSampler`
-is a ``sinter.Sampler`` that samples detection events with GraphSim's
-Pauli-frame detector sampler instead, then hands them to any sinter decoder:
-one of sinter's built-in decoders by name (``"pymatching"``,
-``"fusion_blossom"``, ...) or your own ``sinter.Decoder``. The decoder sees
-only the circuit's detector error model and the detection events, as it does
-in sinter.
+Sinter normally samples with Stim, then decodes. GraphSimSampler is a
+sinter.Sampler that samples detection events with GraphSim's Pauli-frame
+detector sampler instead, then hands them to any sinter decoder: one of
+sinter's built-in decoders by name ("pymatching", "fusion_blossom", ...) or
+your own sinter.Decoder. The decoder sees only the circuit's detector error
+model and the detection events, as with sinter's own sampler.
 
-For example, ``sinter.collect(tasks=..., decoders=["graphsim+pymatching"],
-custom_decoders=graphsim_decoders())``. The Frame samplers page of the docs
-has a full example and the command line version.
+This file is not part of the graphsim package: it uses only graphsim's public
+API, so copy it next to your own scripts, or put this folder on the path.
 
-A new decoder needs no change here: pass it as ``GraphSimSampler(MyDecoder())``,
-or as ``graphsim_decoders(extra={"mine": MyDecoder()})``, which also names it
-``"graphsim+mine"``.
+    import graphsim_sinter
+    sinter.collect(
+        tasks=...,
+        decoders=["graphsim+pymatching"],
+        custom_decoders=graphsim_sinter.graphsim_decoders(),
+    )
 
-Needs ``pip install sinter`` (and ``pymatching`` for that decoder).
+A new decoder needs no change here: pass GraphSimSampler(MyDecoder()), or
+graphsim_decoders(extra={"mine": MyDecoder()}), which names it "graphsim+mine".
+
+From sinter's command line, with this folder on PYTHONPATH:
+
+    sinter collect --circuits d3.stim --decoders graphsim+pymatching \\
+        --custom_decoders_module_function graphsim_sinter:graphsim_decoders \\
+        --processes 4 --max_shots 1000000 --save_resume_filepath stats.csv
+
+Run this file for a small surface code threshold, against sinter's own
+Stim sampler:
+
+    pip install graphstatesim sinter pymatching
+    python examples/graphsim_sinter.py
 """
 
 from __future__ import annotations
@@ -228,4 +242,38 @@ class _CompiledGraphSimSampler(sinter.CompiledSampler):
             discards=discards,
             seconds=time.monotonic() - t0,
             custom_counts=counts,
+        )
+
+
+def _surface_code_tasks():
+    for d in (3, 5, 7):
+        for p in (0.002, 0.004, 0.006, 0.008):
+            circuit = stim.Circuit.generated(
+                "surface_code:rotated_memory_x",
+                distance=d,
+                rounds=d,
+                after_clifford_depolarization=p,
+                before_measure_flip_probability=p,
+                after_reset_flip_probability=p,
+                before_round_data_depolarization=p,
+            )
+            yield sinter.Task(circuit=circuit, json_metadata={"d": d, "p": p})
+
+
+if __name__ == "__main__":  # sinter starts worker processes
+    stats = sinter.collect(
+        num_workers=4,
+        tasks=_surface_code_tasks(),
+        decoders=["graphsim+pymatching", "pymatching"],  # "pymatching": Stim's sampler
+        custom_decoders=graphsim_decoders(),
+        max_shots=1_000_000,
+        max_errors=2_000,
+    )
+    for s in sorted(
+        stats, key=lambda s: (s.json_metadata["d"], s.json_metadata["p"], s.decoder)
+    ):
+        rate = s.errors / s.shots
+        print(
+            f"d={s.json_metadata['d']} p={s.json_metadata['p']:.3f} {s.decoder:20} "
+            f"{s.errors:5} / {s.shots:8} = {rate:.5f}"
         )
