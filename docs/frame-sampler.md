@@ -169,24 +169,54 @@ to the task with the most estimated work left per worker already on it.
 Workers move between tasks, the slow tasks get the most of them, and all
 tasks tend to finish together. It takes the same
 tasks and limits, samples every task with GraphSim and returns
-`sinter.TaskStats`, with the decoder recorded as `"graphsim+<name>"`:
+`sinter.TaskStats`, with the decoder recorded as `"graphsim+<name>"`.
+
+This script sweeps rotated surface codes of distance 3, 5 and 7, saves the
+stats in `sinter_threshold.csv` and prints the logical error rates. Save it
+as a file and run it with `python`: the worker processes import it, so it
+can't run from a notebook cell. Add `"fusion_blossom"` (with
+`pip install fusion-blossom`) or your own decoder to `decoders` to compare
+decoders.
 
 % skip: next
 
 ```python
 import sinter
+import stim
+
 from graphsim_sinter import adaptive_collect
 
-if __name__ == "__main__":  # adaptive_collect starts worker processes
+
+def tasks():
+    for d in (3, 5, 7):
+        for p in (0.002, 0.004, 0.006, 0.008):
+            circuit = stim.Circuit.generated(
+                "surface_code:rotated_memory_x",
+                distance=d,
+                rounds=d,
+                after_clifford_depolarization=p,
+                before_measure_flip_probability=p,
+                after_reset_flip_probability=p,
+                before_round_data_depolarization=p,
+            )
+            yield sinter.Task(circuit=circuit, json_metadata={"d": d, "p": p})
+
+
+if __name__ == "__main__":  # worker processes import this file too
     stats = adaptive_collect(
-        tasks,  # sinter.Task objects
-        decoders=["pymatching", "fusion_blossom"],
+        list(tasks()),
+        decoders=["pymatching"],
         max_shots=1_000_000,
         max_errors=2_000,
-        checkpoint_path="stats.csv",
+        checkpoint_path="sinter_threshold.csv",
     )
-    sinter.plot_error_rate(ax=ax, stats=stats, x_func=lambda s: s.json_metadata["p"])
+    for s in stats:
+        d, p = s.json_metadata["d"], s.json_metadata["p"]
+        print(f"d={d} p={p:.3f} {s.decoder:20} {s.errors:5} / {s.shots:8} = {s.errors / s.shots:.5f}")
 ```
+
+`sinter plot --in sinter_threshold.csv --x_func "metadata['p']" --group_func "metadata['d']"`
+then plots the threshold.
 
 While it runs, it shows a live table, with column colours from btop's
 panels: a row for all tasks, then one for each unfinished task. Each row has
@@ -205,8 +235,7 @@ The checkpoint is a sinter CSV, rewritten after every batch. Run the same
 call again and it resumes from the totals there, and `sinter plot` and
 `sinter.read_stats_from_csv_files` read it as they are. `seed` gives each
 worker and task its own stream, but batches depend on timing, so a run is
-not repeatable shot for shot. `examples/sinter_threshold.py` in the
-repository runs a threshold sweep this way.
+not repeatable shot for shot.
 
 These are logical error rates from `sinter.collect`, with 4,000,000 shots for
 each sampler, for rotated surface codes with every noise parameter of

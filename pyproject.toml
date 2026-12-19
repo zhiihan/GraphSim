@@ -29,7 +29,6 @@ sdist.exclude = [
     ".travis.yml",
     "benchmarks",
     "docs",
-    "examples",
     "wasm",
     "src/*.nb",
     "src/bindings_wasm.cpp",
