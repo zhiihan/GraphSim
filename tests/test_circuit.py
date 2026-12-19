@@ -117,6 +117,11 @@ def test_fuses_like_stim():
         "}",
         "H sweep[0]",
         "OBSERVABLE_INCLUDE(0.5) rec[-1]",
+        "M 0\nCX 0 rec[-1]",  # feedback controls only, except for CZ
+        "M 0\nCY 0 rec[-1]",
+        "M 0\nSWAP rec[-1] 0",
+        "M 0 1\nCZ rec[-1] rec[-2]",
+        "M 0\nCX !rec[-1] 1",
         "H 0\nELSE_CORRELATED_ERROR(0.1) X0",
     ],
 )
@@ -129,6 +134,34 @@ def test_lookback_past_start_raises():
     c = graphsim.Circuit("M 0\nDETECTOR rec[-2]")
     with pytest.raises(IndexError):
         c.simulate_shot(0)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "X 0\nM 0\nCX rec[-1] 1\nM 1",
+        "M 0\nCX rec[-1] 1\nM 1",
+        "H 0\nM 0\nCX rec[-1] 1\nM 1",
+        "H 0 1\nM 0\nCZ rec[-1] 1\nMX 1",
+        "H 0 1\nM 0\nCZ 1 rec[-1]\nMX 1",
+        "H 0\nM 0\nCY rec[-1] 1\nM 1",
+        "H 0 1\nM 0\nCY rec[-1] 1\nMX 1",
+        "H 0\nM 0\nCX rec[-1] 1 rec[-1] 2\nM 1 2",
+        "H 0 2\nM 0\nCX 2 3 rec[-1] 1\nM 1 3",
+        "H 0 2\nM 0 2\nCX rec[-2] 1 rec[-1] 3\nM 1 3",
+    ],
+)
+@pytest.mark.parametrize("seed", range(4))
+def test_feedback_matches_stim(text, seed):
+    # Classically controlled Paulis. Every measurement after the feedback is
+    # determined by the earlier outcomes, so some Stim shot gives exactly
+    # GraphSim's record, and only a correct one can.
+    c = graphsim.Circuit(text)
+    assert stim.Circuit(str(c)) == stim.Circuit(text)
+    record = c.simulate_shot(seed).measurements.tolist()
+    sampler = stim.Circuit(text).compile_sampler(seed=seed)
+    shots = sampler.sample(64).astype(int).tolist()
+    assert record in shots
 
 
 # ---- Python API ------------------------------------------------------------

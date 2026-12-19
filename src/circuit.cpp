@@ -245,7 +245,23 @@ void validate(const Instruction &ins) {
         qubits_only(false);
         break;
     case Kind::UNITARY2:
-        qubits_only(false);
+        if (g.basis == 'S') {
+            qubits_only(false);
+        } else {
+            // Classical feedback, as in Stim: a measurement record target can
+            // be the control of CX or CY, or either side of CZ.
+            for (size_t i = 0; i < ins.targets.size(); i++) {
+                const GateTarget &t = ins.targets[i];
+                bool rec_ok = i % 2 == 0 || g.basis == 'Z';
+                if (t.inverted || !(t.kind == GateTarget::QUBIT || (t.kind == GateTarget::REC && rec_ok))) {
+                    bad_target(name, t);
+                }
+                if (i % 2 == 1 && t.kind == GateTarget::REC && ins.targets[i - 1].kind == GateTarget::REC) {
+                    throw std::invalid_argument(name + " needs a qubit in each pair, got " +
+                                                ins.targets[i - 1].str() + " and " + t.str() + ".");
+                }
+            }
+        }
         pairs();
         break;
     case Kind::MEASURE:
@@ -520,6 +536,15 @@ struct Runner {
             break;
         case Kind::UNITARY2:
             for (size_t i = 0; i < ts.size(); i += 2) {
+                if (ts[i].kind == GateTarget::REC || ts[i + 1].kind == GateTarget::REC) {
+                    // Classical feedback: the Pauli acts when the recorded
+                    // result is 1.
+                    bool first = ts[i].kind == GateTarget::REC;
+                    const GateTarget &control = first ? ts[i] : ts[i + 1];
+                    VertexIndex target = first ? ts[i + 1].value : ts[i].value;
+                    if (lookup(control)) pauli(target, g.basis);
+                    continue;
+                }
                 VertexIndex a = ts[i].value, b = ts[i + 1].value;
                 switch (g.basis) {
                 case 'X': cnot(a, b); break;

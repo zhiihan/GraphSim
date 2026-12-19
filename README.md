@@ -99,6 +99,9 @@ Supported instructions (`graphsim.supported_gates()`):
 | Noise | `X_ERROR Y_ERROR Z_ERROR DEPOLARIZE1 DEPOLARIZE2 PAULI_CHANNEL_1 PAULI_CHANNEL_2 E ELSE_CORRELATED_ERROR HERALDED_ERASE HERALDED_PAULI_CHANNEL_1` |
 | Annotations | `DETECTOR OBSERVABLE_INCLUDE QUBIT_COORDS SHIFT_COORDS TICK REPEAT` |
 
+`CX`, `CY` and `CZ` also take a measurement record target as the control
+(`CX rec[-1] 3`): classical feedback, as in Stim.
+
 Stim aliases such as `CNOT`, `MZ` and `CORRELATED_ERROR` are accepted and
 printed under their canonical names. Other Stim instructions are rejected with
 an error, as are `MPP` products that repeat a qubit. The samplers run one
@@ -108,6 +111,34 @@ sampling.
 The WebAssembly module has the same `Circuit` class. Optional arguments are
 positional (`simulate_shot(seed)`, `compile_sampler(seed)`), and
 `shot.register()` returns a new `GraphRegister` to `delete()`.
+
+### Graph codes
+
+`graphsim.GraphCode` reads a quantum error-correcting code off a register: mark
+$k$ vertices as inputs, and the other $n$ are the code qubits of an
+$[[n, k, d]]$ code (Schlingemann and Werner,
+[quant-ph/0012111](https://arxiv.org/abs/quant-ph/0012111)). It works for any
+stabilizer state, VOPs included, so every stabilizer code can be loaded.
+
+```python
+reg = graphsim.GraphRegister(6)
+for v in range(6):
+    reg.H(v)
+for i in range(5):  # a 5-cycle, and vertex 5 joined to every vertex
+    reg.CZ(i, (i + 1) % 5)
+    reg.CZ(5, i)
+
+code = graphsim.GraphCode(reg, inputs=[5])
+code.n, code.k, code.distance()   # (5, 1, 3)
+code.stabilizers()                # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
+code.logical_x(), code.logical_z()
+code.encoder_circuit()            # CZs, MX on the inputs, then feedback
+```
+
+The distance is exact. The encoder is a `Circuit` that measures the inputs in
+$X$ and fixes the outcomes with classical feedback (`CZ rec[-1] 3`). The
+WebAssembly module has the same class, with `n()`, `k()`, `inputs()` and
+`qubits()` as methods. See the documentation for how it works.
 
 ### Same results on every platform
 
