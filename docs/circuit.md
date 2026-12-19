@@ -1,6 +1,6 @@
 # Circuits
 
-`graphsim.Circuit` describes a stabilizer circuit, with noise, in a subset of
+{py:class}`graphsim.Circuit` describes a stabilizer circuit, with noise, in a subset of
 [Stim's circuit language](https://github.com/quantumlib/Stim/blob/main/doc/file_format_stim_circuit.md)
 and runs it on a {class}`graphsim.GraphRegister`. The instruction names,
 arguments, targets and measurement record lookbacks are Stim's, so:
@@ -15,19 +15,22 @@ shot and hands back the graph state it ends in.
 ## A first circuit
 
 ```python
-import graphsim
+>>> import graphsim
 
-c = graphsim.Circuit("""
-    H 0
-    CX 0 1
-    M 0 1
-    DETECTOR rec[-1] rec[-2]
-""")
+>>> c = graphsim.Circuit("""
+...     H 0
+...     CX 0 1
+...     M 0 1
+...     DETECTOR rec[-1] rec[-2]
+... """)
 
-shot = c.simulate_shot(seed=7)
-shot.measurements                  # array([ True,  True]) or array([False, False])
-shot.detectors                     # array([False]): the two outcomes always agree
-shot.register.stabilizer_list()    # the state after the measurements
+>>> shot = c.simulate_shot(seed=7)
+>>> shot.measurements  # both True or both False, depending on the seed
+array([ True,  True])
+>>> shot.detectors  # the two outcomes always agree
+array([False])
+>>> shot.register.stabilizer_list()  # the state after the measurements
+['-ZI', '-IZ']
 ```
 
 A circuit is text, one instruction per line. Each line is a name, optional
@@ -98,7 +101,7 @@ Arguments follow Stim:
   where either side can be. `SWAP` takes no record targets.
 
 Every herald bit takes a place in the measurement record, so `rec[-k]` and
-`num_measurements` count them, as in Stim.
+{py:obj}`num_measurements <graphsim.Circuit.num_measurements>` count them, as in Stim.
 
 Two restrictions go beyond Stim's:
 
@@ -114,14 +117,19 @@ syntax, or {class}`~graphsim.GateTarget` objects from the `target_*`
 helpers:
 
 ```python
-c = graphsim.Circuit()
-c.append("H", [0, 1])
-c.append("DEPOLARIZE1", [0, 1], 0.01)
-c.append("MPP", [graphsim.target_x(0), graphsim.target_combiner(), graphsim.target_x(1)])
-c.append("MPP", "Z0*Z1")                         # the same, as text
-c.append("M", [graphsim.target_inv(0), 1])       # M !0 1
-c.append("DETECTOR", [graphsim.target_rec(-1), graphsim.target_rec(-3)], [0, 0])
-print(c)
+>>> c = graphsim.Circuit()
+>>> c.append("H", [0, 1])
+>>> c.append("DEPOLARIZE1", [0, 1], 0.01)
+>>> c.append("MPP", [graphsim.target_x(0), graphsim.target_combiner(), graphsim.target_x(1)])
+>>> c.append("MPP", "Z0*Z1")  # the same, as text
+>>> c.append("M", [graphsim.target_inv(0), 1])  # M !0 1
+>>> c.append("DETECTOR", [graphsim.target_rec(-1), graphsim.target_rec(-3)], [0, 0])
+>>> print(c)
+H 0 1
+DEPOLARIZE1(0.01) 0 1
+MPP X0*X1 Z0*Z1
+M !0 1
+DETECTOR(0, 0) rec[-1] rec[-3]
 ```
 
 Consecutive instructions with the same name and arguments are merged, as Stim
@@ -130,10 +138,11 @@ does: `H 0` followed by `H 1` becomes `H 0 1`.
 Circuits combine like Stim's:
 
 ```python
-round_ = graphsim.Circuit("CX 0 1\nMR 1\nDETECTOR rec[-1]")
-memory = graphsim.Circuit("R 0 1") + round_ * 5     # * makes a REPEAT block
-memory += graphsim.Circuit("M 0")
-len(memory), memory.num_measurements, memory.num_detectors   # (3, 6, 5)
+>>> round_ = graphsim.Circuit("CX 0 1\nMR 1\nDETECTOR rec[-1]")
+>>> memory = graphsim.Circuit("R 0 1") + round_ * 5     # * makes a REPEAT block
+>>> memory += graphsim.Circuit("M 0")
+>>> len(memory), memory.num_measurements, memory.num_detectors
+(3, 6, 5)
 ```
 
 Iterating over a circuit gives {class}`~graphsim.CircuitInstruction` and
@@ -141,11 +150,17 @@ Iterating over a circuit gives {class}`~graphsim.CircuitInstruction` and
 another circuit:
 
 ```python
-for item in memory:
-    if isinstance(item, graphsim.CircuitRepeatBlock):
-        print("REPEAT", item.repeat_count, "times:", item.body_copy())
-    else:
-        print(item.name, item.targets_copy(), item.gate_args_copy())
+>>> for item in memory:
+...     if isinstance(item, graphsim.CircuitRepeatBlock):
+...         print("REPEAT", item.repeat_count, "times:", item.body_copy())
+...     else:
+...         print(item.name, item.targets_copy(), item.gate_args_copy())
+...
+R [graphsim.GateTarget(0), graphsim.GateTarget(1)] []
+REPEAT 5 times: CX 0 1
+MR 1
+DETECTOR rec[-1]
+M [graphsim.GateTarget(0)] []
 ```
 
 ## Running a circuit
@@ -158,71 +173,75 @@ register, with every qubit starting in $|0\rangle$. It returns a
 
 | Attribute | Contents |
 | --- | --- |
-| `measurements` | bool array: the measurement record, herald bits included |
-| `detectors` | bool array: one detection event per `DETECTOR` |
-| `observables` | bool array: one flip per observable index |
-| `register` | a copy of the {class}`~graphsim.GraphRegister` after the shot |
-| `erased` | bool array, one flag per record entry: the measurement saw a lost qubit |
-| `errors` | list of {class}`~graphsim.NoiseEvent`: the noise that fired, in order |
-| `flipped` | bool array, one flag per record entry: noise flipped the result |
-| `frame` | the Pauli frame at the end, one of `I X Y Z` per qubit |
+| {py:obj}`measurements <graphsim.ShotResult.measurements>` | bool array: the measurement record, herald bits included |
+| {py:obj}`detectors <graphsim.ShotResult.detectors>` | bool array: one detection event per `DETECTOR` |
+| {py:obj}`observables <graphsim.ShotResult.observables>` | bool array: one flip per observable index |
+| {py:obj}`register <graphsim.ShotResult.register>` | a copy of the {class}`~graphsim.GraphRegister` after the shot |
+| {py:obj}`erased <graphsim.ShotResult.erased>` | bool array, one flag per record entry: the measurement saw a lost qubit |
+| {py:obj}`errors <graphsim.ShotResult.errors>` | list of {class}`~graphsim.NoiseEvent`: the noise that fired, in order |
+| {py:obj}`flipped <graphsim.ShotResult.flipped>` | bool array, one flag per record entry: noise flipped the result |
+| {py:obj}`frame <graphsim.ShotResult.frame>` | the Pauli frame at the end, one of `I X Y Z` per qubit |
 
 The seed decides everything random in the shot: noise, heralds and random
 measurement outcomes. The same seed always gives the same shot, on every
 platform. Leave it out for a random seed.
 
 ```python
-shot = c.simulate_shot(seed=3)
-shot.register.adjacency_list()   # the graph the shot ends in
-shot.register.vop_list()         # its vertex operators
+>>> shot = c.simulate_shot(seed=3)
+>>> shot.register.adjacency_list()  # the graph the shot ends in
+[set(), set()]
+>>> shot.register.vop_list()  # its vertex operators
+['XC', 'ZC']
 ```
 
 ### Which noise fired
 
-`errors` lists every noise event of the shot as a
+{py:obj}`errors <graphsim.ShotResult.errors>` lists every noise event of the shot as a
 {class}`~graphsim.NoiseEvent`, in the order it fired:
 
 | Attribute | Contents |
 | --- | --- |
-| `gate` | the instruction's name, e.g. `"Z_ERROR"` |
-| `instruction` | the instruction's position among those executed, counting from 0, with `REPEAT` blocks unrolled |
-| `qubits` | the qubits it acted on |
-| `paulis` | one Pauli per qubit, e.g. `"XZ"`; empty for a flipped measurement result |
-| `measurement` | the record entry it wrote (a herald bit) or flipped (`M(p)` and the like), or `None` for Pauli noise |
+| {py:obj}`gate <graphsim.NoiseEvent.gate>` | the instruction's name, e.g. `"Z_ERROR"` |
+| {py:obj}`instruction <graphsim.NoiseEvent.instruction>` | the instruction's position among those executed, counting from 0, with `REPEAT` blocks unrolled |
+| {py:obj}`qubits <graphsim.NoiseEvent.qubits>` | the qubits it acted on |
+| {py:obj}`paulis <graphsim.NoiseEvent.paulis>` | one Pauli per qubit, e.g. `"XZ"`; empty for a flipped measurement result |
+| {py:obj}`measurement <graphsim.NoiseEvent.measurement>` | the record entry it wrote (a herald bit) or flipped (`M(p)` and the like), or `None` for Pauli noise |
 
 ```python
-shot = graphsim.Circuit("H 0\nZ_ERROR(1) 0\nMX(1) 0").simulate_shot(seed=1)
-shot.errors
-# [NoiseEvent(gate='Z_ERROR', instruction=1, qubits=[0], paulis='Z', measurement=None),
-#  NoiseEvent(gate='MX', instruction=2, qubits=[0], paulis='', measurement=0)]
+>>> shot = graphsim.Circuit("H 0\nZ_ERROR(1) 0\nMX(1) 0").simulate_shot(seed=1)
+>>> shot.errors
+[graphsim.NoiseEvent(gate='Z_ERROR', instruction=1, qubits=[0], paulis='Z', measurement=None),
+ graphsim.NoiseEvent(gate='MX', instruction=2, qubits=[0], paulis='', measurement=0)]
 ```
 
 This is the shot's ground truth, for drawing or checking a noise model. A
-decoder should only see the measurement record and the `erased` flags.
+decoder should only see the measurement record and the {py:obj}`erased <graphsim.ShotResult.erased>` flags.
 
 ### Which results noise flipped
 
 GraphSim carries a Pauli frame through the shot, like Stim's frame
 simulator: the product of the Pauli noise so far, pushed through every gate.
-A result is in `flipped` when a measurement flip (`M(p)` and the like) fired
-on it, or when the frame anticommutes with what was measured. `frame` is the
+A result is in {py:obj}`flipped <graphsim.ShotResult.flipped>` when a measurement flip (`M(p)` and the like) fired
+on it, or when the frame anticommutes with what was measured. {py:obj}`frame <graphsim.ShotResult.frame>` is the
 frame left at the end, so `"IXZ"` means the state carries an $X$ on qubit 1
 and a $Z$ on qubit 2 relative to a noiseless shot.
 
-Loss is not part of the frame: a lost qubit's results are in `erased`
+Loss is not part of the frame: a lost qubit's results are in {py:obj}`erased <graphsim.ShotResult.erased>`
 instead. Without loss, each detection event is exactly the parity of the
-`flipped` results its detector reads.
+{py:obj}`flipped <graphsim.ShotResult.flipped>` results its detector reads.
 
 ```python
-shot = graphsim.Circuit("X_ERROR(1) 0\nCX 0 1\nM 0 1").simulate_shot(seed=1)
-shot.flipped   # array([ True,  True]): the X spread to qubit 1
-shot.frame     # 'XX'
+>>> shot = graphsim.Circuit("X_ERROR(1) 0\nCX 0 1\nM 0 1").simulate_shot(seed=1)
+>>> shot.flipped  # the X spread to qubit 1
+array([ True,  True])
+>>> shot.frame
+'XX'
 ```
 
 ### Detectors and observables
 
 A `DETECTOR` is a parity of measurement results that is always the same when
-there is no noise. As in Stim, `detectors` and `observables` report
+there is no noise. As in Stim, {py:obj}`detectors <graphsim.ShotResult.detectors>` and {py:obj}`observables <graphsim.ShotResult.observables>` report
 detection events: the parity in this shot XOR its value in a noiseless
 reference shot. A `True` means noise flipped it.
 
@@ -234,13 +253,16 @@ isn't will fire at random even without noise.
 The samplers return arrays shaped like Stim's:
 
 ```python
-m = c.compile_sampler(seed=1).sample(1000)
-m.shape                                   # (1000, c.num_measurements)
+>>> m = c.compile_sampler(seed=1).sample(1000)
+>>> m.shape  # (1000, c.num_measurements)
+(1000, 4)
 
-s = c.compile_detector_sampler(seed=1)
-s.sample(1000)                            # (1000, num_detectors)
-s.sample(1000, append_observables=True)   # detectors, then observables
-det, obs = s.sample(1000, separate_observables=True)
+>>> s = c.compile_detector_sampler(seed=1)
+>>> s.sample(1000).shape  # (1000, c.num_detectors)
+(1000, 1)
+>>> s.sample(1000, append_observables=True).shape  # detectors, then observables
+(1000, 1)
+>>> det, obs = s.sample(1000, separate_observables=True)
 ```
 
 Each sample is a full GraphSim shot, so sampling is exact but much slower than
@@ -267,8 +289,9 @@ and the shot's graph shows the lost vertex disconnected. Both random choices
 come from the shot's seed, so shots stay reproducible.
 
 ```python
-line = graphsim.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1")
-line.simulate_shot(seed=0).register.adjacency_list()   # [set(), set(), set()]
+>>> line = graphsim.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1")
+>>> line.simulate_shot(seed=0).register.adjacency_list()
+[set(), set(), set()]
 ```
 
 The lost qubit stays fully mixed through later gates. A single-qubit gate
@@ -287,9 +310,9 @@ call this **unheralded loss**. GraphSim models it like this:
   between its source and its measurement, one `HERALDED_ERASE` just before the
   measurement is enough: where it is lost along that path makes no
   difference.
-- Treat the herald bits in `measurements` as ground truth, and don't give them
+- Treat the herald bits in {py:obj}`measurements <graphsim.ShotResult.measurements>` as ground truth, and don't give them
   to the decoder.
-- Give the decoder `erased`. A measurement result is erased if any of its
+- Give the decoder {py:obj}`erased <graphsim.ShotResult.erased>`. A measurement result is erased if any of its
   qubits was lost since that qubit was last reset (`R`, `MR` and their X and Y
   forms). Measuring doesn't clear it, because a lost photon stays lost until a
   new one is prepared, so both results of a fusion are erased if either
@@ -315,24 +338,25 @@ still returns $Z_1 Z_2$:
   visibility $V$.
 
 ```python
-fusion = graphsim.Circuit("""
-    # Two 2-qubit graph states: 0-1 and 2-3.
-    H 0 1 2 3
-    CZ 0 1 2 3
-    # Photonic noise on the fused qubit.
-    HERALDED_ERASE(0.05) 1 2
-    HERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1
-    Z_ERROR(0.02) 1
-    # The fusion, then read out the outer qubits.
-    MPP X1*X2 Z1*Z2
-    MX 0 3
-    # X0 X3 times Z1 Z2 is fixed by the fusion.
-    DETECTOR rec[-1] rec[-2] rec[-3]
-""")
+>>> fusion = graphsim.Circuit("""
+...     # Two 2-qubit graph states: 0-1 and 2-3.
+...     H 0 1 2 3
+...     CZ 0 1 2 3
+...     # Photonic noise on the fused qubit.
+...     HERALDED_ERASE(0.05) 1 2
+...     HERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1
+...     Z_ERROR(0.02) 1
+...     # The fusion, then read out the outer qubits.
+...     MPP X1*X2 Z1*Z2
+...     MX 0 3
+...     # X0 X3 times Z1 Z2 is fixed by the fusion.
+...     DETECTOR rec[-1] rec[-2] rec[-3]
+... """)
 
-shot = fusion.simulate_shot(seed=5)
-lost1, lost2, failed, xx, zz, x0, x3 = shot.measurements   # lost1, lost2: ground truth
-shot.erased[3:5]                                           # what the decoder sees for XX, ZZ
+>>> shot = fusion.simulate_shot(seed=5)
+>>> lost1, lost2, failed, xx, zz, x0, x3 = shot.measurements   # lost1, lost2: ground truth
+>>> shot.erased[3:5]  # what the decoder sees for XX, ZZ
+array([ True,  True])
 ```
 
 ## Using it with Stim
@@ -341,13 +365,16 @@ The text format is shared, so a circuit moves between the two libraries as
 text:
 
 ```python
-import stim
+>>> import stim
 
-s = stim.Circuit(str(fusion))          # GraphSim -> Stim
-g = graphsim.Circuit(str(s))           # Stim -> GraphSim (if every instruction is supported)
-# Stim's tools work on the same circuit. Heralded channels need
-# approximate_disjoint_errors: Stim then treats their effects as independent.
-s.detector_error_model(approximate_disjoint_errors=True)
+>>> s = stim.Circuit(str(fusion))          # GraphSim -> Stim
+>>> g = graphsim.Circuit(str(s))           # Stim -> GraphSim (if every instruction is supported)
+>>> # Stim's tools work on the same circuit. Heralded channels need
+>>> # approximate_disjoint_errors: Stim then treats their effects as independent.
+>>> s.detector_error_model(approximate_disjoint_errors=True)
+stim.DetectorErrorModel('''
+    error(0.04875) D0
+''')
 ```
 
 `stim.Circuit.generated(...)` circuits for surface and repetition codes use

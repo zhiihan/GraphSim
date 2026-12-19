@@ -5,7 +5,7 @@ can still be changed on each object.
 
 | Setting | Default | Python | JavaScript |
 |---|---|---|---|
-| Fast CZ | off | `graphsim.set_default_fast_cphase(True)` | `gs.set_default_fast_cphase(true)` |
+| Fast CZ | off | {py:func}`graphsim.set_default_fast_cphase(True) <graphsim.set_default_fast_cphase>` | `gs.set_default_fast_cphase(true)` |
 
 ## Fast CZ (`fast_cphase`)
 
@@ -13,14 +13,16 @@ Uses the CZ update rules of {cite:t}`hu2022` (Section IV, Table I),
 instead of always using the original GraphSim algorithm.
 
 ```python
-import graphsim
+>>> import graphsim
 
-graphsim.set_default_fast_cphase(True)   # every new register, Circuit shots too
-graphsim.default_fast_cphase()           # True
+>>> graphsim.set_default_fast_cphase(True)  # every new register, Circuit shots too
+>>> graphsim.default_fast_cphase()
+True
 
-gr = graphsim.GraphRegister(100)
-gr.fast_cphase                           # True
-gr.fast_cphase = False                   # or change one register
+>>> gr = graphsim.GraphRegister(100)
+>>> gr.fast_cphase
+True
+>>> gr.fast_cphase = False                   # or change one register
 ```
 
 ```js
@@ -36,20 +38,20 @@ at that operand, in $O(d)$ for $d$ the operands' degree. The original algorithm
 needs local complementations there, each $O(d^2)$. When both VOPs map $Z$ to
 $X$ or $Y$, every method that toggles edges needs $O(d^2)$ (Theorem IV.2 of the
 paper), so
-`CZ` uses the original algorithm.
+{py:obj}`CZ <graphsim.GraphRegister.CZ>` uses the original algorithm.
 
 **What changes.** The state is the same either way, but the graph and VOPs
-can differ. Code that reads the graph (`adjacency_list`, `vop_list`, the
-graphsim-wasm drawing) or edits it (`toggle_edge`, `local_complementation`)
+can differ. Code that reads the graph ({py:obj}`adjacency_list <graphsim.GraphRegister.adjacency_list>`, {py:obj}`vop_list <graphsim.GraphRegister.vop_list>`, the
+graphsim-wasm drawing) or edits it ({py:obj}`toggle_edge <graphsim.GraphRegister.toggle_edge>`, {py:obj}`local_complementation <graphsim.GraphRegister.local_complementation>`)
 can see a different result. That is why it is off by default.
 
 **Which objects it reaches.**
 
-- The library-wide setting applies to every `GraphRegister` created after the
-  call, including the registers `Circuit.simulate_shot` and the compiled
+- The library-wide setting applies to every {py:class}`GraphRegister <graphsim.GraphRegister>` created after the
+  call, including the registers {py:obj}`Circuit.simulate_shot <graphsim.Circuit.simulate_shot>` and the compiled
   samplers simulate on.
 - Registers that already exist keep their own setting.
-- Copies, merged registers (`merge`, `+`) and registers grown by a gate past
+- Copies, merged registers ({py:obj}`merge <graphsim.GraphRegister.merge>`, `+`) and registers grown by a gate past
   their end keep the setting of the register they came from.
 
 **Speed.** In random circuits on dense graphs it ran about 4 to 6 times
