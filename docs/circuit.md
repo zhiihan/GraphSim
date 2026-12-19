@@ -265,9 +265,13 @@ The samplers return arrays shaped like Stim's:
 >>> det, obs = s.sample(1000, separate_observables=True)
 ```
 
-Each sample is a full GraphSim shot, so sampling is exact but much slower than
-Stim's Pauli-frame samplers. For large statistics, sample with Stim on
-`stim.Circuit(str(c))`, and use GraphSim to look at individual shots.
+The samplers are Pauli-frame samplers, like Stim's. They run one noiseless
+reference shot, then simulate only how each shot's noise differs from it, at
+about Stim's speed. They give the same distribution as
+{meth}`~graphsim.Circuit.simulate_shot`, but not the same draws, and they keep
+only the record. A seed gives the same samples on every machine and for any
+batch size. [Frame samplers](frame-sampler.md) explains how they work and
+shows them checked against exact simulation and Stim.
 
 (photon-loss)=
 
@@ -320,6 +324,8 @@ call this **unheralded loss**. GraphSim models it like this:
 
 Set loss per photon by putting one `HERALDED_ERASE` on each photon's qubit.
 The per-fusion loss rate $1 - (1-\ell_1)(1-\ell_2)$ then follows on its own.
+
+(fusion-example)=
 
 ## Example: a fusion with photonic noise
 

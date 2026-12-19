@@ -306,6 +306,40 @@ OBSERVABLE_INCLUDE(0) rec[-1]`;
 }
 
 {
+  // The Pauli-frame sampler gives the same samples as the native build for
+  // the same seed: the checksum is the one in tests/test_frame_sampler.py
+  // (sha256 of numpy.packbits of the rows).
+  const { createHash } = await import("crypto");
+  const c = new gs.Circuit(`H 0 2 4 6
+CZ 0 1 2 3
+HERALDED_ERASE(0.05) 1
+HERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1
+Z_ERROR(0.05) 1
+MPP X1*X2 Z1*Z2
+X_ERROR(0.2) 4
+M 4 6
+CX rec[-2] 5 rec[-1] 7
+DEPOLARIZE2(0.1) 5 7
+E(0.1) X0 Z3
+ELSE_CORRELATED_ERROR(0.2) Y3
+MX(0.05) 0
+M 3 5 7`);
+  const s = c.compile_sampler(1234);
+  const bits = s.sample(1000).flat().map(Number);
+  const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+  bits.forEach((b, i) => {
+    if (b) bytes[i >> 3] |= 0x80 >> (i & 7);
+  });
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  check(
+    digest === "43f31f4046d9c39a62982a90a0fb96113db805507060f56052bc5940ffb7bdb4",
+    `frame sampler checksum ${digest} differs from the native build's`,
+  );
+  s.delete();
+  c.delete();
+}
+
+{
   // Certain errors are deterministic.
   const c = new gs.Circuit("X_ERROR(1) 0\nHERALDED_ERASE(1) 1\nM 0\nDETECTOR rec[-1]");
   const shot = c.simulate_shot(7);

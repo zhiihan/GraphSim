@@ -160,36 +160,58 @@ class Circuit {
     void append_text_into(const std::string &text, size_t &pos, int depth);
 };
 
-/*! Samples measurement records, like stim.CompiledMeasurementSampler. */
+namespace detail {
+//! A circuit compiled for the Pauli-frame sampler: a noiseless reference
+//! record and the circuit's frame operations. Defined in circuit.cpp.
+struct FrameProgram;
+}
+
+/*! Samples measurement records, like stim.CompiledMeasurementSampler.
+
+This is a Pauli-frame sampler, built the way Stim's is. GraphSim runs the
+circuit once without noise, taking every random measurement outcome as 0, to
+get a reference record. Each shot is then a Pauli frame, an X and a Z bit per
+qubit giving how that shot differs from the reference, and only the frames are
+simulated: gates permute the bits, noise XORs random bits into them, and a
+result is the reference result XOR the frame's anticommuting bit. Frames start
+with a random Z on every qubit, and each measurement or reset adds its
+post-measurement stabilizer at random, so random outcomes come out random and
+correctly correlated. 64 shots share a machine word, so every gate updates
+many shots with a few word operations, which compilers turn into SIMD.
+
+Records follow the same distribution as Circuit::simulate_shot, but are not
+the same draws. Each block of 64 shots has its own random number generator,
+seeded from the seed and the block's index, so a seed gives the same records
+on every machine and whatever the batch size. Successive calls to sample()
+continue with the next blocks; each call starts a new block. */
 class MeasurementSampler {
   public:
     MeasurementSampler(const Circuit &circuit, uint64_t seed);
     //! Row-major shots x num_measurements.
     std::vector<uint8_t> sample(uint64_t shots);
-    uint64_t num_measurements() const { return num_measurements_; }
+    uint64_t num_measurements() const;
 
   private:
-    Circuit circuit_;
-    std::mt19937_64 rng_;
-    uint64_t num_measurements_;
+    std::shared_ptr<const detail::FrameProgram> program_;
+    uint64_t seed_;
+    uint64_t next_block_ = 0;  //!< index of the next block of 64 shots
 };
 
 /*! Samples detection events and observable flips, like
-stim.CompiledDetectorSampler. */
+stim.CompiledDetectorSampler. A Pauli-frame sampler: see MeasurementSampler. */
 class DetectorSampler {
   public:
     DetectorSampler(const Circuit &circuit, uint64_t seed);
     //! Row-major shots x num_detectors, and shots x num_observables.
     void sample(uint64_t shots, std::vector<uint8_t> &detectors,
                 std::vector<uint8_t> &observables);
-    uint64_t num_detectors() const { return num_detectors_; }
-    uint64_t num_observables() const { return num_observables_; }
+    uint64_t num_detectors() const;
+    uint64_t num_observables() const;
 
   private:
-    Circuit circuit_;
-    std::mt19937_64 rng_;
-    std::vector<uint8_t> ref_detectors_, ref_observables_;
-    uint64_t num_detectors_, num_observables_;
+    std::shared_ptr<const detail::FrameProgram> program_;
+    uint64_t seed_;
+    uint64_t next_block_ = 0;  //!< index of the next block of 64 shots
 };
 
 //! A seed from std::random_device, for when the caller gives none.

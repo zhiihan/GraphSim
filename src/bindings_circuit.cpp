@@ -336,11 +336,12 @@ void bind_circuit(py::module_ &m) {
         .def("compile_sampler", [](const Circuit &c, std::optional<uint64_t> seed) {
                  return MeasurementSampler(c, seed_or_random(seed));
              }, py::kw_only(), py::arg("seed") = py::none(),
-             "Return a sampler of measurement records.")
+             "Return a Pauli-frame sampler of measurement records. It follows the same distribution as "
+             "simulate_shot, and a seed gives the same samples on every machine and for any batch size.")
         .def("compile_detector_sampler", [](const Circuit &c, std::optional<uint64_t> seed) {
                  return DetectorSampler(c, seed_or_random(seed));
              }, py::kw_only(), py::arg("seed") = py::none(),
-             "Return a sampler of detection events and observable flips.")
+             "Return a Pauli-frame sampler of detection events and observable flips.")
         .def("simulate_shot", [](const Circuit &c, std::optional<uint64_t> seed) {
                  return c.simulate_shot(seed_or_random(seed));
              }, py::arg("seed") = py::none(),

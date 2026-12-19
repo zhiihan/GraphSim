@@ -9,6 +9,7 @@
 graphregister.md
 canonical.md
 circuit.md
+frame-sampler.md
 graphcode.md
 settings.md
 background.md
