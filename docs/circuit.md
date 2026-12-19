@@ -55,7 +55,7 @@ instructions GraphSim doesn't support yet, raises `ValueError`.
 | Group | Instructions | Targets |
 | --- | --- | --- |
 | Single-qubit gates | `I X Y Z H S S_DAG SQRT_X SQRT_X_DAG SQRT_Y SQRT_Y_DAG H_XY H_YZ H_NXY H_NXZ H_NYZ C_XYZ C_ZYX C_NXYZ C_XNYZ C_XYNZ C_NZYX C_ZNYX C_ZYNX` | qubits |
-| Two-qubit gates | `CX CY CZ SWAP` | pairs of qubits |
+| Two-qubit gates | `CX CY CZ SWAP` | pairs of qubits; `rec[-k]` as a control for classical feedback |
 | Measurement | `M MX MY`, measure-and-reset `MR MRX MRY` | qubits, `!` allowed |
 | Reset | `R RX RY` | qubits |
 | Pauli products | `MXX MYY MZZ` (pairs), `MPP` (any product) | qubits or `X0*Y1*Z2`, `!` allowed |
@@ -92,6 +92,10 @@ Arguments follow Stim:
 - `DETECTOR(x, y, t)`, `QUBIT_COORDS(x, y)`, `SHIFT_COORDS(...)`: the
   coordinates are kept and printed. They don't affect the simulation.
 - `OBSERVABLE_INCLUDE(k)`: add the targets' parity to logical observable $k$.
+- `CX rec[-k] q`, `CY rec[-k] q`, `CZ rec[-k] q`: classical feedback, as in
+  Stim. Apply $X$, $Y$ or $Z$ to qubit $q$ if the recorded result is 1. The
+  record target must be the control (first of the pair), except for `CZ`,
+  where either side can be. `SWAP` takes no record targets.
 
 Every herald bit takes a place in the measurement record, so `rec[-k]` and
 `num_measurements` count them, as in Stim.
