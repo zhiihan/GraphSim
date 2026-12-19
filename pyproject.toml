@@ -18,6 +18,7 @@ sdist.exclude = [
     ".github",
     ".vscode",
     ".travis.yml",
+    "benchmarks",
     "docs",
     "wasm",
     "src/*.nb",
