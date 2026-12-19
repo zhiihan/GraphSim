@@ -18,8 +18,7 @@ Stabilizer::Stabilizer(const GraphRegister &gr,
             if (i == j) {
                 paulis[in][jn] = lco_X;
             } else {
-                if (gr.vertices[*i].neighbors.find(*j) !=
-                    gr.vertices[*i].neighbors.end()) {
+                if (gr.vertices[*i].neighbors.contains(*j)) {
                     paulis[in][jn] = lco_Z;
                 } else {
                     paulis[in][jn] = lco_Id;

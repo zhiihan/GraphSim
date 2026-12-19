@@ -12,7 +12,10 @@ cd "$OUT"
 
 # -DNDEBUG matches the Python wheels (release build, asserts off).
 # -fexceptions lets the circuit parser's errors reach JavaScript as Errors.
-em++ -O3 -std=c++17 -DNDEBUG -fexceptions \
+# -msimd128 lets the compiler use WebAssembly SIMD for the bitset row XORs
+# of local complementation (src/neighborset.h). Supported since Chrome 91,
+# Firefox 89, Safari 16.4 and Node 16.4.
+em++ -O3 -std=c++17 -DNDEBUG -fexceptions -msimd128 \
   -I "$SRC" \
   "$SRC/bindings_wasm.cpp" "$SRC/circuit.cpp" "$SRC/graphsim.cpp" "$SRC/loccliff.cpp" "$SRC/stabilizer.cpp" \
   -lembind \
