@@ -4,6 +4,7 @@
 
 ```{toctree}
 :maxdepth: 2
+:hidden:
 :caption: Contents
 
 graphregister.md
@@ -17,6 +18,7 @@ background.md
 
 ```{toctree}
 :maxdepth: 2
+:hidden:
 :caption: API
 
 api/graphsim.rst
