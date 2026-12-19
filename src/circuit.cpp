@@ -341,10 +341,38 @@ struct Runner {
     GraphRegister gr;
     std::mt19937_64 &rng;
     bool noiseless;
-    std::vector<uint8_t> rec, det, obs;
+    std::vector<uint8_t> rec, det, obs, erased;
+    std::vector<NoiseEvent> errors;
+    // lost[q]: a HERALDED_ERASE fired on q since it was last reset. Measuring
+    // doesn't clear it: a lost photon stays lost until a new one is prepared.
+    std::vector<uint8_t> lost;
+    uint64_t instruction = 0;  // index of the instruction being executed
     bool chain_fired = false;
 
-    Runner(uint64_t n, std::mt19937_64 &r, bool nl) : gr(n), rng(r), noiseless(nl) {}
+    Runner(uint64_t n, std::mt19937_64 &r, bool nl) : gr(n), rng(r), noiseless(nl), lost(n, 0) {}
+
+    void record(uint8_t bit, uint8_t erased_bit = 0) {
+        rec.push_back(bit);
+        erased.push_back(erased_bit);
+    }
+
+    // Whether any of the qubits was lost.
+    uint8_t any_lost(std::initializer_list<VertexIndex> qs) {
+        uint8_t any = 0;
+        for (VertexIndex q : qs) any |= lost[q];
+        return any;
+    }
+
+    void event(const Instruction &ins, std::vector<uint64_t> qubits, std::string paulis, int64_t m = -1) {
+        errors.push_back(NoiseEvent{ins.name, instruction, std::move(qubits), std::move(paulis), m});
+    }
+
+    // Record a measurement result, applying the instruction's flip probability.
+    void record_result(const Instruction &ins, int outcome, uint8_t erased_bit, std::vector<uint64_t> qubits) {
+        bool flipped = flip(ins);
+        if (flipped) event(ins, std::move(qubits), "", (int64_t)rec.size());
+        record((uint8_t)(outcome ^ flipped), erased_bit);
+    }
 
     double uniform() { return (double)(rng() >> 11) * 0x1.0p-53; }
     int coin() { return (int)(rng() & 1); }
@@ -417,6 +445,11 @@ struct Runner {
         }
         const GateInfo &g = gate_info(ins.name);
         const auto &ts = ins.targets;
+        exec_one(ins, g, ts);
+        instruction++;
+    }
+
+    void exec_one(const Instruction &ins, const GateInfo &g, const std::vector<GateTarget> &ts) {
         switch (g.kind) {
         case Kind::UNITARY1:
             for (const GateTarget &t : ts) {
@@ -439,6 +472,7 @@ struct Runner {
                     gr.cnot(a, b);
                     gr.cnot(b, a);
                     gr.cnot(a, b);
+                    std::swap(lost[a], lost[b]);  // a lost photon moves with its state
                     break;
                 }
             }
@@ -447,18 +481,25 @@ struct Runner {
         case Kind::MEASURE_RESET:
             for (const GateTarget &t : ts) {
                 int outcome = measure(t.value, g.basis);
-                rec.push_back((uint8_t)(outcome ^ t.inverted ^ flip(ins)));
-                if (g.kind == Kind::MEASURE_RESET) reset_after(t.value, g.basis, outcome);
+                record_result(ins, outcome ^ t.inverted, any_lost({(VertexIndex)t.value}), {(uint64_t)t.value});
+                if (g.kind == Kind::MEASURE_RESET) {
+                    reset_after(t.value, g.basis, outcome);
+                    lost[t.value] = 0;
+                }
             }
             break;
         case Kind::RESET:
-            for (const GateTarget &t : ts) reset_after(t.value, g.basis, measure(t.value, g.basis));
+            for (const GateTarget &t : ts) {
+                reset_after(t.value, g.basis, measure(t.value, g.basis));
+                lost[t.value] = 0;
+            }
             break;
         case Kind::PAIR_MEASURE:
             for (size_t i = 0; i < ts.size(); i += 2) {
-                int outcome = measure_product({{g.basis, (VertexIndex)ts[i].value},
-                                               {g.basis, (VertexIndex)ts[i + 1].value}});
-                rec.push_back((uint8_t)(outcome ^ ts[i].inverted ^ ts[i + 1].inverted ^ flip(ins)));
+                VertexIndex a = ts[i].value, b = ts[i + 1].value;
+                int outcome = measure_product({{g.basis, a}, {g.basis, b}});
+                record_result(ins, outcome ^ ts[i].inverted ^ ts[i + 1].inverted, any_lost({a, b}),
+                              {(uint64_t)a, (uint64_t)b});
             }
             break;
         case Kind::MPP: {
@@ -475,7 +516,13 @@ struct Runner {
                     i += 2;
                 }
                 int outcome = measure_product(factors);
-                rec.push_back((uint8_t)(outcome ^ inv ^ flip(ins)));
+                uint8_t was_lost = 0;
+                std::vector<uint64_t> qubits;
+                for (auto &f : factors) {
+                    was_lost |= any_lost({f.second});
+                    qubits.push_back(f.second);
+                }
+                record_result(ins, outcome ^ inv, was_lost, std::move(qubits));
             }
             break;
         }
@@ -491,9 +538,11 @@ struct Runner {
             }
             for (const GateTarget &t : ts) {
                 double u = uniform();
-                if (u < px) pauli(t.value, 'X');
-                else if (u < px + py) pauli(t.value, 'Y');
-                else if (u < px + py + pz) pauli(t.value, 'Z');
+                char p = u < px ? 'X' : u < px + py ? 'Y' : u < px + py + pz ? 'Z' : 0;
+                if (p) {
+                    pauli(t.value, p);
+                    event(ins, {(uint64_t)t.value}, std::string(1, p));
+                }
             }
             break;
         }
@@ -510,6 +559,8 @@ struct Runner {
                     if (u < acc) {
                         apply_pauli_index(ts[i].value, k / 4);
                         apply_pauli_index(ts[i + 1].value, k % 4);
+                        event(ins, {(uint64_t)ts[i].value, (uint64_t)ts[i + 1].value},
+                              std::string{"IXYZ"[k / 4], "IXYZ"[k % 4]});
                         break;
                     }
                 }
@@ -522,15 +573,34 @@ struct Runner {
             if (noiseless || chain_fired) break;
             if (uniform() < ins.args[0]) {
                 chain_fired = true;
-                for (const GateTarget &t : ts) pauli(t.value, t.pauli);
+                std::vector<uint64_t> qubits;
+                std::string paulis;
+                for (const GateTarget &t : ts) {
+                    pauli(t.value, t.pauli);
+                    qubits.push_back(t.value);
+                    paulis += t.pauli;
+                }
+                event(ins, std::move(qubits), std::move(paulis));
             }
             break;
         }
         case Kind::HERALDED_ERASE:
+            // A lost photon: the qubit is traced out. Measuring it in Z with
+            // the result discarded cuts its vertex out of the graph (the
+            // partial trace on its neighbours), and a random Pauli then makes
+            // it fully mixed. Together that is the same channel as Stim's
+            // random Pauli, so the statistics match Stim. One random draw
+            // gives both the Pauli (bits 0-1) and the Z outcome (bit 2).
             for (const GateTarget &t : ts) {
                 bool herald = !noiseless && uniform() < ins.args[0];
-                if (herald) apply_pauli_index(t.value, (int)(rng() & 3));
-                rec.push_back(herald);
+                if (herald) {
+                    uint64_t r = rng();
+                    gr.measure(t.value, lco_Z, nullptr, (int)((r >> 2) & 1));
+                    apply_pauli_index(t.value, (int)(r & 3));
+                    lost[t.value] = 1;
+                    event(ins, {(uint64_t)t.value}, std::string(1, "IXYZ"[r & 3]), (int64_t)rec.size());
+                }
+                record(herald);
             }
             break;
         case Kind::HERALDED_PAULI1:
@@ -543,11 +613,12 @@ struct Runner {
                         if (u < acc) {
                             herald = true;
                             apply_pauli_index(t.value, k);
+                            event(ins, {(uint64_t)t.value}, std::string(1, "IXYZ"[k]), (int64_t)rec.size());
                             break;
                         }
                     }
                 }
-                rec.push_back(herald);
+                record(herald);
             }
             break;
         case Kind::DETECTOR: {
@@ -894,7 +965,8 @@ ShotResult Circuit::run(std::mt19937_64 &rng, bool noiseless) const {
     Runner r(c.qubits, rng, noiseless);
     r.exec(*this);
     r.obs.resize(c.observables, 0);
-    return ShotResult{std::move(r.rec), std::move(r.det), std::move(r.obs), std::move(r.gr)};
+    return ShotResult{std::move(r.rec), std::move(r.det), std::move(r.obs), std::move(r.gr), std::move(r.erased),
+                      std::move(r.errors)};
 }
 
 void Circuit::reference_parities(std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) const {

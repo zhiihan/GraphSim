@@ -83,9 +83,9 @@ Arguments follow Stim:
 - `E(p) X0 Z1`: apply the whole product with probability $p$.
   `ELSE_CORRELATED_ERROR(q) ...` right after it applies its product with
   probability $q$, but only if no earlier error in the chain fired.
-- `HERALDED_ERASE(p)`: with probability $p$, apply a uniformly random Pauli
-  ($I$, $X$, $Y$ or $Z$). Either way, record a herald bit saying whether it
-  happened.
+- `HERALDED_ERASE(p)`: with probability $p$, the qubit is lost: it becomes
+  fully mixed. Either way, record a herald bit saying whether it happened.
+  See {ref}`photon-loss` for how GraphSim carries this out.
 - `HERALDED_PAULI_CHANNEL_1(pi, px, py, pz)`: the herald fires with
   probability $p_i + p_x + p_y + p_z$, and then applies $I$, $X$, $Y$ or $Z$
   according to those probabilities. The herald bit is recorded.
@@ -158,6 +158,8 @@ register, with every qubit starting in $|0\rangle$. It returns a
 | `detectors` | bool array: one detection event per `DETECTOR` |
 | `observables` | bool array: one flip per observable index |
 | `register` | a copy of the {class}`~graphsim.GraphRegister` after the shot |
+| `erased` | bool array, one flag per record entry: the measurement saw a lost qubit |
+| `errors` | list of {class}`~graphsim.NoiseEvent`: the noise that fired, in order |
 
 The seed decides everything random in the shot: noise, heralds and random
 measurement outcomes. The same seed always gives the same shot, on every
@@ -168,6 +170,29 @@ shot = c.simulate_shot(seed=3)
 shot.register.adjacency_list()   # the graph the shot ends in
 shot.register.vop_list()         # its vertex operators
 ```
+
+### Which noise fired
+
+`errors` lists every noise event of the shot as a
+{class}`~graphsim.NoiseEvent`, in the order it fired:
+
+| Attribute | Contents |
+| --- | --- |
+| `gate` | the instruction's name, e.g. `"Z_ERROR"` |
+| `instruction` | the instruction's position among those executed, counting from 0, with `REPEAT` blocks unrolled |
+| `qubits` | the qubits it acted on |
+| `paulis` | one Pauli per qubit, e.g. `"XZ"`; empty for a flipped measurement result |
+| `measurement` | the record entry it wrote (a herald bit) or flipped (`M(p)` and the like), or `None` for Pauli noise |
+
+```python
+shot = graphsim.Circuit("H 0\nZ_ERROR(1) 0\nMX(1) 0").simulate_shot(seed=1)
+shot.errors
+# [NoiseEvent(gate='Z_ERROR', instruction=1, qubits=[0], paulis='Z', measurement=None),
+#  NoiseEvent(gate='MX', instruction=2, qubits=[0], paulis='', measurement=0)]
+```
+
+This is the shot's ground truth, for drawing or checking a noise model. A
+decoder should only see the measurement record and the `erased` flags.
 
 ### Detectors and observables
 
@@ -197,13 +222,65 @@ Each sample is a full GraphSim shot, so sampling is exact but much slower than
 Stim's Pauli-frame samplers. For large statistics, sample with Stim on
 `stim.Circuit(str(c))`, and use GraphSim to look at individual shots.
 
+(photon-loss)=
+
+## Photon loss
+
+A lost photon is an erasure: its qubit is traced out. GraphSim writes this as
+Stim's `HERALDED_ERASE(p)`, placed wherever the photon can be lost, and
+carries it out in two steps when it fires:
+
+1. Measure the qubit in $Z$ and discard the result. In a graph state, that
+   cuts the vertex out of the graph, which is exactly the partial trace on its
+   neighbours.
+2. Apply a uniformly random Pauli, which leaves the qubit fully mixed.
+
+Measuring and then depolarising is the same channel as depolarising alone,
+$\rho \mapsto \tfrac{I}{2} \otimes \mathrm{Tr}_q\,\rho$, which is how Stim
+treats `HERALDED_ERASE`. Every outcome distribution therefore matches Stim's,
+and the shot's graph shows the lost vertex disconnected. Both random choices
+come from the shot's seed, so shots stay reproducible.
+
+```python
+line = graphsim.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1")
+line.simulate_shot(seed=0).register.adjacency_list()   # [set(), set(), set()]
+```
+
+The lost qubit stays fully mixed through later gates. A single-qubit gate
+leaves it unchanged, but a two-qubit gate reaches its partner: a `CZ` with a
+lost qubit applies $Z$ to the partner with probability 1/2. The decoder never
+sees that error.
+
+### Unheralded loss
+
+In dual rail, a lost photon shows up only when it fails to click at
+measurement, with no record of when or where in the circuit it was lost. We
+call this **unheralded loss**. GraphSim models it like this:
+
+- Put `HERALDED_ERASE(p)` at each place the photon can be lost, with that
+  place's loss probability. For a photon that only goes through linear optics
+  between its source and its measurement, one `HERALDED_ERASE` just before the
+  measurement is enough: where it is lost along that path makes no
+  difference.
+- Treat the herald bits in `measurements` as ground truth, and don't give them
+  to the decoder.
+- Give the decoder `erased`. A measurement result is erased if any of its
+  qubits was lost since that qubit was last reset (`R`, `MR` and their X and Y
+  forms). Measuring doesn't clear it, because a lost photon stays lost until a
+  new one is prepared, so both results of a fusion are erased if either
+  photon was lost. `SWAP` moves the flag with the photon.
+
+Set loss per photon by putting one `HERALDED_ERASE` on each photon's qubit.
+The per-fusion loss rate $1 - (1-\ell_1)(1-\ell_2)$ then follows on its own.
+
 ## Example: a fusion with photonic noise
 
 Fusing two graph states with a dual-rail type-II fusion measures $X_1 X_2$ and
 $Z_1 Z_2$ on the two fused qubits. With the fusion biased so that a failure
 still returns $Z_1 Z_2$:
 
-- **Loss** of a photon is a heralded erasure: `HERALDED_ERASE(p_loss)`.
+- **Loss** of each photon is an erasure: `HERALDED_ERASE(p_loss)` on each
+  fused qubit. The fusion's outcomes are erased if either photon is lost.
 - **Fusion failure** loses the $X_1 X_2$ outcome but keeps $Z_1 Z_2$:
   `HERALDED_PAULI_CHANNEL_1(p_fail/2, 0, 0, p_fail/2)`. The herald fires with
   probability $p_\text{fail}$, and half the time it applies $Z$, which
@@ -218,7 +295,7 @@ fusion = graphsim.Circuit("""
     H 0 1 2 3
     CZ 0 1 2 3
     # Photonic noise on the fused qubit.
-    HERALDED_ERASE(0.05) 1
+    HERALDED_ERASE(0.05) 1 2
     HERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1
     Z_ERROR(0.02) 1
     # The fusion, then read out the outer qubits.
@@ -229,7 +306,8 @@ fusion = graphsim.Circuit("""
 """)
 
 shot = fusion.simulate_shot(seed=5)
-erased, failed, xx, zz, x0, x3 = shot.measurements
+lost1, lost2, failed, xx, zz, x0, x3 = shot.measurements   # lost1, lost2: ground truth
+shot.erased[3:5]                                           # what the decoder sees for XX, ZZ
 ```
 
 ## Using it with Stim
@@ -267,6 +345,9 @@ c.append_from_stim_program_text("M 0 1\nDETECTOR rec[-1] rec[-2]");
 const shot = c.simulate_shot(7);        // or simulate_shot() for a random seed
 shot.measurements;                      // e.g. [1, 1]
 shot.detectors;                         // [1] when the X_ERROR fired
+shot.erased;                            // [0, 0]: no qubit was lost
+shot.errors;                            // e.g. [{gate: "X_ERROR", instruction: 2, qubits: [0],
+                                        //        paulis: "X", measurement: null}]
 const reg = shot.register();            // a new GraphRegister
 reg.adjacency_list();
 reg.delete();

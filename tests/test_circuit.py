@@ -454,6 +454,10 @@ NOISY_CIRCUITS = [
     # A dual-rail fusion with loss, failure and distinguishability noise.
     "H 0 2\nCZ 0 1 2 3\nHERALDED_ERASE(0.05) 1\nHERALDED_PAULI_CHANNEL_1(0.25, 0, 0, 0.25) 1\n"
     "Z_ERROR(0.05) 1\nMPP X1*X2 Z1*Z2\nMX 0\nM 3",
+    # Unheralded loss: a photon lost before an entangling gate dephases its
+    # partner, and the loss only shows at readout.
+    "H 0 1 2\nCZ 0 1\nHERALDED_ERASE(0.3) 0 1\nCZ 1 2\nH 0\nMPP X0*X1\nMX 2\nM 0 1",
+    "H 0 1 2 3\nCZ 0 1 1 2 2 3\nHERALDED_ERASE(0.4) 1 2\nSWAP 1 3\nMX 0 1 2 3",
 ]
 
 
@@ -484,3 +488,76 @@ def test_noisy_repetition_code_matches_stim():
     p = (ma + mb) / 2
     sigma = np.sqrt(p * (1 - p) * 2 / shots)
     assert np.all(np.abs(ma - mb) <= 5 * sigma + 1e-3)
+
+
+# ---- Loss ----------------------------------------------------------------
+
+
+def test_lost_qubit_is_cut_out_of_the_graph():
+    # A lost photon in the middle of a line: Z-measuring it (the partial
+    # trace) leaves both neighbours without edges.
+    c = graphsim.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1")
+    for seed in range(20):
+        adj = c.simulate_shot(seed).register.adjacency_list()
+        assert [sorted(n) for n in adj] == [[], [], []]
+
+
+def test_lost_qubit_is_fully_mixed():
+    # Over many shots, a lost qubit gives uniformly random results in every basis.
+    for basis in ["M", "MX", "MY"]:
+        c = graphsim.Circuit(f"H 0 1\nCZ 0 1\nHERALDED_ERASE(1) 0\n{basis} 0")
+        ones = sum(c.simulate_shot(s).measurements[1] for s in range(2000))
+        assert 850 < ones < 1150, (basis, ones)
+
+
+def test_erased_flags():
+    c = graphsim.Circuit(
+        "HERALDED_ERASE(1) 0 1 2 3 4\n"
+        "M 0\n"  # 5: erased
+        "M 0\n"  # 6: still erased, the photon stays lost
+        "R 1\nM 1\n"  # 7: a reset prepares a new photon
+        "MPP X2*X5 Z2*Z5\n"  # 8, 9: a fusion with qubit 2 lost erases both
+        "SWAP 3 6\nM 3 6\n"  # 10, 11: the lost photon moved to qubit 6
+        "MR 4\nM 4"  # 12 erased, 13 not
+    )
+    shot = c.simulate_shot(3)
+    assert shot.erased.dtype == np.bool_
+    expected = [1, 1, 0, 1, 1, 0, 1, 1, 0]
+    assert shot.erased.tolist() == [False] * 5 + [bool(x) for x in expected]
+    assert shot.measurements[:5].tolist() == [True] * 5
+
+
+def test_no_erasures_or_errors_without_noise():
+    c = graphsim.Circuit("H 0\nHERALDED_ERASE(0) 0\nX_ERROR(0) 0\nM(0) 0")
+    shot = c.simulate_shot(1)
+    assert shot.erased.tolist() == [False, False]
+    assert shot.errors == []
+
+
+def test_noise_events():
+    c = graphsim.Circuit(
+        "X_ERROR(1) 0\n"
+        "REPEAT 2 {\n    TICK\n}\n"
+        "E(1) X1 Z2\n"
+        "DEPOLARIZE2(0.9375) 3 4\n"
+        "HERALDED_PAULI_CHANNEL_1(0, 0, 0, 1) 5\n"
+        "HERALDED_ERASE(1) 6\n"
+        "MPP(1) X0*Z1"
+    )
+    errors = c.simulate_shot(7).errors
+    assert [(e.gate, e.instruction, e.qubits, e.measurement) for e in errors] == [
+        ("X_ERROR", 0, [0], None),
+        ("E", 3, [1, 2], None),
+        ("DEPOLARIZE2", 4, [3, 4], None),
+        ("HERALDED_PAULI_CHANNEL_1", 5, [5], 0),
+        ("HERALDED_ERASE", 6, [6], 1),
+        ("MPP", 7, [0, 1], 2),
+    ]
+    assert [e.paulis for e in errors[:2]] == ["X", "XZ"]
+    assert len(errors[2].paulis) == 2 and errors[2].paulis != "II"
+    assert errors[3].paulis == "Z"
+    assert errors[4].paulis in {"I", "X", "Y", "Z"}
+    assert errors[5].paulis == ""
+    assert "HERALDED_ERASE" in repr(errors[4])
+    # The same seed gives the same events.
+    assert c.simulate_shot(7).errors == errors

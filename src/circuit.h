@@ -71,6 +71,22 @@ struct Instruction {
     bool operator!=(const Instruction &o) const { return !(*this == o); }
 };
 
+/*! One noise event that fired during a shot. */
+struct NoiseEvent {
+    std::string gate;  //!< the instruction's canonical name, e.g. "Z_ERROR"
+    //! Position of the instruction among those executed in the shot, counting
+    //! from 0 with REPEAT blocks unrolled (REPEAT lines themselves don't count).
+    uint64_t instruction = 0;
+    std::vector<uint64_t> qubits;
+    //! One Pauli per qubit ('I', 'X', 'Y' or 'Z'). Empty for a flipped
+    //! measurement result.
+    std::string paulis;
+    //! The record entry this event wrote or flipped: the herald bit of a
+    //! heralded channel, or the flipped result of a noisy measurement. -1 for
+    //! Pauli noise, which writes nothing to the record.
+    int64_t measurement = -1;
+};
+
 /*! The outcome of one shot. Detector and observable values are detection
 events: the parity measured in this shot XORed with the parity of a noiseless
 reference shot, as in Stim's detector sampler. */
@@ -79,6 +95,12 @@ struct ShotResult {
     std::vector<uint8_t> detectors;
     std::vector<uint8_t> observables;
     GraphRegister final_register;
+    //! One flag per record entry: a measurement result is erased when one of
+    //! its qubits was lost (a HERALDED_ERASE fired on it) since that qubit was
+    //! last reset. Herald bits themselves are never erased.
+    std::vector<uint8_t> erased;
+    //! Every noise event that fired, in the order it fired.
+    std::vector<NoiseEvent> errors;
 };
 
 //! Return the canonical name for an instruction name or alias, or throw.
