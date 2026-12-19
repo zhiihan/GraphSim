@@ -283,6 +283,8 @@ def test_adaptive_collect_progress_bars():
     samplers = _resolve_samplers(["pymatching"], {}, {})
     states = _prepare_states(surface_tasks(), ["pymatching"], samplers, 1000, None)
     states[0].shots, states[0].errors = 400, 7
+    states[0].inflight_batches = 3
+    states[1].shots, states[1].completed = 1000, True
     console = Console(width=150, record=True, force_terminal=False)
     bars = _Bars(states, console=console)
     with bars:
@@ -290,4 +292,6 @@ def test_adaptive_collect_progress_bars():
     text = console.export_text()
     assert "all tasks" in text and "400/4,000 shots" in text
     assert "d=3, p=0.004 graphsim+pymatching" in text
-    assert "400/1,000 shots" in text and "7 errors" in text
+    assert "400/1,000 shots" in text and "7 errors" in text and "x3" in text
+    # Finished tasks drop out of the display.
+    assert "p=0.008" not in text.split("d=5")[0]

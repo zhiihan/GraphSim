@@ -336,18 +336,30 @@ def _worker_loop(
 
 
 class _Bars:
-    """rich progress bars: one for all tasks, then one per task.
+    """rich progress bars: one for all tasks, then one per unfinished task.
 
     Each bar counts shots against the task's estimated total (its shots so
     far plus the estimate of what's left), so a task that stops at max_errors
-    still fills its bar when it finishes.
+    still fills its bar when it finishes. A task's row is removed when it
+    finishes, and "xN" beside a bar means N workers are on that task.
     """
 
     def __init__(
         self, states: list[_TaskState], num_workers: int = 1, console: Any = None
     ):
-        from rich.progress import BarColumn, Progress, ProgressColumn, TextColumn
+        from rich.progress import (
+            BarColumn,
+            Progress,
+            ProgressColumn,
+            SpinnerColumn,
+            TextColumn,
+        )
         from rich.text import Text
+
+        class Workers(ProgressColumn):
+            def render(self, task):
+                n = task.fields["workers"]
+                return Text(f"x{n}" if n > 1 else "", style="progress.elapsed")
 
         class ShotsPerSecond(ProgressColumn):
             def render(self, task):
@@ -368,8 +380,10 @@ class _Bars:
                 )
 
         self.progress = Progress(
+            SpinnerColumn("dots", finished_text="[green]✓"),
             TextColumn("{task.description}"),
             BarColumn(),
+            Workers(),
             TextColumn(
                 "[progress.download]{task.completed:,.0f}/{task.total:,.0f} shots"
             ),
@@ -377,18 +391,18 @@ class _Bars:
             TextColumn("eta"),
             Eta(),
             TextColumn("[progress.percentage]{task.fields[errors]:,} errors"),
-            refresh_per_second=4,
+            refresh_per_second=20,
             console=console,
         )
         width = max(len(s.label) for s in states)
         width = max(width, len("all tasks"))
-        self.overall = self.progress.add_task(
-            "all tasks".ljust(width), total=1, errors=0, rate=None, eta=None
-        )
-        self.rows = [
-            self.progress.add_task(
-                s.label.ljust(width), total=1, errors=0, rate=None, eta=None
-            )
+        fields = dict(total=1, errors=0, rate=None, eta=None, workers=0)
+        self.overall = self.progress.add_task("all tasks".ljust(width), **fields)
+        # None once the task's row is removed.
+        self.rows: list[Any] = [
+            None
+            if s.completed
+            else self.progress.add_task(s.label.ljust(width), **fields)
             for s in states
         ]
         self.states = states
@@ -409,7 +423,7 @@ class _Bars:
         all_done = all_total = all_errors = run_shots = 0
         work_left = 0.0
         unknown = False
-        for row, s in zip(self.rows, self.states, strict=True):
+        for i, (row, s) in enumerate(zip(self.rows, self.states, strict=True)):
             left = 0 if s.completed else max(1, s.estimated_remaining_shots())
             rate = s.shots / s.seconds if s.shots and s.seconds > 0 else None
             if s.completed:
@@ -420,14 +434,19 @@ class _Bars:
                 # At the pace of the workers on it now (one, if none are).
                 eta = left / rate / max(1, s.inflight_batches)
                 work_left += left / rate
-            self.progress.update(
-                row,
-                completed=s.shots,
-                total=s.shots + left,
-                errors=s.errors,
-                rate=rate,
-                eta=eta,
-            )
+            if row is not None and s.completed:
+                self.progress.remove_task(row)
+                row = self.rows[i] = None
+            if row is not None:
+                self.progress.update(
+                    row,
+                    completed=s.shots,
+                    total=s.shots + left,
+                    errors=s.errors,
+                    rate=rate,
+                    eta=eta,
+                    workers=s.inflight_batches,
+                )
             all_done += s.shots
             all_total += s.shots + left
             all_errors += s.errors
@@ -618,6 +637,9 @@ def adaptive_collect(
             size = max(1, int(s.shots / s.seconds * batch_seconds))
         else:
             size = initial_batch_size
+        # Grow at most to the shots taken so far (doubling the total), so an
+        # early estimate made from few errors can't send a huge batch.
+        size = min(size, max(initial_batch_size, s.shots))
         size = max(1, min(size, max_batch_shots, remaining))
         s.inflight_shots += size
         s.inflight_batches += 1
@@ -630,8 +652,10 @@ def adaptive_collect(
             outstanding = sum(dispatch(i) for i in range(num_workers))
             while outstanding:
                 try:
-                    result = result_queue.get(timeout=1.0)
+                    # A short wait keeps the bars' speeds and etas moving.
+                    result = result_queue.get(timeout=0.05)
                 except queue.Empty:
+                    bars.update()
                     dead = [
                         (i, p.exitcode)
                         for i, p in enumerate(processes)

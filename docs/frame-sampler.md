@@ -188,9 +188,10 @@ if __name__ == "__main__":  # adaptive_collect starts worker processes
     sinter.plot_error_rate(ax=ax, stats=stats, x_func=lambda s: s.json_metadata["p"])
 ```
 
-While it runs, it shows one bar for all tasks and one for each task and
-decoder: shots done out of the estimated total, speed, time left and logical
-errors so far. A task's speed is that of one worker on it, and its time left
+While it runs, it shows one bar for all tasks and one for each unfinished
+task and decoder: shots done out of the estimated total, speed, time left and
+logical errors so far. `x3` beside a bar means three workers are on that
+task, and a task's row goes away when it finishes. A task's speed is that of one worker on it, and its time left
 assumes the workers on it now; the top row has the speed of the whole run. A task that stops at `max_errors` has its total estimated from
 its error rate so far, so its bar fills as it finishes.
 
@@ -201,7 +202,7 @@ call again and it resumes from the totals there, and `sinter plot` and
 `sinter.read_stats_from_csv_files` read it as they are. `seed` gives each
 worker and task its own stream, but batches depend on timing, so a run is
 not repeatable shot for shot. `examples/sinter_threshold.py` in the
-repository runs a threshold sweep this way and compares it with Stim.
+repository runs a threshold sweep this way.
 
 These are logical error rates from `sinter.collect`, with 4,000,000 shots for
 each sampler, for rotated surface codes with every noise parameter of

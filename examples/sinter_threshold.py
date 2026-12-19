@@ -1,8 +1,8 @@
 """Surface code threshold, sampled with GraphSim and decoded with pymatching.
 
 Runs rotated surface codes of distance 3, 5 and 7 through
-graphsim_sinter.adaptive_collect, with progress bars, then the same tasks
-through sinter.collect with Stim's sampler for comparison.
+graphsim_sinter.adaptive_collect, with progress bars, and prints the logical
+error rates.
 
     pip install "graphstatesim[sinter]"
     python examples/sinter_threshold.py
@@ -33,24 +33,14 @@ def tasks():
 
 
 def main():
-    ours = adaptive_collect(
+    stats = adaptive_collect(
         list(tasks()),
         decoders=["pymatching"],
         max_shots=1_000_000,
         max_errors=2_000,
         checkpoint_path="sinter_threshold.csv",
     )
-    stim_stats = sinter.collect(
-        num_workers=4,
-        tasks=tasks(),
-        decoders=["pymatching"],
-        max_shots=1_000_000,
-        max_errors=2_000,
-    )
-    for s in sorted(
-        ours + stim_stats,
-        key=lambda s: (s.json_metadata["d"], s.json_metadata["p"], s.decoder),
-    ):
+    for s in stats:
         d, p = s.json_metadata["d"], s.json_metadata["p"]
         print(
             f"d={d} p={p:.3f} {s.decoder:20} {s.errors:5} / {s.shots:8} = {s.errors / s.shots:.5f}"
