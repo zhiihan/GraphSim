@@ -174,6 +174,7 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
         for (size_t j = 0; j < N; j++) rows[i].set(j, "IXYZ"[st.paulis[i][j].op]);
         rows[i].phase = st.rowsigns[i].ph & 3;
     }
+    const std::vector<PauliRow> generators = rows;  // row v is vertex v's generator
 
     // Reduce on the input columns (input by input, X before Z). The inputs
     // are maximally entangled with the code qubits exactly when all 2k
@@ -203,21 +204,46 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
     // the graph by CZs, as in Hwang and Heo, arXiv:1511.05647), so X on input
     // i goes with the logical Z of qubit i, and Z on input i with its logical X.
     for (size_t i = 2 * k; i < N; i++) stabilizers_.push_back(restrict(rows[i], qubits_));
-    std::vector<size_t> pivots;
-    eliminate(stabilizers_, 0, stabilizers_.size(), columns_of(iota(qubits_.size())), &pivots);
-    auto cols = columns_of(iota(qubits_.size()));
-    auto reduce = [&](PauliRow row) {
-        // Clear the stabilizers' pivot columns, so the logical operators do
-        // not depend on which graph represents the state.
-        for (size_t s = 0; s < stabilizers_.size(); s++) {
-            auto [q, is_z] = cols[pivots[s]];
-            if (is_z ? row.zbit(q) : row.xbit(q)) row.multiply_by(stabilizers_[s]);
+    eliminate(stabilizers_, 0, stabilizers_.size(), columns_of(iota(qubits_.size())));
+
+    // Logical operators from the graph, as the encoder makes them. The
+    // register's generator for vertex v is U K_v U^dagger, with K_v = X_v
+    // Z_N(v) and U the VOPs. Fix its part on the inputs with the reduced rows
+    // above (row 2j is X on input j, row 2j+1 is Z on input j), so that it is
+    // exactly X_i (for Z̄_i) or Z_i (for X̄_i) there, and keep its part on the
+    // code qubits. With no VOPs and no edges between inputs, Z̄_i is Z on the
+    // neighbors of input i (Hwang and Heo), and X̄_i is the code part of K_b
+    // for a neighbor b of input i; of those, the lightest is used. These are
+    // the operators of Bell, Pettersson and Paesani (PRX Quantum 4, 020328)
+    // with X and Z swapped.
+    auto fixed = [&](PauliRow g, size_t i, char letter) {
+        for (size_t j = 0; j < k; j++) {
+            VertexIndex v = inputs[j];
+            bool want_x = j == i && letter == 'X', want_z = j == i && letter == 'Z';
+            if (g.xbit(v) != want_x) g.multiply_by(rows[2 * j]);
+            if (g.zbit(v) != want_z) g.multiply_by(rows[2 * j + 1]);
         }
-        return row;
+        return restrict(g, qubits_);
+    };
+    auto weight = [&](const PauliRow &r) {
+        size_t w = 0;
+        for (size_t q = 0; q < qubits_.size(); q++) w += r.letter(q) != 'I';
+        return w;
     };
     for (size_t i = 0; i < k; i++) {
-        logical_z_.push_back(reduce(restrict(rows[2 * i], qubits_)));
-        logical_x_.push_back(reduce(restrict(rows[2 * i + 1], qubits_)));
+        VertexIndex in = inputs[i];
+        logical_z_.push_back(fixed(generators[in], i, 'X'));
+        std::vector<VertexIndex> nbs(reg.vertices[in].neighbors.begin(), reg.vertices[in].neighbors.end());
+        std::sort(nbs.begin(), nbs.end());
+        std::optional<PauliRow> best;
+        for (VertexIndex b : nbs) {
+            if (is_input[b]) continue;
+            PauliRow cand = fixed(generators[b], i, 'Z');
+            if (!best || weight(cand) < weight(*best)) best = cand;
+        }
+        // No code-qubit neighbor (possible only with VOPs on the input, or
+        // edges between inputs): use the reduced row itself.
+        logical_x_.push_back(best ? *best : restrict(rows[2 * i + 1], qubits_));
     }
 }
 

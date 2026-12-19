@@ -58,8 +58,8 @@ code.n, code.k              # (5, 1)
 code.inputs                 # [5]
 code.qubits                 # [0, 1, 2, 3, 4]
 code.stabilizers()          # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
-code.logical_x()            # ['+IIZXZ']
-code.logical_z()            # ['-IIYZY'], i.e. ZZZZZ times a stabilizer
+code.logical_x()            # ['+XZIIZ']: K_0 = X_0 Z_1 Z_4 Z_5 without the Z_5
+code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
 ```
 
 - `stabilizers()` gives $n - k$ independent generators in canonical (reduced
@@ -69,12 +69,18 @@ code.logical_z()            # ['-IIYZY'], i.e. ZZZZZ times a stabilizer
   on `inputs[i]`. They anticommute with each other, commute with every
   other logical operator and every stabilizer, and carry their signs.
 - The convention follows Hwang and Heo
-  ([arXiv:1511.05647](https://arxiv.org/abs/1511.05647)). For a graph state,
-  the logical $Z$ of an input is $Z$ on the input's neighbors (the code part
-  of the input's generator $K_\text{in} = X_\text{in} Z_{N(\text{in})}$), up to
-  stabilizers, and the logical $|0\rangle$ is the graph state on the code
-  qubits projected onto $\bar Z = +1$. The logical $X$ is the code part of a
-  stabilizer element that is $Z$ on the input.
+  ([arXiv:1511.05647](https://arxiv.org/abs/1511.05647)), and the operators
+  are read straight off the graph, as the encoder makes them. For a graph
+  state, the logical $Z$ of an input is $Z$ on the input's neighbors (the code
+  part of the input's generator $K_\text{in} = X_\text{in} Z_{N(\text{in})}$), and
+  the logical $|0\rangle$ is the graph state on the code qubits projected onto
+  $\bar Z = +1$. The logical $X$ is the code part of $K_b$ for a neighbor $b$
+  of the input (the lightest one). These are the operators of Bell,
+  Pettersson and Paesani, PRX Quantum 4, 020328 (2023), with $X$ and $Z$
+  swapped: they call $Z_{N(\text{in})}$ the logical $X$ and $K_b$ the logical
+  $Z$.
+- These are not minimum-weight representatives in general. For the least
+  weight of any logical operator, use `distance()` and `min_weight_logical()`.
 
 ### 3. Distance
 
@@ -192,10 +198,16 @@ $H X H = Z$, the stabilizer of $|\psi\rangle$ contains
 `GraphCode` row-reduces the stabilizer generators on the input columns (input
 by input, $X$ before $Z$). The rows that are the identity on the inputs give
 the $n - k$ stabilizers, which are then put in canonical (reduced row echelon)
-form, qubit by qubit, $X$ before $Z$. The row that is $Z_i$ (or $X_i$) on input
-$i$ and the identity on the other inputs gives $\bar X_i$ (or $\bar Z_i$),
-reduced by the stabilizers' pivots so that it doesn't depend on which graph
-represents the state. Signs are kept throughout.
+form, qubit by qubit, $X$ before $Z$. Any element that is $Z_i$ (or $X_i$) on
+input $i$ and the identity on the other inputs gives $\bar X_i$ (or
+$\bar Z_i$) on the code qubits; they differ only by stabilizers. `GraphCode`
+picks the ones the graph gives: the register's generator for input $i$,
+$U K_i U^\dagger$ ($U$ the VOPs), for $\bar Z_i$, and the lightest generator of
+a code-qubit neighbor of input $i$ for $\bar X_i$. When a generator also acts
+on other inputs (an edge between inputs) or acts on input $i$ with the wrong
+Pauli (a VOP on the input), it is multiplied by the reduced rows to fix its
+part on the inputs. With no VOPs and no edges between inputs, nothing needs
+fixing, and $\bar Z_i = Z_{N(i)}$ exactly. Signs are kept throughout.
 
 The inputs are maximally entangled with the code qubits exactly when the
 input columns have full rank $2k$. Otherwise there is a stabilizer element on

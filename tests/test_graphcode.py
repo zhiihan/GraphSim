@@ -195,22 +195,32 @@ def test_five_qubit_graph_code():
 
 
 def test_graph_convention():
-    # For a graph state, the logical Z of an input is Z on its neighbors (times
-    # stabilizers), and logical |0> is the graph state on the code qubits
-    # projected onto Z = +1 (Hwang and Heo, arXiv:1511.05647).
+    # For a graph state, the logical Z of an input is Z on its neighbors, and
+    # logical |0> is the graph state on the code qubits projected onto Z = +1
+    # (Hwang and Heo, arXiv:1511.05647). The logical X is the code part of
+    # K_b for the lightest neighbor b of the input.
     reg = ring_with_hub()
     code = graphsim.GraphCode(reg, [5])
-    group = stim.Tableau.from_stabilizers(
-        [stim.PauliString(s) for s in code.stabilizers()] + [stim.PauliString(code.logical_z()[0])]
-    )
-    sim = stim.TableauSimulator()
-    sim.do_tableau(group, list(range(5)))
-    assert sim.peek_observable_expectation(stim.PauliString("+ZZZZZ")) == 1
+    assert code.logical_z() == ["+ZZZZZ"]
+    assert code.logical_x() == ["+XZIIZ"]  # K_0 = X_0 Z_1 Z_4 Z_5
     # Encoding |0>: the encoder leaves the code qubits with logical Z = +1.
     s = stim.TableauSimulator()
     s.do(stim.Circuit(str(code.encoder_circuit())))
-    assert s.peek_observable_expectation(stim.PauliString(code.logical_z()[0] + "I")) == 1
     assert s.peek_observable_expectation(stim.PauliString("+ZZZZZI")) == 1
+
+
+def test_logicals_follow_the_graph():
+    # Two inputs: 5 joined to 0 and 2, 6 joined to 3, on the code graph
+    # 0-1-2-3-4 with a chord 0-3. Z on the neighbors of each input.
+    reg = graphsim.GraphRegister(7)
+    for v in range(7):
+        reg.H(v)
+    for a, b in [(0, 1), (1, 2), (2, 3), (3, 4), (0, 3), (5, 0), (5, 2), (6, 3)]:
+        reg.CZ(a, b)
+    code = graphsim.GraphCode(reg, [5, 6])
+    assert code.logical_z() == ["+ZIZII", "+IIIZI"]
+    check_code(code, reg)
+    encoder_choi_check(code)
 
 
 def test_code_copies_register():
