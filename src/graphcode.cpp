@@ -5,7 +5,6 @@
 #include "graphcode.h"
 
 #include <algorithm>
-#include <bitset>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -27,7 +26,7 @@ std::string row_text(const PauliRow &row, size_t len) {
     return s;
 }
 
-int popcount64(uint64_t v) { return (int)std::bitset<64>(v).count(); }
+int popcount64(uint64_t v) { return (int)bits::popcount(v); }
 
 std::string join(const std::vector<VertexIndex> &vs) {
     std::string out;
@@ -288,7 +287,7 @@ GraphCode::Search GraphCode::search(std::optional<size_t> max_weight) const {
             uint64_t idx = 0;
             const uint64_t logical_bits = ((m == 64 ? ~uint64_t(0) : (uint64_t(1) << m) - 1)) & ~((uint64_t(1) << ns) - 1);
             for (uint64_t g = 1; g < (uint64_t(1) << m); g++) {
-                int flip = __builtin_ctzll(g);
+                unsigned flip = bits::lowest_bit(g);
                 idx ^= uint64_t(1) << flip;
                 const PauliRow &row = *gens[flip];
                 size_t weight = 0;
