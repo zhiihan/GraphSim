@@ -1,11 +1,27 @@
 version: 2
+
+# Every dependency update (GitHub Actions and Python/uv) is collected into a
+# single weekly pull request.
+multi-ecosystem-groups:
+  all-dependencies:
+    schedule:
+      interval: "weekly"
+
 updates:
   # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
+    patterns: ["*"]
+    multi-ecosystem-group: "all-dependencies"
+
+  # Maintain Python dependencies (pyproject.toml / uv.lock)
+  - package-ecosystem: "uv"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "all-dependencies"
     groups:
-      actions:
-        patterns:
-          - "*"
+      # Security fixes are opened outside the weekly schedule; keep those in
+      # one PR as well instead of one PR per package.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
