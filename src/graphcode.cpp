@@ -204,7 +204,7 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
     // the graph by CZs, as in Hwang and Heo, arXiv:1511.05647), so X on input
     // i goes with the logical Z of qubit i, and Z on input i with its logical X.
     for (size_t i = 2 * k; i < N; i++) stabilizers_.push_back(restrict(rows[i], qubits_));
-    eliminate(stabilizers_, 0, stabilizers_.size(), columns_of(iota(qubits_.size())));
+    eliminate(stabilizers_, 0, stabilizers_.size(), columns_of(iota(qubits_.size())), &stabilizer_pivots_);
 
     // Logical operators from the graph, as the encoder makes them. The
     // register's generator for vertex v is U K_v U^dagger, with K_v = X_v
@@ -256,6 +256,25 @@ std::vector<std::string> GraphCode::stabilizers() const {
 std::vector<std::string> GraphCode::logical_x() const {
     std::vector<std::string> out;
     for (auto &r : logical_x_) out.push_back(row_text(r, n()));
+    return out;
+}
+
+std::pair<std::vector<std::string>, std::vector<std::string>> GraphCode::canonical_logicals() const {
+    // Clear the stabilizers' pivot columns (they are in reduced row echelon
+    // form), which leaves one representative per logical operator that
+    // depends only on the code, not on the graph that represents it.
+    auto cols = columns_of(iota(qubits_.size()));
+    auto reduce = [&](PauliRow row) {
+        for (size_t s = 0; s < stabilizers_.size(); s++) {
+            const size_t q = cols[stabilizer_pivots_[s]].first;
+            const bool is_z = cols[stabilizer_pivots_[s]].second;
+            if (is_z ? row.zbit(q) : row.xbit(q)) row.multiply_by(stabilizers_[s]);
+        }
+        return row_text(row, n());
+    };
+    std::pair<std::vector<std::string>, std::vector<std::string>> out;
+    for (auto &r : logical_x_) out.first.push_back(reduce(r));
+    for (auto &r : logical_z_) out.second.push_back(reduce(r));
     return out;
 }
 

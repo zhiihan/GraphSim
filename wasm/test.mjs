@@ -385,6 +385,9 @@ check(gs.supported_gates().includes("HERALDED_PAULI_CHANNEL_1"), "supported_gate
   check(JSON.stringify(code.inputs()) === "[5]" && JSON.stringify(code.qubits()) === "[0,1,2,3,4]", "GraphCode qubits");
   check(code.stabilizers().length === 4 && code.logical_x().length === 1, "GraphCode operators");
   check(code.distance() === 3 && code.distance(2) === null, `GraphCode distance ${code.distance()}`);
+  check(JSON.stringify(code.logical_z()) === '["+ZZZZZ"]', `GraphCode logical_z ${code.logical_z()}`);
+  check(JSON.stringify(code.canonical_logicals()) === '[["+IIZXZ"],["-IIYZY"]]',
+        `GraphCode canonical_logicals ${JSON.stringify(code.canonical_logicals())}`);
   const w = code.min_weight_logical();
   check(w.replace(/[+I]/g, "").length === 3, `GraphCode min_weight_logical ${w}`);
   const enc = code.encoder_circuit();

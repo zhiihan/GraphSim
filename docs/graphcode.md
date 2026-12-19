@@ -81,6 +81,16 @@ code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
   $Z$.
 - These are not minimum-weight representatives in general. For the least
   weight of any logical operator, use `distance()` and `min_weight_logical()`.
+- `canonical_logicals()` returns the same logical operators in canonical
+  form, as a pair `(logical_x, logical_z)`: each is reduced by the
+  stabilizers (it has the identity on the stabilizers' pivot columns), so it
+  depends only on the code, not on which graph represents it. Use it to
+  compare codes or registers; two registers for the same code give the same
+  strings.
+
+  ```python
+  code.canonical_logicals()   # (['+IIZXZ'], ['-IIYZY'])
+  ```
 
 ### 3. Distance
 

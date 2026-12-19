@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,11 @@ class GraphCode {
     //! Logical X and Z of each logical qubit, on the code qubits.
     std::vector<std::string> logical_x() const;
     std::vector<std::string> logical_z() const;
+    /*! The logical X and Z operators reduced by the stabilizers (whose
+    pivot columns they clear), so that they depend only on the code: two
+    registers that define the same code, with the same logical operators up
+    to stabilizers, give the same strings. */
+    std::pair<std::vector<std::string>, std::vector<std::string>> canonical_logicals() const;
 
     /*! The code distance: the least weight of a logical operator that is not
     a stabilizer. With max_weight, returns nothing when every such operator
@@ -88,6 +94,7 @@ class GraphCode {
     std::vector<VertexIndex> inputs_, qubits_;
     std::vector<PauliRow> stabilizers_;  //!< on code qubits (column j = qubits_[j])
     std::vector<PauliRow> logical_x_, logical_z_;
+    std::vector<size_t> stabilizer_pivots_;  //!< column of each stabilizer's pivot
 
     struct Search {
         std::optional<size_t> weight;

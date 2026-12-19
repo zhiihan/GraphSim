@@ -26,16 +26,18 @@ def embed(pauli: str, positions, num_qubits: int) -> stim.PauliString:
     return out
 
 
-def choi_generators(code: graphsim.GraphCode) -> list[stim.PauliString]:
+def choi_generators(code: graphsim.GraphCode, logical_x=None, logical_z=None) -> list[stim.PauliString]:
     """The n + k generators of (H ⊗ E)|Φ+> that the code says the register has.
 
     The input of logical qubit i carries Z alongside its logical X and X
     alongside its logical Z, like a |+> joined to the code qubits by CZs.
     """
     N = code.n + code.k
+    lx = code.logical_x() if logical_x is None else logical_x
+    lz = code.logical_z() if logical_z is None else logical_z
     gens = [embed(s, code.qubits, N) for s in code.stabilizers()]
     for i, v in enumerate(code.inputs):
-        for logical, letter in ((code.logical_x()[i], "Z"), (code.logical_z()[i], "X")):
+        for logical, letter in ((lx[i], "Z"), (lz[i], "X")):
             g = embed(logical, code.qubits, N)
             g[v] = letter
             gens.append(g)
@@ -223,6 +225,26 @@ def test_logicals_follow_the_graph():
     encoder_choi_check(code)
 
 
+def test_canonical_logicals():
+    reg = ring_with_hub()
+    code = graphsim.GraphCode(reg, [5])
+    cx, cz = code.canonical_logicals()
+    assert (cx, cz) == (["+IIZXZ"], ["-IIYZY"])
+    # The same logical operators, up to stabilizers.
+    stabs = [stim.PauliString(s) for s in code.stabilizers()]
+    for a, b in ((cx[0], code.logical_x()[0]), (cz[0], code.logical_z()[0])):
+        sim = stim.TableauSimulator()
+        sim.do_tableau(stim.Tableau.from_stabilizers([*stabs, stim.PauliString(a)]), list(range(5)))
+        assert sim.peek_observable_expectation(stim.PauliString(b)) == 1
+    # Another graph for the same state (a neighborhood inversion keeps the
+    # state but changes the graph and VOPs) gives the same canonical form.
+    other = reg.copy()
+    other.invert_neighborhood(0)
+    other.invert_neighborhood(5)
+    assert other.adjacency_list() != reg.adjacency_list()
+    assert graphsim.GraphCode(other, [5]).canonical_logicals() == (cx, cz)
+
+
 def test_code_copies_register():
     reg = ring_with_hub()
     code = graphsim.GraphCode(reg, [5])
@@ -307,6 +329,15 @@ def test_random_graph_codes(case):
     code = graphsim.GraphCode(reg, inputs)
     assert code.inputs == inputs
     check_code(code, reg)
+    # Canonical logicals describe the same code, and are stable under a
+    # change of graph that keeps the state.
+    cx, cz = code.canonical_logicals()
+    reg_gens = [stim.PauliString(s) for s in reg.stabilizer_list()]
+    assert same_state(choi_generators(code, cx, cz), reg_gens)
+    other = reg.copy()
+    for v in range(other.num_qubits()):
+        other.invert_neighborhood(v)
+    assert graphsim.GraphCode(other, inputs).canonical_logicals() == (cx, cz)
     d = code.distance()
     assert d == brute_force_distance(code)
     assert stim.PauliString(code.min_weight_logical()).weight == d

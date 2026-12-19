@@ -13,6 +13,7 @@
 // an options object {append_observables, separate_observables}.
 //
 // GraphCode mirrors graphsim.GraphCode: new GraphCode(register, inputs), with
+// canonical_logicals() returning [logical_x, logical_z],
 // distance(maxWeight) and min_weight_logical(maxWeight) returning null when
 // the distance exceeds maxWeight, and encoder_circuit() a new Circuit to
 // delete(); n, k, inputs and qubits are methods.
@@ -375,6 +376,13 @@ struct GraphCodeJS {
         auto p = code.min_weight_logical(max_weight(w));
         return p ? val(*p) : val::null();
     }
+    val canonical_logicals() const {
+        auto [x, z] = code.canonical_logicals();
+        val out = val::array();
+        out.set(0, to_js_array(x));
+        out.set(1, to_js_array(z));
+        return out;
+    }
     val min_weight_logical() const { return min_weight_logical_with(val::undefined()); }
     CircuitJS *encoder_circuit() const {
         CircuitJS *out = new CircuitJS();
@@ -475,6 +483,7 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("stabilizers", &GraphCodeJS::stabilizers)
         .function("logical_x", &GraphCodeJS::logical_x)
         .function("logical_z", &GraphCodeJS::logical_z)
+        .function("canonical_logicals", &GraphCodeJS::canonical_logicals)
         .function("distance", &GraphCodeJS::distance)
         .function("distance", &GraphCodeJS::distance_with)
         .function("min_weight_logical", &GraphCodeJS::min_weight_logical)

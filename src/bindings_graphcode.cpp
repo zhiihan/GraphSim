@@ -48,6 +48,16 @@ void bind_graphcode(py::module_ &m) {
         .def("logical_z", &GraphCode::logical_z,
              "The logical Z operator of each logical qubit: the code part of the stabilizer element that is X on its input\n"
              "(for a graph state, Z on the input's neighbors).")
+        .def("canonical_logicals", &GraphCode::canonical_logicals, R"doc(
+            The logical X and Z operators in canonical form, as a pair (logical_x, logical_z).
+
+            Each is reduced by the stabilizers (in their canonical form), so it
+            depends only on the code and its logical operators, not on the graph:
+            two registers that define the same code give the same strings, even
+            when logical_x() and logical_z() differ by stabilizers. These are the
+            same logical operators as logical_x() and logical_z(), but usually
+            not as light.
+        )doc")
         .def("distance", &GraphCode::distance, py::arg("max_weight") = py::none(), R"doc(
             The code distance: the least weight of a logical operator that is not a stabilizer.
 
