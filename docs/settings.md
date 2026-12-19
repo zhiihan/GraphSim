@@ -9,8 +9,7 @@ can still be changed on each object.
 
 ## Fast CZ (`fast_cphase`)
 
-Uses the CZ update rules of Hu and Khesin,
-[arXiv:2109.10210](https://arxiv.org/abs/2109.10210) (Section IV, Table I),
+Uses the CZ update rules of {cite:t}`hu2022` (Section IV, Table I),
 instead of always using the original GraphSim algorithm.
 
 ```python

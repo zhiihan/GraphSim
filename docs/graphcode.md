@@ -2,8 +2,8 @@
 
 `graphsim.GraphCode` turns a register into a quantum error-correcting code.
 Mark $k$ of its $n + k$ vertices as *inputs*, one per logical qubit; the other
-$n$ are the *code qubits*. This is the construction of Schlingemann and Werner
-([quant-ph/0012111](https://arxiv.org/abs/quant-ph/0012111)): a graph with
+$n$ are the *code qubits*. This is the construction of
+{cite:t}`schlingemann2001`: a graph with
 input vertices defines an $[[n, k, d]]$ code.
 
 ## Using GraphCode
@@ -68,15 +68,14 @@ code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
 - `logical_x()[i]` and `logical_z()[i]` belong to logical qubit $i$, the one
   on `inputs[i]`. They anticommute with each other, commute with every
   other logical operator and every stabilizer, and carry their signs.
-- The convention follows Hwang and Heo
-  ([arXiv:1511.05647](https://arxiv.org/abs/1511.05647)), and the operators
+- The convention follows {cite:t}`hwang2016`, and the operators
   are read straight off the graph, as the encoder makes them. For a graph
   state, the logical $Z$ of an input is $Z$ on the input's neighbors (the code
   part of the input's generator $K_\text{in} = X_\text{in} Z_{N(\text{in})}$), and
   the logical $|0\rangle$ is the graph state on the code qubits projected onto
   $\bar Z = +1$. The logical $X$ is the code part of $K_b$ for a neighbor $b$
-  of the input (the lightest one). These are the operators of Bell,
-  Pettersson and Paesani, PRX Quantum 4, 020328 (2023), with $X$ and $Z$
+  of the input (the lightest one). These are the operators of
+  {cite:t}`bell2023`, with $X$ and $Z$
   swapped: they call $Z_{N(\text{in})}$ the logical $X$ and $K_b$ the logical
   $Z$.
 - These are not minimum-weight representatives in general. For the least
