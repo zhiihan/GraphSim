@@ -19,10 +19,10 @@ the internals.
 
 | File | Contents |
 | --- | --- |
-| `graphsim.h`, `graphsim.cpp` | `GraphRegister`: the graph, VOPs, gates, measurements, local complementation |
-| `loccliff.h`, `loccliff.cpp` | `LocCliffOp`: the 24 single-qubit Cliffords, with multiplication and conjugation tables |
+| `graphsim.h`, `graphsim.cpp` | {py:class}`GraphRegister <graphsim.GraphRegister>`: the graph, VOPs, gates, measurements, local complementation |
+| `loccliff.h`, `loccliff.cpp` | {py:class}`LocCliffOp <graphsim.LocCliffOp>`: the 24 single-qubit Cliffords, with multiplication and conjugation tables |
 | `stabilizer.h`, `stabilizer.cpp` | `Stabilizer`: a register's state as an explicit list of stabilizer generators |
-| `circuit.h`, `circuit.cpp` | `Circuit`: the Stim-compatible circuit format, noise channels and samplers ([Circuits](circuit.md)) |
+| `circuit.h`, `circuit.cpp` | {py:class}`Circuit <graphsim.Circuit>`: the Stim-compatible circuit format, noise channels and samplers ([Circuits](circuit.md)) |
 | `bindings.cpp`, `bindings_circuit.cpp` | Python bindings (pybind11) |
 | `bindings_wasm.cpp` | JavaScript bindings (Emscripten) |
 | `cphase.tbl`, `multtbl.tbl` | Lookup tables used by the CZ gate and by VOP multiplication |
@@ -44,7 +44,7 @@ stabilizer states the test suite uses. The reduced and canonical forms in
 [Canonical forms](canonical.md) and the fast CZ rules in
 [Settings](settings.md) are from {cite:t}`hu2022`.
 
-Circuits and noise: `graphsim.Circuit` uses the circuit format of Stim
+Circuits and noise: {py:class}`graphsim.Circuit` uses the circuit format of Stim
 {cite:p}`gidney2021`, documented in
 [its file format reference](https://github.com/quantumlib/Stim/blob/main/doc/file_format_stim_circuit.md).
 

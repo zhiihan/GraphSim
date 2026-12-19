@@ -1,6 +1,6 @@
 # Graph codes
 
-`graphsim.GraphCode` turns a register into a quantum error-correcting code.
+{py:class}`graphsim.GraphCode` turns a register into a quantum error-correcting code.
 Mark $k$ of its $n + k$ vertices as *inputs*, one per logical qubit; the other
 $n$ are the *code qubits*. This is the construction of
 {cite:t}`schlingemann2001`: a graph with
@@ -15,34 +15,39 @@ Make the graph state as usual (`H` on every vertex for $|+\rangle$, then a
 joined to every vertex gives the $[[5, 1, 3]]$ code:
 
 ```python
-import graphsim
+>>> import graphsim
 
-reg = graphsim.GraphRegister(6)
-for v in range(6):
-    reg.H(v)  # |+>
-for i in range(5):
-    reg.CZ(i, (i + 1) % 5)  # the 5-cycle
-    reg.CZ(5, i)            # input 5, joined to every vertex
+>>> reg = graphsim.GraphRegister(6)
+>>> for v in range(6):
+...     reg.H(v)  # |+>
+...
+>>> for i in range(5):
+...     reg.CZ(i, (i + 1) % 5)  # the 5-cycle
+...     reg.CZ(5, i)            # input 5, joined to every vertex
+...
 
-code = graphsim.GraphCode(reg, inputs=[5])
+>>> code = graphsim.GraphCode(reg, inputs=[5])
 ```
 
-`GraphCode` copies the register, so changing `reg` afterwards doesn't change
+{py:class}`GraphCode <graphsim.GraphCode>` copies the register, so changing `reg` afterwards doesn't change
 the code (`code.register` returns a copy of the one it was made from).
 
 The inputs must be maximally entangled with the code qubits; otherwise no code
-exists and `GraphCode` raises `ValueError`, naming a stabilizer that lives on
+exists and {py:class}`GraphCode <graphsim.GraphCode>` raises `ValueError`, naming a stabilizer that lives on
 the inputs alone. Typical causes are an isolated input, or two inputs whose
 only neighbor is the same vertex:
 
 ```python
-lonely = graphsim.GraphRegister(3)
-for v in range(3):
-    lonely.H(v)
-lonely.CZ(0, 1)
-graphsim.GraphCode(lonely, [2])
-# ValueError: The inputs 2 are not maximally entangled with the code qubits, ...
-# The state has the stabilizer +X on inputs 2 alone.
+>>> lonely = graphsim.GraphRegister(3)
+>>> for v in range(3):
+...     lonely.H(v)
+...
+>>> lonely.CZ(0, 1)
+>>> graphsim.GraphCode(lonely, [2])
+Traceback (most recent call last):
+    ...
+ValueError: The inputs 2 are not maximally entangled with the code qubits, ...
+The state has the stabilizer +X on inputs 2 alone.
 ```
 
 It also raises `ValueError` when there are no inputs, an input is repeated or
@@ -51,21 +56,27 @@ out of range, or every vertex is an input.
 ### 2. Read off the code
 
 Pauli strings are over the code qubits, in the order of `code.qubits`, with a
-sign, like `GraphRegister.stabilizer_list()`.
+sign, like {py:obj}`GraphRegister.stabilizer_list() <graphsim.GraphRegister.stabilizer_list>`.
 
 ```python
-code.n, code.k              # (5, 1)
-code.inputs                 # [5]
-code.qubits                 # [0, 1, 2, 3, 4]
-code.stabilizers()          # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
-code.logical_x()            # ['+XZIIZ']: K_0 = X_0 Z_1 Z_4 Z_5 without the Z_5
-code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
+>>> code.n, code.k
+(5, 1)
+>>> code.inputs
+[5]
+>>> code.qubits
+[0, 1, 2, 3, 4]
+>>> code.stabilizers()
+['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
+>>> code.logical_x()  # K_0 = X_0 Z_1 Z_4 Z_5 without the Z_5
+['+XZIIZ']
+>>> code.logical_z()  # Z on the neighbors of input 5
+['+ZZZZZ']
 ```
 
-- `stabilizers()` gives $n - k$ independent generators in canonical (reduced
+- {py:obj}`stabilizers() <graphsim.GraphCode.stabilizers>` gives $n - k$ independent generators in canonical (reduced
   row echelon) form, so two registers that define the same code give the
   same list.
-- `logical_x()[i]` and `logical_z()[i]` belong to logical qubit $i$, the one
+- {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>` belong to logical qubit $i$, the one
   on `inputs[i]`. They anticommute with each other, commute with every
   other logical operator and every stabilizer, and carry their signs.
 - The convention follows {cite:t}`hwang2016`, and the operators
@@ -79,8 +90,8 @@ code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
   swapped: they call $Z_{N(\text{in})}$ the logical $X$ and $K_b$ the logical
   $Z$.
 - These are not minimum-weight representatives in general. For the least
-  weight of any logical operator, use `distance()` and `min_weight_logical()`.
-- `canonical_logicals()` returns the same logical operators in canonical
+  weight of any logical operator, use {py:obj}`distance() <graphsim.GraphCode.distance>` and {py:obj}`min_weight_logical() <graphsim.GraphCode.min_weight_logical>`.
+- {py:obj}`canonical_logicals() <graphsim.GraphCode.canonical_logicals>` returns the same logical operators in canonical
   form, as a pair `(logical_x, logical_z)`: each is reduced by the
   stabilizers (it has the identity on the stabilizers' pivot columns), so it
   depends only on the code, not on which graph represents it. Use it to
@@ -88,16 +99,21 @@ code.logical_z()            # ['+ZZZZZ']: Z on the neighbors of input 5
   strings.
 
   ```python
-  code.canonical_logicals()   # (['+IIZXZ'], ['-IIYZY'])
+  >>> code.canonical_logicals()
+  (['+IIZXZ'], ['-IIYZY'])
   ```
 
 ### 3. Distance
 
 ```python
-code.distance()                  # 3
-code.min_weight_logical()        # '+IZIXX', a logical operator of weight 3
-code.distance(max_weight=2)      # None: every logical operator is heavier
-code.min_weight_logical(max_weight=2)  # None
+>>> code.distance()
+3
+>>> code.min_weight_logical()  # a logical operator of weight 3
+'+XIYYI'
+>>> print(code.distance(max_weight=2))  # every logical operator is heavier
+None
+>>> print(code.min_weight_logical(max_weight=2))
+None
 ```
 
 The distance is exact (the Distance section below says how it is found).
@@ -107,24 +123,35 @@ returns `None` as soon as it knows the distance is larger.
 
 ### 4. Encode and simulate
 
-`encoder_circuit()` returns a `graphsim.Circuit`, which is also valid Stim.
+{py:obj}`encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit`, which is also valid Stim.
 Logical qubit $i$ starts on qubit `inputs[i]`. Prepare the state to encode
 there, add the encoder, and carry on as with any circuit: add noise,
 measurements, detectors, or hand it to Stim.
 
 ```python
-c = graphsim.Circuit("H 5")          # the logical |+> on input 5
-c += code.encoder_circuit()          # CZs, MX 5, then feedback such as CZ rec[-1] 2
-c.append("DEPOLARIZE1", code.qubits, 0.01)
-shot = c.simulate_shot(1)            # the encoded state is in shot.register
+>>> c = graphsim.Circuit("H 5")          # the logical |+> on input 5
+>>> c += code.encoder_circuit()          # CZs, MX 5, then feedback such as CZ rec[-1] 2
+>>> c.append("DEPOLARIZE1", code.qubits, 0.01)
+>>> shot = c.simulate_shot(1)            # the encoded state is in shot.register
 
-import stim
-stim.Circuit(str(c))                 # the same circuit in Stim
+>>> import stim
+>>> stim.Circuit(str(c))  # the same circuit in Stim
+stim.Circuit('''
+    H 5 5
+    RX 0 1 2 3 4
+    TICK
+    CZ 0 1 0 4 0 5 1 2 1 5 2 3 2 5 3 4 3 5 4 5
+    TICK
+    MX 5
+    CX rec[-1] 0
+    CZ rec[-1] 1 rec[-1] 4
+    DEPOLARIZE1(0.01) 0 1 2 3 4
+''')
 ```
 
 After the encoder, the inputs have been measured in $X$ and the code qubits
 hold the encoded state: $X_i$ and $Z_i$ of the state you prepared have become
-`logical_x()[i]` and `logical_z()[i]`. To measure a logical operator, use
+{py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`. To measure a logical operator, use
 `MPP` with it, e.g. `MPP Z2*X3*Z4` for `+IIZXZ`.
 
 ### 5. Load a code you already have
@@ -136,34 +163,38 @@ $(H \otimes E)|\Phi^+\rangle$, and mark the reference qubits as inputs. With Sti
 code's stabilizers and logical operators:
 
 ```python
-import stim
+>>> import stim
 
-def register_for_code(stabilizers, logical_x, logical_z):
-    """(H ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
-    n, k = len(stim.PauliString(stabilizers[0])), len(logical_x)
-    gens = [stim.PauliString(s) + stim.PauliString(k) for s in stabilizers]
-    for i in range(k):
-        # Z on the reference goes with the logical X, and X with the logical
-        # Z, as for an input in |+> joined to the code qubits by CZs.
-        for logical, letter in ((logical_x[i], "Z"), (logical_z[i], "X")):
-            g = stim.PauliString(logical) + stim.PauliString(k)
-            g[n + i] = letter
-            gens.append(g)
-    circuit = stim.Tableau.from_stabilizers(gens).to_circuit()
-    reg = graphsim.Circuit(str(circuit)).simulate_shot(0).register
-    return reg, list(range(n, n + k))
+>>> def register_for_code(stabilizers, logical_x, logical_z):
+...     """(H ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
+...     n, k = len(stim.PauliString(stabilizers[0])), len(logical_x)
+...     gens = [stim.PauliString(s) + stim.PauliString(k) for s in stabilizers]
+...     for i in range(k):
+...         # Z on the reference goes with the logical X, and X with the logical
+...         # Z, as for an input in |+> joined to the code qubits by CZs.
+...         for logical, letter in ((logical_x[i], "Z"), (logical_z[i], "X")):
+...             g = stim.PauliString(logical) + stim.PauliString(k)
+...             g[n + i] = letter
+...             gens.append(g)
+...     circuit = stim.Tableau.from_stabilizers(gens).to_circuit()
+...     reg = graphsim.Circuit(str(circuit)).simulate_shot(0).register
+...     return reg, list(range(n, n + k))
+...
 
-steane = ["XIXIXIX", "IXXIIXX", "IIIXXXX", "ZIZIZIZ", "IZZIIZZ", "IIIZZZZ"]
-reg, inputs = register_for_code(steane, ["XXXXXXX"], ["ZZZZZZZ"])
-code = graphsim.GraphCode(reg, inputs)
-code.n, code.k, code.distance()   # (7, 1, 3)
-reg.adjacency_list()               # the graph GraphSim found for it
-reg.vop_list()                     # and its VOPs
+>>> steane = ["XIXIXIX", "IXXIIXX", "IIIXXXX", "ZIZIZIZ", "IZZIIZZ", "IIIZZZZ"]
+>>> reg, inputs = register_for_code(steane, ["XXXXXXX"], ["ZZZZZZZ"])
+>>> code = graphsim.GraphCode(reg, inputs)
+>>> code.n, code.k, code.distance()
+(7, 1, 3)
+>>> reg.adjacency_list()  # the graph GraphSim found for it
+[{1, 3, 6}, {0, 4, 5}, {3, 6, 7}, {0, 2, 5}, {1, 6, 7}, {1, 3, 7}, {0, 2, 4}, {2, 4, 5}]
+>>> reg.vop_list()  # and its VOPs
+['IA', 'YC', 'IA', 'YC', 'IA', 'IA', 'YC', 'IA']
 ```
 
 The register's graph and VOPs are then a graph-state form of the code, which
 you can look at, simplify with local complementations, or put in canonical
-form (`reg.canonical_form()`) without changing the code.
+form ({py:obj}`reg.canonical_form() <graphsim.GraphRegister.canonical_form>`) without changing the code.
 
 ### From JavaScript
 
@@ -204,12 +235,12 @@ $H X H = Z$, the stabilizer of $|\psi\rangle$ contains
   $\bar X_i = E X_i E^\dagger$ and $\bar Z_i = E Z_i E^\dagger$ are the logical
   operators of logical qubit $i$.
 
-`GraphCode` row-reduces the stabilizer generators on the input columns (input
+{py:class}`GraphCode <graphsim.GraphCode>` row-reduces the stabilizer generators on the input columns (input
 by input, $X$ before $Z$). The rows that are the identity on the inputs give
 the $n - k$ stabilizers, which are then put in canonical (reduced row echelon)
 form, qubit by qubit, $X$ before $Z$. Any element that is $Z_i$ (or $X_i$) on
 input $i$ and the identity on the other inputs gives $\bar X_i$ (or
-$\bar Z_i$) on the code qubits; they differ only by stabilizers. `GraphCode`
+$\bar Z_i$) on the code qubits; they differ only by stabilizers. {py:class}`GraphCode <graphsim.GraphCode>`
 picks the ones the graph gives: the register's generator for input $i$,
 $U K_i U^\dagger$ ($U$ the VOPs), for $\bar Z_i$, and the lightest generator of
 a code-qubit neighbor of input $i$ for $\bar X_i$. When a generator also acts
@@ -220,18 +251,18 @@ fixing, and $\bar Z_i = Z_{N(i)}$ exactly. Signs are kept throughout.
 
 The inputs are maximally entangled with the code qubits exactly when the
 input columns have full rank $2k$. Otherwise there is a stabilizer element on
-the inputs alone, no isometry $E$ exists, and `GraphCode` raises `ValueError`
+the inputs alone, no isometry $E$ exists, and {py:class}`GraphCode <graphsim.GraphCode>` raises `ValueError`
 naming that element.
 
 Any stabilizer state can be loaded this way, VOPs included, so every
-stabilizer code is a `GraphCode` for some register: prepare
+stabilizer code is a {py:class}`GraphCode <graphsim.GraphCode>` for some register: prepare
 $(H \otimes E)|\Phi^+\rangle$ with a circuit and mark the reference qubits as
 inputs. On a plain graph state (no VOPs) this is exactly Schlingemann and
 Werner's graph code.
 
 ## Distance
 
-`code.distance()` is the least weight of a logical operator that is not a
+{py:obj}`code.distance() <graphsim.GraphCode.distance>` is the least weight of a logical operator that is not a
 stabilizer: a Pauli on the code qubits that commutes with every stabilizer but
 not with every logical operator. The search is exact. It uses whichever of two
 methods is cheaper:
@@ -243,13 +274,13 @@ methods is cheaper:
   stabilizers and logical operators in Gray-code order, which suits small
   codes of larger distance.
 
-`distance(max_weight=w)` stops after weight $w$ and returns `None` if every
-logical operator is heavier. `min_weight_logical()` returns one logical
+{py:obj}`distance(max_weight=w) <graphsim.GraphCode.distance>` stops after weight $w$ and returns `None` if every
+logical operator is heavier. {py:obj}`min_weight_logical() <graphsim.GraphCode.min_weight_logical>` returns one logical
 operator of least weight (with sign +).
 
 ## Encoder circuit
 
-`code.encoder_circuit()` returns a `graphsim.Circuit` (valid Stim) that
+{py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit` (valid Stim) that
 encodes $k$ qubits with the graph, as in measurement-based quantum computing:
 
 1. Logical qubit $i$ starts on qubit `inputs[i]`. Apply $H$ to it, then, if
@@ -264,5 +295,5 @@ encodes $k$ qubits with the graph, as in measurement-based quantum computing:
 6. Apply the code qubits' VOPs.
 
 Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
-state have become `logical_x()[i]` and `logical_z()[i]`, signs included. The
+state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The
 tests check this in both Stim and GraphSim by encoding halves of Bell pairs.
