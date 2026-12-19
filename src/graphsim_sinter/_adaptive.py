@@ -382,8 +382,8 @@ def _distance(task: sinter.Task) -> int | None:
 class _Bars:
     """A live table: a row for all tasks, then one per unfinished task.
 
-    Columns: a spinner, a bar, "xN" when N workers share the task, the
-    code distance (Stim's shortest graphlike error), logical errors, shots
+    Columns: the code distance (Stim's shortest graphlike error), a
+    spinner, a bar, "xN" when N workers share the task, logical errors, shots
     taken, time left, speed, and the task's json_metadata (with the decoder,
     when there is more than one). A task's row goes away when it finishes.
     The table is laid out again at every refresh, so it follows the
@@ -476,10 +476,10 @@ class _Bars:
             header_style=_THEME["header"],
             expand=True,
         )
+        table.add_column("dist", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("", width=1, no_wrap=True)
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
         table.add_column("", width=3, no_wrap=True, style=_THEME["workers"])
-        table.add_column("dist", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column(
             "errors", justify="right", no_wrap=True, style=_THEME["errors"]
         )
@@ -514,10 +514,10 @@ class _Bars:
             )
 
         table.add_row(
+            "",
             spinner(0, all_done),
             _bar(done / total if total else 1.0),
             f"x{busy}" if busy > 1 else "",
-            "",
             f"{sum(s.errors for s in self.states):,}",
             f"{done:,}",
             _hms(0.0 if all_done else eta),
@@ -530,10 +530,10 @@ class _Bars:
                 continue
             distance = self.distances[i]
             table.add_row(
+                "?" if distance is None else str(distance),
                 spinner(i + 1, False),
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
-                "?" if distance is None else str(distance),
                 f"{v['errors']:,}",
                 f"{v['shots']:,}",
                 _hms(v["eta"]),
