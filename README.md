@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/logo-dark.svg">
+    <img src="docs/_static/logo-light.svg" alt="GraphStateSim logo" width="120">
+  </picture>
+</p>
+
 <!-- SPHINX-START -->
 
 # GraphStateSim
