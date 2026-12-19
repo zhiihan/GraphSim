@@ -188,16 +188,17 @@ if __name__ == "__main__":  # adaptive_collect starts worker processes
     sinter.plot_error_rate(ax=ax, stats=stats, x_func=lambda s: s.json_metadata["p"])
 ```
 
-While it runs, it shows a live table, with column colours from btop's panels: a row
-for all tasks, then one for each unfinished task, with a column for each
-`json_metadata` key (`d`, `p`, ...), the decoder when there is more than
-one, a bar, `x3` when three workers share the task, shots done out of the
-estimated total (separate `shots` and `total` columns), logical errors, speed and time left. Columns only grow, so numbers stay put. A task's row goes away
-when it finishes, and the table follows the terminal's width. A task's speed
-is that of one worker on it, and its time left assumes the workers on it
-now; the top row has the speed of the whole run. A task that stops at
-`max_errors` has its total estimated from its error rate so far, so its bar
-fills as it finishes.
+While it runs, it shows a live table, with column colours from btop's
+panels: a row for all tasks, then one for each unfinished task. Each row has
+a bar, `x3` when three workers share the task, the code distance (`dist`,
+the length of Stim's shortest graphlike logical error), logical errors,
+shots taken (`total`), time left, speed, and the task's `json_metadata`,
+plus the decoder when there is more than one. A task's row goes away when
+it finishes. The table follows the terminal's width, and its columns only
+grow, so numbers stay put. A task's speed is that of one worker on it, and
+its time left assumes the workers on it now; the top row has the speed of
+the whole run. A bar counts shots against an estimated total, so a task that
+stops at `max_errors` fills its bar as it finishes.
 
 ![adaptive_collect progress bars](images/frame-sampler/adaptive-progress.svg)
 

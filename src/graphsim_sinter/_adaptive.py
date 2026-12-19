@@ -340,7 +340,6 @@ _THEME = {
     "header": "bold #eeeeee",
     "label": "#cccccc",
     "shots": "#50f095",  # cpu panel green
-    "total": "#3d9a6a",
     "errors": "#e8555a",  # proc panel red
     "speed": "#dcd179",  # mem panel yellow
     "eta": "#8f87e8",  # net panel violet
@@ -365,23 +364,30 @@ def _hms(seconds: float | None) -> str:
     return f"{hours}:{minutes:02d}:{sec:02d}"
 
 
-def _metadata_keys(states: list[_TaskState]) -> list[str]:
-    preferred = ["d", "distance", "p", "noise", "rounds"]
-    keys: list[str] = []
-    for s in states:
-        if isinstance(s.task.json_metadata, dict):
-            keys += [k for k in s.task.json_metadata if k not in keys]
-    return [k for k in preferred if k in keys] + [k for k in keys if k not in preferred]
+def _metadata_text(metadata: Any) -> str:
+    if isinstance(metadata, dict):
+        return ", ".join(f"{k}={v}" for k, v in metadata.items())
+    return "" if metadata is None else str(metadata)
+
+
+def _distance(task: sinter.Task) -> int | None:
+    """The circuit's graphlike code distance, as Stim finds it."""
+    try:
+        dem = task.detector_error_model
+        return dem.shortest_graphlike_error(ignore_ungraphlike_errors=True).num_errors
+    except Exception:  # no logical observable, or no graphlike error
+        return None
 
 
 class _Bars:
     """A live table: a row for all tasks, then one per unfinished task.
 
-    Columns are the tasks' json_metadata keys (d, p, ...), the decoder when
-    there is more than one, a bar, "xN" when N workers share the task, shots
-    done out of the estimated total, logical errors, speed and time left. A
-    task's row goes away when it finishes. The table is laid out again at
-    every refresh, so it follows the terminal's width.
+    Columns: a spinner, a bar, "xN" when N workers share the task, the
+    code distance (Stim's shortest graphlike error), logical errors, shots
+    taken, time left, speed, and the task's json_metadata (with the decoder,
+    when there is more than one). A task's row goes away when it finishes.
+    The table is laid out again at every refresh, so it follows the
+    terminal's width, and its columns only grow, so numbers stay put.
 
     A bar counts shots against the task's estimated total (its shots so far
     plus the estimate of what's left), so a task that stops at max_errors
@@ -397,8 +403,20 @@ class _Bars:
         self.states = states
         self.num_workers = num_workers
         self.start = time.monotonic()
-        self.keys = _metadata_keys(states)
-        self.show_decoder = len({s.decoder for s in states}) > 1 or not self.keys
+        show_decoder = len({s.decoder for s in states}) > 1
+        self.labels = [
+            ", ".join(
+                x
+                for x in (
+                    _metadata_text(s.task.json_metadata),
+                    show_decoder and s.decoder,
+                )
+                if x
+            )
+            or s.decoder
+            for s in states
+        ]
+        self.distances = [_distance(s.task) for s in states]
         self.spinners = [
             Spinner("dots", style=_THEME["spinner"]) for _ in range(len(states) + 1)
         ]
@@ -459,25 +477,24 @@ class _Bars:
             expand=True,
         )
         table.add_column("", width=1, no_wrap=True)
-        for key in self.keys:
-            table.add_column(
-                key, style=_THEME["label"], no_wrap=True, overflow="ellipsis"
-            )
-        if self.show_decoder:
-            table.add_column(
-                "decoder", style=_THEME["label"], no_wrap=True, overflow="ellipsis"
-            )
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
         table.add_column("", width=3, no_wrap=True, style=_THEME["workers"])
-        table.add_column("shots", justify="right", no_wrap=True, style=_THEME["shots"])
-        table.add_column("total", justify="right", no_wrap=True, style=_THEME["total"])
+        table.add_column("dist", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column(
             "errors", justify="right", no_wrap=True, style=_THEME["errors"]
         )
+        table.add_column("total", justify="right", no_wrap=True, style=_THEME["shots"])
+        table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
         table.add_column(
             "shots/s", justify="right", no_wrap=True, style=_THEME["speed"]
         )
-        table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
+        table.add_column(
+            "metadata",
+            style=_THEME["label"],
+            no_wrap=True,
+            overflow="ellipsis",
+            max_width=60,
+        )
 
         rows = [(i, s, self._row_values(s)) for i, s in enumerate(self.states)]
         done = sum(v["shots"] for _, _, v in rows)
@@ -496,43 +513,36 @@ class _Bars:
                 else self.spinners[i].render(now)
             )
 
-        label = Text("all", style=_THEME["header"])
-        first = [label] + [""] * (len(self.keys) - 1 + self.show_decoder)
         table.add_row(
             spinner(0, all_done),
-            *first,
             _bar(done / total if total else 1.0),
             f"x{busy}" if busy > 1 else "",
-            f"{done:,}",
-            f"{total:,}",
+            "",
             f"{sum(s.errors for s in self.states):,}",
-            f"{run_shots / elapsed:,.0f}" if run_shots and elapsed > 0 else "?",
+            f"{done:,}",
             _hms(0.0 if all_done else eta),
+            f"{run_shots / elapsed:,.0f}" if run_shots and elapsed > 0 else "?",
+            Text("all tasks", style=_THEME["header"]),
             end_section=True,
         )
         for i, s, v in rows:
             if s.completed:
                 continue
-            meta = (
-                s.task.json_metadata if isinstance(s.task.json_metadata, dict) else {}
-            )
-            cells = [str(meta.get(k, "")) for k in self.keys]
-            if self.show_decoder:
-                cells.append(s.decoder)
+            distance = self.distances[i]
             table.add_row(
                 spinner(i + 1, False),
-                *cells,
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
-                f"{v['shots']:,}",
-                f"{v['total']:,}",
+                "?" if distance is None else str(distance),
                 f"{v['errors']:,}",
-                f"{v['rate']:,.0f}" if v["rate"] else "?",
+                f"{v['shots']:,}",
                 _hms(v["eta"]),
+                f"{v['rate']:,.0f}" if v["rate"] else "?",
+                self.labels[i],
             )
         # Columns only grow, so numbers don't jump left and right.
         for column in table.columns:
-            if column.ratio or column.width:
+            if column.ratio or column.width or column.header == "metadata":
                 continue
             cells = [len(c) if isinstance(c, str) else 0 for c in column._cells]
             width = max([len(str(column.header)), *cells])
