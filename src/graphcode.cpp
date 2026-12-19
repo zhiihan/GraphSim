@@ -199,7 +199,9 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
 
     // Every input column is a pivot, so row 2i is X on input i and row 2i+1 is
     // Z on input i (identity on the other inputs); the rest are the identity
-    // on all inputs.
+    // on all inputs. The register is (H ⊗ E)|Φ+> (an input in |+> joined to
+    // the graph by CZs, as in Hwang and Heo, arXiv:1511.05647), so X on input
+    // i goes with the logical Z of qubit i, and Z on input i with its logical X.
     for (size_t i = 2 * k; i < N; i++) stabilizers_.push_back(restrict(rows[i], qubits_));
     std::vector<size_t> pivots;
     eliminate(stabilizers_, 0, stabilizers_.size(), columns_of(iota(qubits_.size())), &pivots);
@@ -214,8 +216,8 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
         return row;
     };
     for (size_t i = 0; i < k; i++) {
-        logical_x_.push_back(reduce(restrict(rows[2 * i], qubits_)));
-        logical_z_.push_back(reduce(restrict(rows[2 * i + 1], qubits_)));
+        logical_z_.push_back(reduce(restrict(rows[2 * i], qubits_)));
+        logical_x_.push_back(reduce(restrict(rows[2 * i + 1], qubits_)));
     }
 }
 
@@ -357,11 +359,14 @@ Circuit GraphCode::encoder_circuit() const {
     std::vector<bool> is_input(N, false);
     for (VertexIndex v : inputs_) is_input[v] = true;
 
-    // The register is (U_in ⊗ U_out)|G> = (I ⊗ U_out M U_in^T)|Φ+>, where M
-    // is the measurement-based encoder of the bare graph G: put the data on
-    // the input vertices, the code qubits in |+>, apply the CZs and measure
-    // the inputs in X. Outcome 1 on input i applies Z_i to the data before M,
-    // which is M's logical Z of input i afterwards, so feedback undoes it.
+    // The register is (U_in ⊗ U_out)|G> = (I ⊗ U_out M U_in^T)|Φ+>
+    // = (H ⊗ E)|Φ+> with E = U_out M U_in^T H, where M is the
+    // measurement-based encoder of the bare graph G: put the data on the
+    // input vertices, the code qubits in |+>, apply the CZs and measure the
+    // inputs in X. Outcome 1 on input i applies Z_i to the data before M,
+    // which afterwards is M Z_i M^dagger: the code part of the bare graph's
+    // stabilizer element that is Z on input i, i.e. the bare code's logical
+    // X. Feedback undoes it.
     GraphRegister bare(reg_);
     for (auto &v : bare.vertices) v.byprod = lco_Id;
     GraphCode bare_code(bare, inputs_);
@@ -370,11 +375,12 @@ Circuit GraphCode::encoder_circuit() const {
     auto gates = [&](VertexIndex q, const std::string &word) {
         for (char g : word) out << g << ' ' << q << '\n';
     };
-    // U_in^T: H and S are symmetric, so the transpose runs the word backwards.
+    // H, then U_in^T: H and S are symmetric, so the transpose runs the word
+    // backwards.
     for (VertexIndex v : inputs_) {
         std::string w = words[reg_.vertices[v].byprod.op];
         std::reverse(w.begin(), w.end());
-        gates(v, w);
+        gates(v, "H" + w);
     }
     out << "RX";
     for (VertexIndex q : qubits_) out << ' ' << q;
@@ -395,7 +401,7 @@ Circuit GraphCode::encoder_circuit() const {
     out << '\n';
     const size_t k = inputs_.size();
     for (size_t i = 0; i < k; i++) {
-        const PauliRow &fix = bare_code.logical_z_[i];
+        const PauliRow &fix = bare_code.logical_x_[i];
         for (size_t j = 0; j < qubits_.size(); j++) {
             char p = fix.letter(j);
             if (p == 'I') continue;

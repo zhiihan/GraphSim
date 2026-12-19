@@ -58,8 +58,8 @@ code.n, code.k              # (5, 1)
 code.inputs                 # [5]
 code.qubits                 # [0, 1, 2, 3, 4]
 code.stabilizers()          # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
-code.logical_x()            # ['-IIYZY']
-code.logical_z()            # ['+IIZXZ']
+code.logical_x()            # ['+IIZXZ']
+code.logical_z()            # ['-IIYZY'], i.e. ZZZZZ times a stabilizer
 ```
 
 - `stabilizers()` gives $n - k$ independent generators in canonical (reduced
@@ -68,6 +68,13 @@ code.logical_z()            # ['+IIZXZ']
 - `logical_x()[i]` and `logical_z()[i]` belong to logical qubit $i$, the one
   on `inputs[i]`. They anticommute with each other, commute with every
   other logical operator and every stabilizer, and carry their signs.
+- The convention follows Hwang and Heo
+  ([arXiv:1511.05647](https://arxiv.org/abs/1511.05647)). For a graph state,
+  the logical $Z$ of an input is $Z$ on the input's neighbors (the code part
+  of the input's generator $K_\text{in} = X_\text{in} Z_{N(\text{in})}$), up to
+  stabilizers, and the logical $|0\rangle$ is the graph state on the code
+  qubits projected onto $\bar Z = +1$. The logical $X$ is the code part of a
+  stabilizer element that is $Z$ on the input.
 
 ### 3. Distance
 
@@ -109,21 +116,23 @@ hold the encoded state: $X_i$ and $Z_i$ of the state you prepared have become
 
 Any stabilizer state works as the register, VOPs included, so any stabilizer
 code can be loaded: prepare the state in which each logical qubit is
-Bell-paired with a reference qubit, $(I \otimes E)|\Phi^+\rangle$, and mark the
-reference qubits as inputs. With Stim, that state comes straight from the
+Bell-paired with a reference qubit, with $H$ on the reference,
+$(H \otimes E)|\Phi^+\rangle$, and mark the reference qubits as inputs. With Stim, that state comes straight from the
 code's stabilizers and logical operators:
 
 ```python
 import stim
 
 def register_for_code(stabilizers, logical_x, logical_z):
-    """(I ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
+    """(H ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
     n, k = len(stim.PauliString(stabilizers[0])), len(logical_x)
     gens = [stim.PauliString(s) + stim.PauliString(k) for s in stabilizers]
     for i in range(k):
-        for logical, letter in ((logical_x[i], "X"), (logical_z[i], "Z")):
+        # Z on the reference goes with the logical X, and X with the logical
+        # Z, as for an input in |+> joined to the code qubits by CZs.
+        for logical, letter in ((logical_x[i], "Z"), (logical_z[i], "X")):
             g = stim.PauliString(logical) + stim.PauliString(k)
-            g[n + i] = letter  # X or Z on the reference qubit
+            g[n + i] = letter
             gens.append(g)
     circuit = stim.Tableau.from_stabilizers(gens).to_circuit()
     reg = graphsim.Circuit(str(circuit)).simulate_shot(0).register
@@ -164,23 +173,26 @@ The register holds a stabilizer state on $n + k$ qubits. When the inputs are
 maximally entangled with the code qubits, the state is
 
 $$
-|\psi\rangle = (I_\text{in} \otimes E)\,|\Phi^+\rangle^{\otimes k},
+|\psi\rangle = (H^{\otimes k}_\text{in} \otimes E)\,|\Phi^+\rangle^{\otimes k},
 $$
 
 where $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt 2$ and $E$ is an
-isometry that encodes $k$ qubits into the $n$ code qubits. Since
-$(P \otimes I)|\Phi^+\rangle = (I \otimes P^T)|\Phi^+\rangle$, the
-stabilizer of $|\psi\rangle$ contains
+isometry that encodes $k$ qubits into the $n$ code qubits. The $H$ makes each
+input look like a $|+\rangle$ joined to the code qubits by CZs: for a graph
+state, $|\psi\rangle = (|{+}\rangle_\text{in}|0_L\rangle + |{-}\rangle_\text{in}|1_L\rangle)/\sqrt 2$
+with $|0_L\rangle \propto (1 + Z_{N(\text{in})})|G\rangle$, as in Hwang and Heo.
+Since $(P \otimes I)|\Phi^+\rangle = (I \otimes P^T)|\Phi^+\rangle$ and
+$H X H = Z$, the stabilizer of $|\psi\rangle$ contains
 
 - $I_\text{in} \otimes S$ for every stabilizer $S$ of the code, and
-- $X_i \otimes \bar X_i$ and $Z_i \otimes \bar Z_i$, where
+- $Z_i \otimes \bar X_i$ and $X_i \otimes \bar Z_i$, where
   $\bar X_i = E X_i E^\dagger$ and $\bar Z_i = E Z_i E^\dagger$ are the logical
   operators of logical qubit $i$.
 
 `GraphCode` row-reduces the stabilizer generators on the input columns (input
 by input, $X$ before $Z$). The rows that are the identity on the inputs give
 the $n - k$ stabilizers, which are then put in canonical (reduced row echelon)
-form, qubit by qubit, $X$ before $Z$. The row that is $X_i$ (or $Z_i$) on input
+form, qubit by qubit, $X$ before $Z$. The row that is $Z_i$ (or $X_i$) on input
 $i$ and the identity on the other inputs gives $\bar X_i$ (or $\bar Z_i$),
 reduced by the stabilizers' pivots so that it doesn't depend on which graph
 represents the state. Signs are kept throughout.
@@ -192,7 +204,7 @@ naming that element.
 
 Any stabilizer state can be loaded this way, VOPs included, so every
 stabilizer code is a `GraphCode` for some register: prepare
-$(I \otimes E)|\Phi^+\rangle$ with a circuit and mark the reference qubits as
+$(H \otimes E)|\Phi^+\rangle$ with a circuit and mark the reference qubits as
 inputs. On a plain graph state (no VOPs) this is exactly Schlingemann and
 Werner's graph code.
 
@@ -219,13 +231,14 @@ operator of least weight (with sign +).
 `code.encoder_circuit()` returns a `graphsim.Circuit` (valid Stim) that
 encodes $k$ qubits with the graph, as in measurement-based quantum computing:
 
-1. Logical qubit $i$ starts on qubit `inputs[i]`. If that vertex has a VOP
-   $U$, apply $U^T$ to it.
+1. Logical qubit $i$ starts on qubit `inputs[i]`. Apply $H$ to it, then, if
+   that vertex has a VOP $U$, $U^T$. (With no VOP, $H$, CZ and an $X$
+   measurement is Hwang and Heo's encoder: $H$, CZ, $H$, $Z$ measurement.)
 2. Reset the code qubits to $|+\rangle$ (`RX`).
 3. Apply `CZ` along every edge of the graph.
 4. Measure the inputs in $X$ (`MX`).
-5. Outcome 1 on input $i$ applied $Z_i$ to the logical state before
-   encoding, which is the logical $Z$ of the bare graph afterwards. Undo it
+5. Outcome 1 on input $i$ applied $Z_i$ to the data just before the CZs,
+   which afterwards is the logical $X$ of the bare graph's code. Undo it
    with classical feedback (`CZ rec[-k] q`, `CX rec[-k] q`, `CY rec[-k] q`).
 6. Apply the code qubits' VOPs.
 

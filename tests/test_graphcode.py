@@ -27,11 +27,15 @@ def embed(pauli: str, positions, num_qubits: int) -> stim.PauliString:
 
 
 def choi_generators(code: graphsim.GraphCode) -> list[stim.PauliString]:
-    """The n + k generators of (I ⊗ E)|Φ+> that the code says the register has."""
+    """The n + k generators of (H ⊗ E)|Φ+> that the code says the register has.
+
+    The input of logical qubit i carries Z alongside its logical X and X
+    alongside its logical Z, like a |+> joined to the code qubits by CZs.
+    """
     N = code.n + code.k
     gens = [embed(s, code.qubits, N) for s in code.stabilizers()]
     for i, v in enumerate(code.inputs):
-        for logical, letter in ((code.logical_x()[i], "X"), (code.logical_z()[i], "Z")):
+        for logical, letter in ((code.logical_x()[i], "Z"), (code.logical_z()[i], "X")):
             g = embed(logical, code.qubits, N)
             g[v] = letter
             gens.append(g)
@@ -107,12 +111,12 @@ def encoder_choi_check(code: graphsim.GraphCode) -> None:
 
 
 def from_stabilizer_code(stabilizers, logical_x, logical_z):
-    """A register holding (I ⊗ E)|Φ+> for a code, prepared by a GraphSim circuit."""
+    """A register holding (H ⊗ E)|Φ+> for a code, prepared by a GraphSim circuit."""
     n, k = len(stim.PauliString(logical_x[0])), len(logical_x)
     N = n + k
     gens = [stim.PauliString(s + "I" * k) for s in stabilizers]
     for i in range(k):
-        for logical, letter in ((logical_x[i], "X"), (logical_z[i], "Z")):
+        for logical, letter in ((logical_x[i], "Z"), (logical_z[i], "X")):
             g = stim.PauliString(logical + "I" * k)
             g[n + i] = letter
             gens.append(g)
@@ -157,7 +161,7 @@ def test_known_codes(name):
     # Same code as the one given, signs included.
     given_gens = [stim.PauliString(s + "I" * k) for s in stabilizers]
     for i in range(k):
-        for logical, letter in ((lx[i], "X"), (lz[i], "Z")):
+        for logical, letter in ((lx[i], "Z"), (lz[i], "X")):
             g = stim.PauliString(logical + "I" * k)
             g[n + i] = letter
             given_gens.append(g)
@@ -188,6 +192,25 @@ def test_five_qubit_graph_code():
     assert code.distance(max_weight=3) == 3
     check_code(code, reg)
     encoder_choi_check(code)
+
+
+def test_graph_convention():
+    # For a graph state, the logical Z of an input is Z on its neighbors (times
+    # stabilizers), and logical |0> is the graph state on the code qubits
+    # projected onto Z = +1 (Hwang and Heo, arXiv:1511.05647).
+    reg = ring_with_hub()
+    code = graphsim.GraphCode(reg, [5])
+    group = stim.Tableau.from_stabilizers(
+        [stim.PauliString(s) for s in code.stabilizers()] + [stim.PauliString(code.logical_z()[0])]
+    )
+    sim = stim.TableauSimulator()
+    sim.do_tableau(group, list(range(5)))
+    assert sim.peek_observable_expectation(stim.PauliString("+ZZZZZ")) == 1
+    # Encoding |0>: the encoder leaves the code qubits with logical Z = +1.
+    s = stim.TableauSimulator()
+    s.do(stim.Circuit(str(code.encoder_circuit())))
+    assert s.peek_observable_expectation(stim.PauliString(code.logical_z()[0] + "I")) == 1
+    assert s.peek_observable_expectation(stim.PauliString("+ZZZZZI")) == 1
 
 
 def test_code_copies_register():

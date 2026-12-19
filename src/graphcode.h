@@ -4,12 +4,15 @@
 //
 // A register on n + k qubits, with k of them marked as inputs, defines an
 // [[n, k]] code on the other n qubits (Schlingemann and Werner,
-// quant-ph/0012111): the register's state is (I ⊗ E)|Φ+>, where E encodes the
+// quant-ph/0012111): the register's state is (H ⊗ E)|Φ+>, where E encodes the
 // k input qubits into the n code qubits. Stabilizer elements that are the
-// identity on the inputs are the code's stabilizers; the element that is X_i
-// (or Z_i) on input i and the identity on the other inputs is, on the code
-// qubits, the logical X (or Z) of logical qubit i. Any stabilizer state works,
-// VOPs included, so every stabilizer code arises this way.
+// identity on the inputs are the code's stabilizers; the element that is Z_i
+// (or X_i) on input i and the identity on the other inputs is, on the code
+// qubits, the logical X (or Z) of logical qubit i. For a graph state, the
+// logical Z of an input is then Z on its neighbors, as in Hwang and Heo
+// (arXiv:1511.05647), and the code's |0...0> is the graph state on the code
+// qubits projected onto Z̄ = +1. Any stabilizer state works, VOPs included,
+// so every stabilizer code arises this way.
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
@@ -72,8 +75,9 @@ class GraphCode {
     std::optional<std::string> min_weight_logical(std::optional<size_t> max_weight = std::nullopt) const;
 
     /*! A circuit that encodes k qubits. Logical qubit i starts on qubit
-    inputs()[i] and every other qubit starts in |0>. The circuit puts the code
-    qubits in |+>, applies the CZs of the graph, measures the inputs in X and
+    inputs()[i] and every other qubit starts in |0>. The circuit applies H to
+    the inputs, puts the code qubits in |+>, applies the CZs of the graph,
+    measures the inputs in X and
     fixes the outcomes with classical feedback, so that afterwards the code
     qubits hold the encoded state, with X_i and Z_i mapped to logical_x()[i]
     and logical_z()[i]. Valid Stim. */

@@ -15,10 +15,12 @@ void bind_graphcode(py::module_ &m) {
         A quantum error-correcting code defined by a register and its input vertices.
 
         The register holds a stabilizer state on n + k qubits, k of which are
-        inputs. Its state is (I ⊗ E)|Φ+>, where E encodes k logical qubits into
-        the other n (code) qubits. For a graph state this is the graph code of
-        Schlingemann and Werner; with VOPs, any stabilizer code can be written
-        this way. The register is copied, so later changes to it don't change
+        inputs. Its state is (H ⊗ E)|Φ+>, where E encodes k logical qubits into
+        the other n (code) qubits: each input is like a |+> joined to the code
+        qubits by CZs. For a graph state this is the graph code of Schlingemann
+        and Werner, and the logical Z of an input is Z on its neighbors (Hwang
+        and Heo, arXiv:1511.05647); with VOPs, any stabilizer code can be
+        written this way. The register is copied, so later changes to it don't change
         the code.
 
         Pauli strings are over the code qubits in the order of ``qubits``, with
@@ -41,8 +43,11 @@ void bind_graphcode(py::module_ &m) {
                                "A copy of the register the code was made from.")
         .def("stabilizers", &GraphCode::stabilizers,
              "The n - k stabilizer generators, in canonical (reduced row echelon) form.")
-        .def("logical_x", &GraphCode::logical_x, "The logical X operator of each logical qubit.")
-        .def("logical_z", &GraphCode::logical_z, "The logical Z operator of each logical qubit.")
+        .def("logical_x", &GraphCode::logical_x,
+             "The logical X operator of each logical qubit: the code part of the stabilizer element that is Z on its input.")
+        .def("logical_z", &GraphCode::logical_z,
+             "The logical Z operator of each logical qubit: the code part of the stabilizer element that is X on its input\n"
+             "(for a graph state, Z on the input's neighbors).")
         .def("distance", &GraphCode::distance, py::arg("max_weight") = py::none(), R"doc(
             The code distance: the least weight of a logical operator that is not a stabilizer.
 
@@ -57,8 +62,8 @@ void bind_graphcode(py::module_ &m) {
             A circuit that encodes the k logical qubits.
 
             Logical qubit i starts on qubit inputs[i] and every code qubit starts
-            in any state (they are reset to |+>). The circuit applies the CZs of
-            the graph, measures the inputs in X and fixes the outcomes with
+            in any state (they are reset to |+>). The circuit applies H to the
+            inputs, the CZs of the graph, measures the inputs in X and fixes the outcomes with
             classical feedback (``CZ rec[-1] 3``), then applies the code qubits'
             VOPs. Afterwards X_i and Z_i of the input state are logical_x()[i] and
             logical_z()[i] on the code qubits. Valid Stim.
