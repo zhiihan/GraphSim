@@ -1,0 +1,182 @@
+"""Tests for graphsim.sinter: GraphSim's frame sampler as a sinter sampler."""
+
+import pathlib
+
+import numpy as np
+import pytest
+import stim
+
+import graphsim
+
+sinter = pytest.importorskip("sinter")
+pytest.importorskip("pymatching")
+
+from graphsim.sinter import GraphSimSampler, graphsim_decoders  # noqa: E402
+
+
+def surface_code(p=0.006, distance=3):
+    return stim.Circuit.generated(
+        "surface_code:rotated_memory_x",
+        distance=distance,
+        rounds=distance,
+        after_clifford_depolarization=p,
+        before_measure_flip_probability=p,
+        after_reset_flip_probability=p,
+        before_round_data_depolarization=p,
+    )
+
+
+def test_bit_packed_matches_bools():
+    c = graphsim.Circuit(str(surface_code()))
+    det, obs = c.compile_detector_sampler(seed=4).sample(
+        1000, separate_observables=True
+    )
+    pdet, pobs = c.compile_detector_sampler(seed=4).sample(
+        1000, separate_observables=True, bit_packed=True
+    )
+    assert pdet.dtype == np.uint8 and pdet.shape == (1000, (c.num_detectors + 7) // 8)
+    assert np.array_equal(pdet, np.packbits(det, axis=1, bitorder="little"))
+    assert np.array_equal(pobs, np.packbits(obs, axis=1, bitorder="little"))
+    m = c.compile_sampler(seed=4)
+    rows = m.sample(100)
+    packed = c.compile_sampler(seed=4).sample(100, bit_packed=True)
+    assert np.array_equal(packed, np.packbits(rows, axis=1, bitorder="little"))
+
+
+def logical_errors(sampler, task, shots):
+    stats = sampler.compiled_sampler_for_task(task).sample(shots)
+    assert stats.shots == shots
+    return stats.errors
+
+
+def test_pymatching_matches_stim_then_decode():
+    task = sinter.Task(circuit=surface_code())
+    shots = 200_000
+    ours = logical_errors(GraphSimSampler("pymatching"), task, shots)
+    # Sinter's own sampler: Stim, then the same decoder.
+    decoder = sinter.BUILT_IN_DECODERS["pymatching"]
+    d, o = task.circuit.compile_detector_sampler(seed=1).sample(
+        shots, separate_observables=True
+    )
+    compiled = decoder.compile_decoder_for_dem(
+        dem=task.circuit.detector_error_model(decompose_errors=True)
+    )
+    pred = compiled.decode_shots_bit_packed(
+        bit_packed_detection_event_data=np.packbits(d, axis=1, bitorder="little")
+    )
+    theirs = int(
+        np.any(pred != np.packbits(o, axis=1, bitorder="little"), axis=1).sum()
+    )
+    sigma = np.sqrt(ours + theirs)
+    assert abs(ours - theirs) <= 5 * sigma
+
+
+class ZeroDecoder(sinter.Decoder):
+    """Always predicts no observable flips: errors = raw observable flips."""
+
+    def compile_decoder_for_dem(self, *, dem):
+        return ZeroCompiled(dem.num_observables)
+
+
+class ZeroCompiled(sinter.CompiledDecoder):
+    def __init__(self, num_obs):
+        self.num_bytes = (num_obs + 7) // 8
+
+    def decode_shots_bit_packed(self, *, bit_packed_detection_event_data):
+        return np.zeros(
+            (bit_packed_detection_event_data.shape[0], self.num_bytes), dtype=np.uint8
+        )
+
+
+class ZeroFileDecoder(sinter.Decoder):
+    """The same, through sinter's file interface only."""
+
+    def decode_via_files(
+        self,
+        *,
+        num_shots,
+        num_dets,
+        num_obs,
+        dem_path,
+        dets_b8_in_path,
+        obs_predictions_b8_out_path,
+        tmp_dir,
+    ):
+        assert (
+            pathlib.Path(dem_path).exists() and pathlib.Path(dets_b8_in_path).exists()
+        )
+        np.zeros(num_shots * ((num_obs + 7) // 8), dtype=np.uint8).tofile(
+            obs_predictions_b8_out_path
+        )
+
+
+@pytest.mark.parametrize("decoder", [ZeroDecoder(), ZeroFileDecoder(), "vacuous"])
+def test_any_decoder_plugs_in(decoder):
+    # Every decoder that predicts nothing fails exactly when the observable
+    # flipped, about as often as the raw observable flip rate.
+    task = sinter.Task(circuit=surface_code())
+    shots = 20_000
+    errors = logical_errors(GraphSimSampler(decoder), task, shots)
+    _, obs = (
+        graphsim.Circuit(str(task.circuit))
+        .compile_detector_sampler(seed=1)
+        .sample(shots, separate_observables=True)
+    )
+    expected = obs.any(axis=1).sum()
+    assert abs(errors - expected) <= 5 * np.sqrt(2 * expected)
+
+
+def test_graphsim_decoders_names():
+    decoders = graphsim_decoders(
+        ["pymatching", "vacuous"], extra={"zero": ZeroDecoder()}
+    )
+    assert set(decoders) == {"graphsim+pymatching", "graphsim+vacuous", "graphsim+zero"}
+    assert all(isinstance(d, sinter.Sampler) for d in decoders.values())
+
+
+def test_unknown_decoder():
+    with pytest.raises(ValueError, match="Unknown sinter decoder"):
+        GraphSimSampler("not_a_decoder")
+    with pytest.raises(TypeError):
+        GraphSimSampler(3)
+
+
+def test_counts_and_postselection():
+    circuit = surface_code(0.02)
+    task = sinter.Task(
+        circuit=circuit,
+        postselection_mask=np.packbits(
+            np.arange(circuit.num_detectors) < 4, bitorder="little"
+        ),
+    )
+    sampler = GraphSimSampler(
+        "pymatching", count_detection_events=True, count_observable_error_combos=True
+    )
+    stats = sampler.compiled_sampler_for_task(task).sample(5000)
+    assert stats.shots == 5000
+    assert 0 < stats.discards < 5000
+    assert stats.custom_counts["detectors_checked"] == 5000 * circuit.num_detectors
+    assert stats.custom_counts["detection_events"] > 0
+    assert (
+        sum(
+            v
+            for k, v in stats.custom_counts.items()
+            if k.startswith("obs_mistake_mask=")
+        )
+        == stats.errors
+    )
+
+
+def test_collect_with_workers():
+    # sinter sends the sampler to worker processes, so it must pickle.
+    stats = sinter.collect(
+        num_workers=2,
+        tasks=[sinter.Task(circuit=surface_code(), json_metadata={"d": 3})],
+        decoders=["graphsim+pymatching"],
+        custom_decoders=graphsim_decoders(),
+        max_shots=20_000,
+    )
+    assert len(stats) == 1
+    assert stats[0].decoder == "graphsim+pymatching"
+    assert stats[0].shots >= 20_000
+    assert 0 < stats[0].errors < stats[0].shots / 10

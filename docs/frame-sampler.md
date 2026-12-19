@@ -95,6 +95,84 @@ The samplers make different draws from {meth}`~graphsim.Circuit.simulate_shot`.
 The distribution is the same, but row $k$ of `compile_sampler(seed=s)` is not
 the record of `simulate_shot(seed=k)`.
 
+## Decoding with sinter
+
+{mod}`graphsim.sinter` plugs the detector sampler into
+[sinter](https://pypi.org/project/sinter/), Stim's tool for collecting
+logical error rates. Install it with `pip install graphstatesim[sinter]`,
+which also installs pymatching.
+
+`GraphSimSampler(decoder)` is a `sinter.Sampler`. It samples detection events
+with GraphSim, then decodes them with any sinter decoder. That can be one of
+sinter's built-in decoders by name, such as `"pymatching"`, or any object
+that implements `sinter.Decoder`. The decoder sees only the circuit's
+detector error model (built by Stim from the same circuit) and the detection
+events, just as with sinter's own sampler. `graphsim_decoders()` gives the
+samplers under names that tasks can pick:
+
+```python
+>>> import sinter
+>>> import stim
+>>> from graphsim.sinter import GraphSimSampler, graphsim_decoders
+
+>>> circuit = stim.Circuit.generated(
+...     "surface_code:rotated_memory_x",
+...     distance=3,
+...     rounds=3,
+...     after_clifford_depolarization=0.005,
+... )
+>>> stats = sinter.collect(
+...     num_workers=2,
+...     tasks=[sinter.Task(circuit=circuit)],
+...     decoders=["graphsim+pymatching"],
+...     custom_decoders=graphsim_decoders(),
+...     max_shots=10_000,
+... )
+>>> stats[0].decoder
+'graphsim+pymatching'
+>>> stats[0].shots >= 10_000
+True
+```
+
+From the command line:
+
+```console
+sinter collect --circuits d3.stim --decoders graphsim+pymatching \
+    --custom_decoders_module_function graphsim.sinter:graphsim_decoders \
+    --processes 4 --max_shots 1000000 --save_resume_filepath stats.csv
+```
+
+Other decoders need no change to GraphSim. Pass a built-in decoder's name, or
+your own `sinter.Decoder`:
+
+```python
+>>> decoders = graphsim_decoders(
+...     ["pymatching", "fusion_blossom"],
+...     extra={"mine": sinter.BUILT_IN_DECODERS["vacuous"]},  # your decoder here
+... )
+>>> sorted(decoders)
+['graphsim+fusion_blossom', 'graphsim+mine', 'graphsim+pymatching']
+```
+
+A decoder may implement either `compile_decoder_for_dem` or
+`decode_via_files`. Both work. Postselection and sinter's
+`count_detection_events` and `count_observable_error_combos` work as they do
+in sinter.
+
+These are logical error rates from `sinter.collect`, with 4,000,000 shots for
+each sampler, for rotated surface codes with every noise parameter of
+`stim.Circuit.generated` set to $p$ and decoded with pymatching:
+
+| Code | $p$ | GraphSim + pymatching | Stim + pymatching |
+|---|---|---|---|
+| d = 3, 3 rounds | 0.003 | 0.00747 ± 0.00004 | 0.00741 ± 0.00004 |
+| d = 3, 3 rounds | 0.006 | 0.02684 ± 0.00008 | 0.02678 ± 0.00008 |
+| d = 5, 5 rounds | 0.003 | 0.00376 ± 0.00003 | 0.00376 ± 0.00003 |
+| d = 5, 5 rounds | 0.006 | 0.02631 ± 0.00008 | 0.02644 ± 0.00008 |
+
+Every pair agrees within 1.2 standard errors. With pymatching, decoding takes
+most of the time, so both run at the same speed.
+
 ## Checked against exact simulation and Stim
 
 `tests/test_frame_sampler.py` compares the samplers with exact per-shot
