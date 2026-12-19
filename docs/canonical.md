@@ -6,9 +6,8 @@ changes the graph without changing the state, and which description GraphSim
 ends up storing depends on the order of the operations. So two registers can
 hold the same state and look different.
 
-Hsieh, Lim and Wang ([arXiv:2109.10210](https://arxiv.org/abs/2109.10210),
-Section III) define a *canonical form*: one description per state. GraphSim
-can rewrite any register into it, which makes states easy to compare, count
+{cite:t}`hu2022` (Section III) define a *canonical form*: one description
+per state. GraphSim can rewrite any register into it, which makes states easy to compare, count
 and draw.
 
 ## The forms
@@ -40,8 +39,8 @@ edges and the same VOPs. The number of $H$'s is also fixed by the state: a
 state with $k$ $H$'s in reduced form has $2^{n-k}$ nonzero amplitudes in the
 computational basis (Lemma III.3).
 
-Both forms can be drawn as stabilizer graphs in the notation of Elliott,
-Eastin and Caves: $H$ is a hollow node, $S$ a loop and $Z$ a minus sign.
+Both forms can be drawn as stabilizer graphs in the notation of
+{cite:t}`elliott2008`: $H$ is a hollow node, $S$ a loop and $Z$ a minus sign.
 
 ## Using them
 
