@@ -358,8 +358,48 @@ for (const bad of ["NOT_A_GATE 0", "CX 0", "MPP X0*Z0", "X_ERROR(2) 0", "REPEAT 
 }
 check(gs.supported_gates().includes("HERALDED_PAULI_CHANNEL_1"), "supported_gates is missing gates");
 
+// Classical feedback: the second qubit copies the first one's outcome.
+{
+  const c = new gs.Circuit("H 0\nM 0\nCX rec[-1] 1\nM 1");
+  for (let seed = 0; seed < 8; seed++) {
+    const shot = c.simulate_shot(seed);
+    const m = shot.measurements;
+    check(m[0] === m[1], `feedback: ${JSON.stringify(m)}`);
+    shot.delete();
+  }
+  c.delete();
+}
+
+// GraphCode: the [[5,1,3]] graph code, a 5-cycle with an input joined to every vertex.
+{
+  const reg = new gs.GraphRegister(6);
+  for (let v = 0; v < 6; v++) reg.H(v);
+  for (let i = 0; i < 5; i++) {
+    reg.CZ(i, (i + 1) % 5);
+    reg.CZ(5, i);
+  }
+  const code = new gs.GraphCode(reg, [5]);
+  check(code.n() === 5 && code.k() === 1, `GraphCode n, k: ${code.n()}, ${code.k()}`);
+  check(JSON.stringify(code.inputs()) === "[5]" && JSON.stringify(code.qubits()) === "[0,1,2,3,4]", "GraphCode qubits");
+  check(code.stabilizers().length === 4 && code.logical_x().length === 1, "GraphCode operators");
+  check(code.distance() === 3 && code.distance(2) === null, `GraphCode distance ${code.distance()}`);
+  const w = code.min_weight_logical();
+  check(w.replace(/[+I]/g, "").length === 3, `GraphCode min_weight_logical ${w}`);
+  const enc = code.encoder_circuit();
+  check(enc.str().includes("MX 5") && enc.str().includes("rec[-1]"), `encoder ${enc.str()}`);
+  enc.delete();
+  code.delete();
+  try {
+    new gs.GraphCode(reg, [7]).delete();
+    check(false, "expected an error for an out-of-range input");
+  } catch (e) {
+    check(e instanceof Error && /out of range/.test(e.message), `expected an Error, got ${e}`);
+  }
+  reg.delete();
+}
+
 if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);
 }
-console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit checks passed`);
+console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit and GraphCode checks passed`);

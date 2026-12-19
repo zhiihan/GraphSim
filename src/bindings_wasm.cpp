@@ -12,6 +12,11 @@
 // method returning a new GraphRegister to delete(), and detector samples take
 // an options object {append_observables, separate_observables}.
 //
+// GraphCode mirrors graphsim.GraphCode: new GraphCode(register, inputs), with
+// distance(maxWeight) and min_weight_logical(maxWeight) returning null when
+// the distance exceeds maxWeight, and encoder_circuit() a new Circuit to
+// delete(); n, k, inputs and qubits are methods.
+//
 // Built by wasm/build.sh. GPL-2.0-or-later, like the rest of GraphSim.
 
 #include <emscripten/bind.h>
@@ -19,10 +24,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "circuit.h"
+#include "graphcode.h"
 #include "graphsim.h"
 #include "loccliff.h"
 #include "stabilizer.h"
@@ -330,6 +337,51 @@ struct CircuitJS {
     }
 };
 
+struct GraphCodeJS {
+    graphsim::GraphCode code;
+
+    static graphsim::GraphCode make(const Register &reg, const val &inputs) {
+        if (!inputs.isArray()) throw_js("inputs must be an array of vertex indices");
+        std::vector<VertexIndex> ins;
+        unsigned len = inputs["length"].as<unsigned>();
+        for (unsigned i = 0; i < len; i++) {
+            double v = inputs[i].as<double>();
+            if (!(v >= 0) || v != std::floor(v)) throw_js("inputs must be non-negative integers");
+            ins.push_back((VertexIndex)v);
+        }
+        return js_errors([&] { return graphsim::GraphCode(reg.gr, ins); });
+    }
+    GraphCodeJS(const Register &reg, const val &inputs) : code(make(reg, inputs)) {}
+
+    static std::optional<size_t> max_weight(const val &w) {
+        if (w.isUndefined() || w.isNull()) return std::nullopt;
+        return (size_t)js_seed(w.as<double>());
+    }
+    double n() const { return (double)code.n(); }
+    double k() const { return (double)code.k(); }
+    val inputs() const { return to_js_array(std::vector<double>(code.inputs().begin(), code.inputs().end())); }
+    val qubits() const { return to_js_array(std::vector<double>(code.qubits().begin(), code.qubits().end())); }
+    val stabilizers() const { return to_js_array(code.stabilizers()); }
+    val logical_x() const { return to_js_array(code.logical_x()); }
+    val logical_z() const { return to_js_array(code.logical_z()); }
+    val distance_with(const val &w) const {
+        auto d = code.distance(max_weight(w));
+        return d ? val((double)*d) : val::null();
+    }
+    val distance() const { return distance_with(val::undefined()); }
+    val min_weight_logical_with(const val &w) const {
+        auto p = code.min_weight_logical(max_weight(w));
+        return p ? val(*p) : val::null();
+    }
+    val min_weight_logical() const { return min_weight_logical_with(val::undefined()); }
+    CircuitJS *encoder_circuit() const {
+        CircuitJS *out = new CircuitJS();
+        out->c = code.encoder_circuit();
+        return out;
+    }
+    Register *reg() const { return new Register(code.graph_register()); }
+};
+
 val supported_gates_js() { return to_js_array(graphsim::supported_gate_names()); }
 
 } // namespace
@@ -408,4 +460,20 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("compile_detector_sampler", &CircuitJS::compile_detector_sampler, emscripten::allow_raw_pointers())
         .function("compile_detector_sampler", &CircuitJS::compile_detector_sampler_seeded,
                   emscripten::allow_raw_pointers());
+
+    emscripten::class_<GraphCodeJS>("GraphCode")
+        .constructor<const Register &, const val &>()
+        .function("n", &GraphCodeJS::n)
+        .function("k", &GraphCodeJS::k)
+        .function("inputs", &GraphCodeJS::inputs)
+        .function("qubits", &GraphCodeJS::qubits)
+        .function("register", &GraphCodeJS::reg, emscripten::allow_raw_pointers())
+        .function("stabilizers", &GraphCodeJS::stabilizers)
+        .function("logical_x", &GraphCodeJS::logical_x)
+        .function("logical_z", &GraphCodeJS::logical_z)
+        .function("distance", &GraphCodeJS::distance)
+        .function("distance", &GraphCodeJS::distance_with)
+        .function("min_weight_logical", &GraphCodeJS::min_weight_logical)
+        .function("min_weight_logical", &GraphCodeJS::min_weight_logical_with)
+        .function("encoder_circuit", &GraphCodeJS::encoder_circuit, emscripten::allow_raw_pointers());
 }
