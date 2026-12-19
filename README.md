@@ -114,7 +114,11 @@ printed under their canonical names. Other Stim instructions are rejected with
 an error, as are `MPP` products that repeat a qubit. The samplers are
 Pauli-frame samplers like Stim's: one noiseless GraphSim shot as a reference,
 then bit-packed Pauli frames for the shots, at about Stim's speed. A seed gives
-the same samples on every machine and for any batch size.
+the same samples on every machine and for any batch size. To decode with
+[sinter](https://pypi.org/project/sinter/) and pymatching, fusion-blossom or
+any other sinter decoder, install `graphstatesim[sinter]` and use the
+`graphsim_sinter` package (`GraphSimSampler`, `graphsim_decoders`, and
+`adaptive_collect`, a sinter.collect alternative with progress bars).
 
 The WebAssembly module has the same `Circuit` class. Optional arguments are
 positional (`simulate_shot(seed)`, `compile_sampler(seed)`), and

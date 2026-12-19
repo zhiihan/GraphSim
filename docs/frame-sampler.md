@@ -95,6 +95,162 @@ The samplers make different draws from {meth}`~graphsim.Circuit.simulate_shot`.
 The distribution is the same, but row $k$ of `compile_sampler(seed=s)` is not
 the record of `simulate_shot(seed=k)`.
 
+## Decoding with sinter
+
+[Sinter](https://pypi.org/project/sinter/), Stim's tool for collecting
+logical error rates, samples with Stim by default. The optional
+`graphsim_sinter` package samples with GraphSim instead and decodes with any
+sinter decoder. Install it with the `sinter` extra, which also brings sinter,
+Stim, pymatching and rich:
+
+```bash
+pip install "graphstatesim[sinter]"
+```
+
+`graphsim_sinter` is a package next to `graphsim`, not inside it, so
+`import graphsim` never needs sinter. It has three pieces:
+
+- `GraphSimSampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
+  detection events with {meth}`~graphsim.Circuit.compile_detector_sampler`
+  and hands them to the decoder, which sees only the detector error model
+  (built by Stim from the same circuit) and the detection events, as with
+  sinter's own sampler. The decoder is any name in
+  `sinter.BUILT_IN_DECODERS` (`"pymatching"`, `"fusion_blossom"`, ...) or
+  your own `sinter.Decoder`.
+- `graphsim_decoders(["pymatching", "fusion_blossom"])` names those samplers
+  `"graphsim+pymatching"` and so on, for `sinter.collect` and sinter's command
+  line (`--custom_decoders_module_function graphsim_sinter:graphsim_decoders`).
+- `adaptive_collect(tasks, decoders=[...])` is a drop-in alternative to
+  `sinter.collect` with progress bars, described below.
+
+Postselection, discards, sinter's custom counts and decoders that only
+implement `decode_via_files` all work.
+
+```python
+>>> import sinter
+>>> import stim
+>>> from graphsim_sinter import GraphSimSampler, graphsim_decoders
+
+>>> circuit = stim.Circuit.generated(
+...     "surface_code:rotated_memory_x",
+...     distance=3,
+...     rounds=3,
+...     after_clifford_depolarization=0.005,
+... )
+>>> task = sinter.Task(circuit=circuit, json_metadata={"d": 3})
+>>> stats = GraphSimSampler("pymatching").compiled_sampler_for_task(task).sample(10_000)
+>>> stats.shots
+10000
+>>> 0 < stats.errors < 1000
+True
+
+>>> stats = sinter.collect(
+...     num_workers=2,
+...     tasks=[task],
+...     decoders=["graphsim+pymatching"],
+...     custom_decoders=graphsim_decoders(["pymatching"]),
+...     max_shots=10_000,
+... )
+>>> stats[0].decoder
+'graphsim+pymatching'
+```
+
+A decoder of your own goes in the same way, as
+`GraphSimSampler(MyDecoder())` or `graphsim_decoders(extra={"mine": MyDecoder()})`.
+Sinter runs the samplers in worker processes, which import them, so define
+`MyDecoder` in a module rather than in the script or notebook you run, and
+start the collection under `if __name__ == "__main__":`.
+
+### Adaptive collection with progress bars
+
+`sinter.collect` gives each worker one task at a time. `adaptive_collect`
+hands out short batches (about `batch_seconds` of work each) instead, always
+to the task with the most estimated work left per worker already on it.
+Workers move between tasks, the slow tasks get the most of them, and all
+tasks tend to finish together. It takes the same
+tasks and limits, samples every task with GraphSim and returns
+`sinter.TaskStats`, with the decoder recorded as `"graphsim+<name>"`.
+
+This script sweeps rotated surface codes of distance 3, 5 and 7, saves the
+stats in `sinter_threshold.csv` and prints the logical error rates. Save it
+as a file and run it with `python`: the worker processes import it, so it
+can't run from a notebook cell. Add `"fusion_blossom"` (with
+`pip install fusion-blossom`) or your own decoder to `decoders` to compare
+decoders.
+
+% skip: next
+
+```python
+import sinter
+import stim
+
+from graphsim_sinter import adaptive_collect
+
+
+def tasks():
+    for d in (3, 5, 7):
+        for p in (0.002, 0.004, 0.006, 0.008):
+            circuit = stim.Circuit.generated(
+                "surface_code:rotated_memory_x",
+                distance=d,
+                rounds=d,
+                after_clifford_depolarization=p,
+                before_measure_flip_probability=p,
+                after_reset_flip_probability=p,
+                before_round_data_depolarization=p,
+            )
+            yield sinter.Task(circuit=circuit, json_metadata={"d": d, "p": p})
+
+
+if __name__ == "__main__":  # worker processes import this file too
+    stats = adaptive_collect(
+        list(tasks()),
+        decoders=["pymatching"],
+        max_shots=1_000_000,
+        max_errors=2_000,
+        checkpoint_path="sinter_threshold.csv",
+    )
+    for s in stats:
+        d, p = s.json_metadata["d"], s.json_metadata["p"]
+        print(f"d={d} p={p:.3f} {s.decoder:20} {s.errors:5} / {s.shots:8} = {s.errors / s.shots:.5f}")
+```
+
+`sinter plot --in sinter_threshold.csv --x_func "metadata['p']" --group_func "metadata['d']"`
+then plots the threshold.
+
+While it runs, it shows a live table, with column colours from btop's
+panels: a row for all tasks, then one for each unfinished task. Each row has
+`d` from the task's `json_metadata` (blank if it has none), a bar, `x3` when three workers share the task, logical errors,
+shots taken (`total`), time left, speed, and the rest of the task's `json_metadata`,
+plus the decoder when there is more than one. A task's row goes away when
+it finishes. The table follows the terminal's width, and its columns only
+grow, so numbers stay put. A task's speed is that of one worker on it, and
+its time left assumes the workers on it now; the top row has the speed of
+the whole run. A bar counts shots against an estimated total, so a task that
+stops at `max_errors` fills its bar as it finishes.
+
+![adaptive_collect progress bars](images/frame-sampler/adaptive-progress.svg)
+
+The checkpoint is a sinter CSV, rewritten after every batch. Run the same
+call again and it resumes from the totals there, and `sinter plot` and
+`sinter.read_stats_from_csv_files` read it as they are. `seed` gives each
+worker and task its own stream, but batches depend on timing, so a run is
+not repeatable shot for shot.
+
+These are logical error rates from `sinter.collect`, with 4,000,000 shots for
+each sampler, for rotated surface codes with every noise parameter of
+`stim.Circuit.generated` set to $p$ and decoded with pymatching:
+
+| Code | $p$ | GraphSim + pymatching | Stim + pymatching |
+|---|---|---|---|
+| d = 3, 3 rounds | 0.003 | 0.00747 ± 0.00004 | 0.00741 ± 0.00004 |
+| d = 3, 3 rounds | 0.006 | 0.02684 ± 0.00008 | 0.02678 ± 0.00008 |
+| d = 5, 5 rounds | 0.003 | 0.00376 ± 0.00003 | 0.00376 ± 0.00003 |
+| d = 5, 5 rounds | 0.006 | 0.02631 ± 0.00008 | 0.02644 ± 0.00008 |
+
+Every pair agrees within 1.2 standard errors. With pymatching, decoding takes
+most of the time, so both run at the same speed.
+
 ## Checked against exact simulation and Stim
 
 `tests/test_frame_sampler.py` compares the samplers with exact per-shot
