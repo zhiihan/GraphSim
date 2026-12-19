@@ -292,11 +292,27 @@ def test_adaptive_collect_progress_bars():
         lines = console.export_text().splitlines()
         assert max(len(line) for line in lines) <= width
         header = lines[0].split()
-        assert header == ["d", "p", "progress", "shots", "errors", "shots/s", "eta"]
-        assert lines[1].split()[1] == "all" and "1,400/4,000" in lines[1]
+        assert header == [
+            "d",
+            "p",
+            "progress",
+            "shots",
+            "total",
+            "errors",
+            "shots/s",
+            "eta",
+        ]
+        assert lines[1].split()[1] == "all" and lines[1].split()[-5:-3] == [
+            "1,400",
+            "4,000",
+        ]
         # d=3, p=0.004: 400 of 1,000 shots, 7 errors, 3 workers.
         assert lines[2].split()[1:3] == ["3", "0.004"]
-        assert "x3" in lines[2] and "400/1,000" in lines[2] and " 7 " in lines[2]
+        assert (
+            "x3" in lines[2]
+            and lines[2].split()[-5:-3] == ["400", "1,000"]
+            and " 7 " in lines[2]
+        )
         # The finished task (d=3, p=0.008) has no row.
         assert len(lines) == 5
         assert not any("0.008" in line and " 3 " in line[:6] for line in lines)

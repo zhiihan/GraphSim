@@ -192,7 +192,7 @@ While it runs, it shows a live table, with column colours from btop's panels: a 
 for all tasks, then one for each unfinished task, with a column for each
 `json_metadata` key (`d`, `p`, ...), the decoder when there is more than
 one, a bar, `x3` when three workers share the task, shots done out of the
-estimated total, logical errors, speed and time left. A task's row goes away
+estimated total (separate `shots` and `total` columns), logical errors, speed and time left. Columns only grow, so numbers stay put. A task's row goes away
 when it finishes, and the table follows the terminal's width. A task's speed
 is that of one worker on it, and its time left assumes the workers on it
 now; the top row has the speed of the whole run. A task that stops at

@@ -340,6 +340,7 @@ _THEME = {
     "header": "bold #eeeeee",
     "label": "#cccccc",
     "shots": "#50f095",  # cpu panel green
+    "total": "#3d9a6a",
     "errors": "#e8555a",  # proc panel red
     "speed": "#dcd179",  # mem panel yellow
     "eta": "#8f87e8",  # net panel violet
@@ -402,6 +403,7 @@ class _Bars:
             Spinner("dots", style=_THEME["spinner"]) for _ in range(len(states) + 1)
         ]
         self.finished = False
+        self.widths: dict[Any, int] = {}
         self.live = Live(
             get_renderable=self.render,
             console=console,
@@ -468,6 +470,7 @@ class _Bars:
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
         table.add_column("", width=3, no_wrap=True, style=_THEME["workers"])
         table.add_column("shots", justify="right", no_wrap=True, style=_THEME["shots"])
+        table.add_column("total", justify="right", no_wrap=True, style=_THEME["total"])
         table.add_column(
             "errors", justify="right", no_wrap=True, style=_THEME["errors"]
         )
@@ -500,7 +503,8 @@ class _Bars:
             *first,
             _bar(done / total if total else 1.0),
             f"x{busy}" if busy > 1 else "",
-            f"{done:,}/{total:,}",
+            f"{done:,}",
+            f"{total:,}",
             f"{sum(s.errors for s in self.states):,}",
             f"{run_shots / elapsed:,.0f}" if run_shots and elapsed > 0 else "?",
             _hms(0.0 if all_done else eta),
@@ -520,11 +524,21 @@ class _Bars:
                 *cells,
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
-                f"{v['shots']:,}/{v['total']:,}",
+                f"{v['shots']:,}",
+                f"{v['total']:,}",
                 f"{v['errors']:,}",
                 f"{v['rate']:,.0f}" if v["rate"] else "?",
                 _hms(v["eta"]),
             )
+        # Columns only grow, so numbers don't jump left and right.
+        for column in table.columns:
+            if column.ratio or column.width:
+                continue
+            cells = [len(c) if isinstance(c, str) else 0 for c in column._cells]
+            width = max([len(str(column.header)), *cells])
+            key = column.header or id(column)
+            self.widths[key] = max(self.widths.get(key, 0), width)
+            column.min_width = self.widths[key]
         return table
 
 
