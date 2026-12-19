@@ -1,36 +1,162 @@
 # Graph codes
 
 `graphsim.GraphCode` turns a register into a quantum error-correcting code.
-Mark $k$ of its $n + k$ vertices as *inputs*; the other $n$ are the *code
-qubits*. This is the construction of Schlingemann and Werner
+Mark $k$ of its $n + k$ vertices as *inputs*, one per logical qubit; the other
+$n$ are the *code qubits*. This is the construction of Schlingemann and Werner
 ([quant-ph/0012111](https://arxiv.org/abs/quant-ph/0012111)): a graph with
-input vertices defines an $[[n, k]]$ code.
+input vertices defines an $[[n, k, d]]$ code.
+
+## Using GraphCode
+
+### 1. Build a register and choose the inputs
+
+Make the graph state as usual (`H` on every vertex for $|+\rangle$, then a
+`CZ` per edge), then pass the input vertices. Here a 5-cycle with one input
+joined to every vertex gives the $[[5, 1, 3]]$ code:
 
 ```python
 import graphsim
 
-# The [[5,1,3]] code: a 5-cycle, and an input vertex joined to every vertex.
 reg = graphsim.GraphRegister(6)
 for v in range(6):
     reg.H(v)  # |+>
 for i in range(5):
-    reg.CZ(i, (i + 1) % 5)
-    reg.CZ(5, i)
+    reg.CZ(i, (i + 1) % 5)  # the 5-cycle
+    reg.CZ(5, i)            # input 5, joined to every vertex
 
 code = graphsim.GraphCode(reg, inputs=[5])
-code.n, code.k          # (5, 1)
-code.qubits             # [0, 1, 2, 3, 4]
-code.stabilizers()      # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
-code.logical_x()        # ['-IIYZY']
-code.logical_z()        # ['+IIZXZ']
-code.distance()         # 3
-code.min_weight_logical()  # '+IZIXX'
-print(code.encoder_circuit())
 ```
 
+`GraphCode` copies the register, so changing `reg` afterwards doesn't change
+the code (`code.register` returns a copy of the one it was made from).
+
+The inputs must be maximally entangled with the code qubits; otherwise no code
+exists and `GraphCode` raises `ValueError`, naming a stabilizer that lives on
+the inputs alone. Typical causes are an isolated input, or two inputs whose
+only neighbor is the same vertex:
+
+```python
+lonely = graphsim.GraphRegister(3)
+for v in range(3):
+    lonely.H(v)
+lonely.CZ(0, 1)
+graphsim.GraphCode(lonely, [2])
+# ValueError: The inputs 2 are not maximally entangled with the code qubits, ...
+# The state has the stabilizer +X on inputs 2 alone.
+```
+
+It also raises `ValueError` when there are no inputs, an input is repeated or
+out of range, or every vertex is an input.
+
+### 2. Read off the code
+
 Pauli strings are over the code qubits, in the order of `code.qubits`, with a
-sign, like `GraphRegister.stabilizer_list()`. `GraphCode` copies the register,
-so changing the register afterwards doesn't change the code.
+sign, like `GraphRegister.stabilizer_list()`.
+
+```python
+code.n, code.k              # (5, 1)
+code.inputs                 # [5]
+code.qubits                 # [0, 1, 2, 3, 4]
+code.stabilizers()          # ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
+code.logical_x()            # ['-IIYZY']
+code.logical_z()            # ['+IIZXZ']
+```
+
+- `stabilizers()` gives $n - k$ independent generators in canonical (reduced
+  row echelon) form, so two registers that define the same code give the
+  same list.
+- `logical_x()[i]` and `logical_z()[i]` belong to logical qubit $i$, the one
+  on `inputs[i]`. They anticommute with each other, commute with every
+  other logical operator and every stabilizer, and carry their signs.
+
+### 3. Distance
+
+```python
+code.distance()                  # 3
+code.min_weight_logical()        # '+IZIXX', a logical operator of weight 3
+code.distance(max_weight=2)      # None: every logical operator is heavier
+code.min_weight_logical(max_weight=2)  # None
+```
+
+The distance is exact (the Distance section below says how it is found).
+It is fast for codes up to a few dozen qubits, and for larger codes when the
+distance is small. On a large code, `max_weight` bounds the search: the call
+returns `None` as soon as it knows the distance is larger.
+
+### 4. Encode and simulate
+
+`encoder_circuit()` returns a `graphsim.Circuit`, which is also valid Stim.
+Logical qubit $i$ starts on qubit `inputs[i]`. Prepare the state to encode
+there, add the encoder, and carry on as with any circuit: add noise,
+measurements, detectors, or hand it to Stim.
+
+```python
+c = graphsim.Circuit("H 5")          # the logical |+> on input 5
+c += code.encoder_circuit()          # CZs, MX 5, then feedback such as CZ rec[-1] 2
+c.append("DEPOLARIZE1", code.qubits, 0.01)
+shot = c.simulate_shot(1)            # the encoded state is in shot.register
+
+import stim
+stim.Circuit(str(c))                 # the same circuit in Stim
+```
+
+After the encoder, the inputs have been measured in $X$ and the code qubits
+hold the encoded state: $X_i$ and $Z_i$ of the state you prepared have become
+`logical_x()[i]` and `logical_z()[i]`. To measure a logical operator, use
+`MPP` with it, e.g. `MPP Z2*X3*Z4` for `+IIZXZ`.
+
+### 5. Load a code you already have
+
+Any stabilizer state works as the register, VOPs included, so any stabilizer
+code can be loaded: prepare the state in which each logical qubit is
+Bell-paired with a reference qubit, $(I \otimes E)|\Phi^+\rangle$, and mark the
+reference qubits as inputs. With Stim, that state comes straight from the
+code's stabilizers and logical operators:
+
+```python
+import stim
+
+def register_for_code(stabilizers, logical_x, logical_z):
+    """(I ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
+    n, k = len(stim.PauliString(stabilizers[0])), len(logical_x)
+    gens = [stim.PauliString(s) + stim.PauliString(k) for s in stabilizers]
+    for i in range(k):
+        for logical, letter in ((logical_x[i], "X"), (logical_z[i], "Z")):
+            g = stim.PauliString(logical) + stim.PauliString(k)
+            g[n + i] = letter  # X or Z on the reference qubit
+            gens.append(g)
+    circuit = stim.Tableau.from_stabilizers(gens).to_circuit()
+    reg = graphsim.Circuit(str(circuit)).simulate_shot(0).register
+    return reg, list(range(n, n + k))
+
+steane = ["XIXIXIX", "IXXIIXX", "IIIXXXX", "ZIZIZIZ", "IZZIIZZ", "IIIZZZZ"]
+reg, inputs = register_for_code(steane, ["XXXXXXX"], ["ZZZZZZZ"])
+code = graphsim.GraphCode(reg, inputs)
+code.n, code.k, code.distance()   # (7, 1, 3)
+reg.adjacency_list()               # the graph GraphSim found for it
+reg.vop_list()                     # and its VOPs
+```
+
+The register's graph and VOPs are then a graph-state form of the code, which
+you can look at, simplify with local complementations, or put in canonical
+form (`reg.canonical_form()`) without changing the code.
+
+### From JavaScript
+
+The WebAssembly module has the same class. `n()`, `k()`, `inputs()`,
+`qubits()` and `register()` are methods, `distance()` and
+`min_weight_logical()` return `null` above `maxWeight`, and the code and
+circuits it returns must be freed with `delete()`:
+
+```js
+const code = new gs.GraphCode(reg, [5]);
+code.n(), code.k(), code.distance();   // 5, 1, 3
+code.stabilizers();                    // ["+XIXZZ", ...]
+const enc = code.encoder_circuit();
+console.log(enc.str());
+enc.delete();
+code.delete();
+```
 
 ## How the code is read off the register
 
