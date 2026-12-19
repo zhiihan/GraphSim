@@ -39,8 +39,29 @@ edges and the same VOPs. The number of $H$'s is also fixed by the state: a
 state with $k$ $H$'s in reduced form has $2^{n-k}$ nonzero amplitudes in the
 computational basis (Lemma III.3).
 
-Both forms can be drawn as stabilizer graphs in the notation of
-{cite:t}`elliott2008`: $H$ is a hollow node, $S$ a loop and $Z$ a minus sign.
+### Relation to stabilizer graphs
+
+A reduced form is the same thing as a stabilizer graph of
+{cite:t}`elliott2008`, restricted so that no hollow node has a loop and no
+two hollow nodes share an edge. A stabilizer graph stands for $|+\rangle$ on
+every qubit, CZ on every edge, then $Z$ (a minus sign), $S$ (a loop) and $H$
+(a hollow node) on each qubit, in that order. That is the order of
+$C_i = c_i z_i$, so the translation is one to one:
+
+| Reduced form | Stabilizer graph |
+| --- | --- |
+| $c_i = H$ | hollow node |
+| $c_i = S$ | loop |
+| $z_i = Z$ | minus sign |
+| no edge between two $H$'s | no edge between two hollow nodes |
+
+Elliott, Eastin and Caves show that every stabilizer state has such a graph,
+and Hu and Khesin take the reduced form from them, together with the rule
+that removes an edge between two $H$'s (their Theorem III.11). What Hu and
+Khesin add is the canonical form. Elliott, Eastin and Caves allow many graphs
+for one state and give a test of whether two of them are equal; the index
+condition above picks exactly one. So every canonical form is a stabilizer
+graph, but most stabilizer graphs are not canonical.
 
 ## Using them
 
