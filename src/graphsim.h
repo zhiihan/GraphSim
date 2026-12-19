@@ -53,17 +53,13 @@ released under GPL.
 #include <vector>
 
 #include "loccliff.h"
+#include "neighborset.h"
 #include "stabilizer.h"
 
 #include <cstdlib>
 #include <cstring>
 
 using namespace std;
-
-/*! All vertices in a graph state are numbered beginning with 0. To specify
-auch an index, the type VertexIndex (which is just unsigned long) is always
-used */
-typedef unsigned long VertexIndex;
 
 /*! A GraphRegister object maintains a list of its vertices (qubits), each
 described by an object of the class QubitVertex described here.*/
@@ -72,8 +68,9 @@ struct QubitVertex {
     stems from the term 'byproduct operator' used for the similar concept in
     the one-way quantum computer.*/
     LocCliffOp byprod;
-    /*! neigbors is the adjacency list for this vertex */
-    unordered_set<VertexIndex> neighbors;
+    /*! neigbors is the adjacency list for this vertex: a hash set, or a
+    bitset once the vertex has many neighbors (see neighborset.h). */
+    NeighborSet neighbors;
     /*! Upon construction, a qubit vertex is initialised with the Hadamard
     operation as VOp, and with wmpty neighbor list. This makes it represent
     a |0>. */
@@ -148,8 +145,8 @@ class GraphRegister {
     int graph_Z_measure(VertexIndex v, int force = -1);
     int graph_Y_measure(VertexIndex v, int force = -1);
     int graph_X_measure(VertexIndex v, bool *determined = NULL, int force = -1);
-    void toggle_edges(const unordered_set<VertexIndex> vs1,
-                      const unordered_set<VertexIndex> vs2);
+    void toggle_edges(vector<VertexIndex> vs1, vector<VertexIndex> vs2);
+    void toggle_clique(const vector<VertexIndex> &vs);
     bool remove_byprod_op(VertexIndex v, VertexIndex use_not);
     void cphase_with_table(VertexIndex v1, VertexIndex v2);
     ConnectionInfo getConnectionInfo(VertexIndex v1, VertexIndex v2);
@@ -161,14 +158,13 @@ class GraphRegister {
 /*! As we often iterate over sublists of GraphRegister::vertices, this
 iterator typedef is a handy abbreviation. */
 typedef vector<QubitVertex>::iterator VertexIter;
-/*! Another iterator, this one for the adjacency lists QubitVertex::neigbors,
-and subsets. */
-typedef unordered_set<VertexIndex>::iterator VtxIdxIter;
+/*! Another iterator, this one for the adjacency lists QubitVertex::neigbors. */
+typedef NeighborSet::const_iterator VtxIdxIter;
 
 /*! A constant version of VertexIter */
 typedef vector<QubitVertex>::const_iterator VertexIterConst;
 /*! A constant version of VtxIdxIter */
-typedef unordered_set<VertexIndex>::const_iterator VtxIdxIterConst;
+typedef NeighborSet::const_iterator VtxIdxIterConst;
 
 /*! Apply the local (i.e. single-qubit) operation o on vertex v. */
 inline void GraphRegister::local_op(VertexIndex v, LocCliffOp o) {

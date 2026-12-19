@@ -7,12 +7,19 @@
 #include <random>
 #include <utility>
 #include <algorithm>
+#include <iterator>
 
 //! Lowest-numbered neighbor of a vertex, skipping 'avoid' if any other
 //! neighbor exists. Picking by index (instead of hash-set iteration order)
 //! makes the resulting graph the same on every platform and standard library.
-static VertexIndex lowest_neighbor(const unordered_set<VertexIndex> &nbs,
-                                   VertexIndex avoid) {
+static VertexIndex lowest_neighbor(const NeighborSet &nbs, VertexIndex avoid) {
+    if (nbs.is_dense()) {
+        // A bitset iterates in ascending order.
+        for (VertexIndex n : nbs) {
+            if (n != avoid) return n;
+        }
+        return avoid;
+    }
     VertexIndex best = 0;
     bool found = false;
     for (VertexIndex n : nbs) {
@@ -22,6 +29,18 @@ static VertexIndex lowest_neighbor(const unordered_set<VertexIndex> &nbs,
         }
     }
     return found ? best : avoid;
+}
+
+//! The elements of a neighbor set, in no particular order.
+static vector<VertexIndex> to_vector(const NeighborSet &nbs) {
+    return vector<VertexIndex>(nbs.begin(), nbs.end());
+}
+
+//! The elements of a neighbor set, in ascending order.
+static vector<VertexIndex> sorted_vector(const NeighborSet &nbs) {
+    vector<VertexIndex> v(nbs.begin(), nbs.end());
+    if (!nbs.is_dense()) std::sort(v.begin(), v.end());
+    return v;
 }
 
 //! Instantiate a quantum register with 'numQubits' qubits, initally all in
@@ -72,6 +91,8 @@ GraphRegister GraphRegister::merge(const GraphRegister &other) const {
             new_v.neighbors.insert(neighbor + offset);
         }
     }
+    // Dense rows are sized for the old number of qubits.
+    for (auto &v : result.vertices) v.neighbors.rebalance(result.vertices.size());
     return result;
 }
 
@@ -91,6 +112,8 @@ void GraphRegister::add_edge(VertexIndex v1, VertexIndex v2) {
     }
     vertices[v1].neighbors.insert(v2);
     vertices[v2].neighbors.insert(v1);
+    vertices[v1].neighbors.rebalance(vertices.size());
+    vertices[v2].neighbors.rebalance(vertices.size());
     // D cerr << "adding edge " << v1 << " - " << v2 << endl;
 }
 
@@ -104,6 +127,8 @@ void GraphRegister::del_edge(VertexIndex v1, VertexIndex v2) {
     }
     vertices[v1].neighbors.erase(v2);
     vertices[v2].neighbors.erase(v1);
+    vertices[v1].neighbors.rebalance(vertices.size());
+    vertices[v2].neighbors.rebalance(vertices.size());
 }
 
 //! Toggle an edge to the graph underlying the state.
@@ -118,6 +143,8 @@ void GraphRegister::toggle_edge(VertexIndex v1, VertexIndex v2) {
     int n1 = vertices[v1].neighbors.erase(v2);
     if (n1 == 1) {
         vertices[v2].neighbors.erase(v1);
+        vertices[v1].neighbors.rebalance(vertices.size());
+        vertices[v2].neighbors.rebalance(vertices.size());
     } else {
         assert(n1 == 0);
         add_edge(v1, v2);
@@ -249,8 +276,7 @@ void GraphRegister::cphase_with_table(VertexIndex v1, VertexIndex v2) {
 ConnectionInfo GraphRegister::getConnectionInfo(VertexIndex v1,
                                                 VertexIndex v2) {
     ConnectionInfo ci;
-    ci.wasEdge =
-        vertices[v1].neighbors.find(v2) != vertices[v1].neighbors.end();
+    ci.wasEdge = vertices[v1].neighbors.contains(v2);
     if (!ci.wasEdge) {
         ci.non1 = vertices[v1].neighbors.size() >= 1;
         ci.non2 = vertices[v2].neighbors.size() >= 1;
@@ -343,7 +369,8 @@ bool GraphRegister::cphase_fast(VertexIndex v1, VertexIndex v2) {
         return true;
     }
     // r is X or Y: CZ_{a,x} for every neighbor x of b (Z_a if x == a) ...
-    const unordered_set<VertexIndex> nb = vertices[b].neighbors;
+    const vector<VertexIndex> nb(vertices[b].neighbors.begin(),
+                                 vertices[b].neighbors.end());
     LocCliffOp d = lco_Id;
     for (VertexIndex x : nb) {
         if (x == a) {
@@ -374,40 +401,102 @@ void GraphRegister::cnot(VertexIndex vc, VertexIndex vt) {
     hadamard(vt);
 }
 
-//! This structure is needed only by toggle_edges
-struct Edge : public pair<VertexIndex, VertexIndex> {
-    Edge(const VertexIndex a, const VertexIndex b) {
-        if (a < b) {
-            first = a;
-            second = b;
-        } else {
-            first = b;
-            second = a;
+// Bulk edge toggles
+//
+// Local complementation and X/Y measurements toggle all edges inside a set
+// of vertices, or between two sets. Each affected row is updated on its own:
+// row u gets the set of u's partners toggled. A row stored as a bitset does
+// this with one XOR of the partners' bitset (see neighborset.h), so a local
+// complementation about a vertex of degree d costs d row XORs instead of
+// d(d-1)/2 edge toggles. Rows stored as hash sets toggle one by one, as before.
+
+//! Words a mask needs to cover the given rows, or 0 if none is a bitset
+//! (then no mask is needed).
+static size_t mask_words(const vector<QubitVertex> &vertices,
+                         const vector<VertexIndex> &rows) {
+    bool any_dense = false;
+    size_t words = 0;
+    for (VertexIndex u : rows) {
+        const NeighborSet &nb = vertices[u].neighbors;
+        if (nb.is_dense()) {
+            any_dense = true;
+            words = std::max(words, nb.num_words());
         }
     }
-};
+    if (!any_dense) return 0;
+    return std::max(words, bits::words_for(vertices.size()));
+}
 
-//! This structure is needed only by toggle_edges
-struct edge_hash {
-    size_t operator()(const Edge &e) const { return e.first << 16 ^ e.second; };
-};
+static vector<uint64_t> make_mask(const vector<VertexIndex> &vs, size_t words) {
+    vector<uint64_t> m(words, 0);
+    for (VertexIndex v : vs) {
+        m[v / bits::word_bits] |= uint64_t(1) << (v % bits::word_bits);
+    }
+    return m;
+}
+
+//! Toggle u's row with the vertices in 'partners' (as a list and, if the
+//! row is a bitset, as a mask), leaving out u itself.
+static void toggle_row(NeighborSet &row, VertexIndex u,
+                       const vector<VertexIndex> &partners,
+                       const vector<uint64_t> &mask) {
+    if (row.is_dense()) {
+        row.make_dense(mask.size());
+        row.xor_bits(mask);
+        row.erase(u); // the mask may contain u: no self-loops
+    } else {
+        for (VertexIndex w : partners) {
+            if (w != u) row.toggle(w);
+        }
+    }
+}
+
+//! Toggle every edge between two distinct vertices of vs (complement the
+//! subgraph induced by vs). vs must not repeat a vertex.
+void GraphRegister::toggle_clique(const vector<VertexIndex> &vs) {
+    if (vs.size() < 2) return;
+    size_t words = mask_words(vertices, vs);
+    vector<uint64_t> mask;
+    if (words) mask = make_mask(vs, words);
+    for (VertexIndex u : vs) toggle_row(vertices[u].neighbors, u, vs, mask);
+    for (VertexIndex u : vs) vertices[u].neighbors.rebalance(vertices.size());
+}
 
 //! Toggles the edges between the vertex sets vs1 and vs2.
-/*! The function takes extra care not to invert an edge twice. If vs1 and
-vs2 are disjunct, this cannot happen and we do not need the function.
-If vs1 == v2s, we can do without, too. */
-void GraphRegister::toggle_edges(const unordered_set<VertexIndex> vs1,
-                                 const unordered_set<VertexIndex> vs2) {
-    unordered_set<Edge, edge_hash> procd_edges;
-    for (VtxIdxIterConst i = vs1.begin(); i != vs1.end(); i++) {
-        for (VtxIdxIterConst j = vs2.begin(); j != vs2.end(); j++) {
-            if ((*i != *j) &&
-                (procd_edges.find(Edge(*i, *j)) == procd_edges.end())) {
-                procd_edges.insert(Edge(*i, *j));
-                toggle_edge(*i, *j);
-            }
+/*! That is, every edge {u, w} with u in vs1, w in vs2 and u != w, once, even
+if both ends are in both sets. */
+void GraphRegister::toggle_edges(vector<VertexIndex> vs1,
+                                 vector<VertexIndex> vs2) {
+    std::sort(vs1.begin(), vs1.end());
+    vs1.erase(std::unique(vs1.begin(), vs1.end()), vs1.end());
+    std::sort(vs2.begin(), vs2.end());
+    vs2.erase(std::unique(vs2.begin(), vs2.end()), vs2.end());
+    vector<VertexIndex> both;
+    std::set_union(vs1.begin(), vs1.end(), vs2.begin(), vs2.end(),
+                   std::back_inserter(both));
+    // u's partners are vs2 if u is in vs1, vs1 if u is in vs2, so the union
+    // if u is in both. That relation is symmetric, so each edge is toggled
+    // at both ends.
+    size_t words = mask_words(vertices, both);
+    vector<uint64_t> m1, m2, m12;
+    if (words) {
+        m1 = make_mask(vs1, words);
+        m2 = make_mask(vs2, words);
+        m12 = make_mask(both, words);
+    }
+    for (VertexIndex u : both) {
+        bool in1 = std::binary_search(vs1.begin(), vs1.end(), u);
+        bool in2 = std::binary_search(vs2.begin(), vs2.end(), u);
+        NeighborSet &row = vertices[u].neighbors;
+        if (in1 && in2) {
+            toggle_row(row, u, both, m12);
+        } else if (in1) {
+            toggle_row(row, u, vs2, m2);
+        } else {
+            toggle_row(row, u, vs1, m1);
         }
     }
+    for (VertexIndex u : both) vertices[u].neighbors.rebalance(vertices.size());
 }
 
 //! Measure the bare graph state in the Z basis.
@@ -418,8 +507,8 @@ int GraphRegister::graph_Z_measure(VertexIndex v, int force) {
     } else {
         res = force;
     }
-    unordered_set<VertexIndex> nbg = vertices[v].neighbors;
-    for (VtxIdxIter i = nbg.begin(); i != nbg.end(); i++) {
+    const vector<VertexIndex> nbg = to_vector(vertices[v].neighbors);
+    for (auto i = nbg.begin(); i != nbg.end(); i++) {
         del_edge(v, *i);
         if (res) {
             vertices[*i].byprod = vertices[*i].byprod * lco_Z;
@@ -441,22 +530,16 @@ int GraphRegister::graph_Y_measure(VertexIndex v, int force) {
     } else {
         res = force;
     }
-    unordered_set<VertexIndex> vnbg = vertices[v].neighbors;
-    for (VtxIdxIter i = vnbg.begin(); i != vnbg.end(); i++) {
+    vector<VertexIndex> vnbg = to_vector(vertices[v].neighbors);
+    for (auto i = vnbg.begin(); i != vnbg.end(); i++) {
         if (res) {
             vertices[*i].byprod = vertices[*i].byprod * lco_spiZ;
         } else {
             vertices[*i].byprod = vertices[*i].byprod * lco_smiZ;
         }
     }
-    vnbg.insert(v); // Now, vnbg is the set of v and its neighbours.
-    for (VtxIdxIter i = vnbg.begin(); i != vnbg.end(); i++) {
-        for (VtxIdxIter j = i; j != vnbg.end(); j++) {
-            if (i != j) {
-                toggle_edge(*i, *j);
-            }
-        }
-    }
+    vnbg.push_back(v); // Now, vnbg is the set of v and its neighbours.
+    toggle_clique(vnbg);
     if (!res) {
         // Messergebnis: +|0y>
         vertices[v].byprod = vertices[v].byprod * lco_S;
@@ -489,19 +572,17 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     VertexIndex vb = lowest_neighbor(vertices[v].neighbors, v);
     // D cerr << "vb = " << vb << endl;
     //  preparation step: store the neighborhood of v and vb
-    unordered_set<VertexIndex> vn = vertices[v].neighbors;
-    unordered_set<VertexIndex> vbn = vertices[vb].neighbors;
+    const vector<VertexIndex> vn = sorted_vector(vertices[v].neighbors);
+    const vector<VertexIndex> vbn = sorted_vector(vertices[vb].neighbors);
     // First, put the byproduct ops:
     if (!res) {
         // measured a |+>:
         // lco_spiY on vb
         vertices[vb].byprod = vertices[vb].byprod * lco_spiY;
         // Z on all in nbg(v) \ nbg(vb) \ {vb}
-        for (VtxIdxIter i = vertices[v].neighbors.begin();
-             i != vertices[v].neighbors.end(); i++) {
-            if (*i != vb && vertices[vb].neighbors.find(*i) ==
-                                vertices[vb].neighbors.end()) {
-                vertices[*i].byprod = vertices[*i].byprod * lco_Z;
+        for (VertexIndex i : vn) {
+            if (i != vb && !vertices[vb].neighbors.contains(i)) {
+                vertices[i].byprod = vertices[i].byprod * lco_Z;
             }
         }
     } else {
@@ -510,11 +591,9 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
         vertices[vb].byprod = vertices[vb].byprod * lco_smiY;
         vertices[v].byprod = vertices[v].byprod * lco_Z;
         // Z on all in nbg(vb) \ nbg(v) \ {v}
-        for (VtxIdxIter i = vertices[vb].neighbors.begin();
-             i != vertices[vb].neighbors.end(); i++) {
-            if (*i != v &&
-                vertices[v].neighbors.find(*i) == vertices[v].neighbors.end()) {
-                vertices[*i].byprod = vertices[*i].byprod * lco_Z;
+        for (VertexIndex i : vbn) {
+            if (i != v && !vertices[v].neighbors.contains(i)) {
+                vertices[i].byprod = vertices[i].byprod * lco_Z;
             }
         }
     }
@@ -523,27 +602,12 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     toggle_edges(vn, vbn);
     // STEP 2: complement with the complete subgraph induced by the
     // intersection of nbg(v) and nbg(vb):
-    // First, make the intersection
-    unordered_set<VertexIndex> isc;
-    for (VtxIdxIter i = vn.begin(); i != vn.end(); i++) {
-        if (vbn.find(*i) != vbn.end()) {
-            isc.insert(*i);
-        }
-    }
-    // Now, toggle the edges
-    for (VtxIdxIter i = isc.begin(); i != isc.end(); i++) {
-        for (VtxIdxIter j = i; j != isc.end(); j++) {
-            if (*i != *j) {
-                toggle_edge(*i, *j);
-            }
-        }
-    }
+    vector<VertexIndex> isc;
+    std::set_intersection(vn.begin(), vn.end(), vbn.begin(), vbn.end(),
+                          std::back_inserter(isc));
+    toggle_clique(isc);
     // STEP 3: Toggle all edges from vb to nbg(v) \ {vb}
-    for (VtxIdxIter i = vn.begin(); i != vn.end(); i++) {
-        if (*i != vb) {
-            toggle_edge(vb, *i);
-        }
-    }
+    toggle_edges(vector<VertexIndex>(1, vb), vn);
     return res;
 }
 
@@ -600,16 +664,11 @@ int GraphRegister::measure(VertexIndex v, LocCliffOp basis, bool *determined,
 the necessary correction to the VOps are applied. */
 void GraphRegister::invert_neighborhood(VertexIndex v) {
 // Invert the neighborhood:
-    unordered_set<VertexIndex> vn = vertices[v].neighbors;
-    for (VtxIdxIter i = vn.begin(); i != vn.end(); i++) {
-        for (VtxIdxIter j = i; j != vn.end(); j++) {
-            if (*i != *j) {
-                // cerr << "toggling " << *i << "," << *j << endl;
-                toggle_edge(*i, *j);
-            }
-        }
-        // and adjust the local Cliffords:
-        vertices[*i].byprod = vertices[*i].byprod * lco_spiZ.herm_adjoint();
+    const vector<VertexIndex> vn = to_vector(vertices[v].neighbors);
+    toggle_clique(vn);
+    // and adjust the local Cliffords:
+    for (VertexIndex i : vn) {
+        vertices[i].byprod = vertices[i].byprod * lco_spiZ.herm_adjoint();
     }
     // finally, adjust the local Clifford of v:
     vertices[v].byprod = vertices[v].byprod * lco_smiX.herm_adjoint();
@@ -617,14 +676,7 @@ void GraphRegister::invert_neighborhood(VertexIndex v) {
 
 //! Do local complementation about vertex v, only changing the edges (not local Cliffords).
 void GraphRegister::local_complementation(VertexIndex v) {
-    unordered_set<VertexIndex> vn = vertices[v].neighbors;
-    for (VtxIdxIter i = vn.begin(); i != vn.end(); i++) {
-        for (VtxIdxIter j = i; j != vn.end(); j++) {
-            if (*i != *j) {
-                toggle_edge(*i, *j);
-            }
-        }
-    }
+    toggle_clique(to_vector(vertices[v].neighbors));
 }
 
 //! Do neighborhood inversions to reduce the VOp of vertex v to the identity.
