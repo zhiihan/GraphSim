@@ -335,131 +335,227 @@ def _worker_loop(
 # ---- Progress bars -----------------------------------------------------------
 
 
-class _Bars:
-    """rich progress bars: one for all tasks, then one per unfinished task.
+# btop's default theme: the panel colours (cpu, mem, net, proc) and the
+# green-yellow-red meter gradient.
+_THEME = {
+    "header": "bold #eeeeee",
+    "label": "#cccccc",
+    "shots": "#50f095",  # cpu panel green
+    "errors": "#e8555a",  # proc panel red
+    "speed": "#dcd179",  # mem panel yellow
+    "eta": "#8f87e8",  # net panel violet
+    "workers": "#f2e266",
+    "spinner": "#50f095",
+    "done": "#50f095",
+    "track": "#3a3a3a",
+}
+_GRADIENT = [(0x50, 0xF0, 0x95), (0xF2, 0xE2, 0x66), (0xFA, 0x1E, 0x1E)]
 
-    Each bar counts shots against the task's estimated total (its shots so
-    far plus the estimate of what's left), so a task that stops at max_errors
-    still fills its bar when it finishes. A task's row is removed when it
-    finishes, and "xN" beside a bar means N workers are on that task.
+
+def _gradient(x: float) -> str:
+    """btop's meter colour at x in [0, 1]: green, then yellow, then red."""
+    x = min(max(x, 0.0), 1.0) * (len(_GRADIENT) - 1)
+    i = min(int(x), len(_GRADIENT) - 2)
+    t = x - i
+    a, b = _GRADIENT[i], _GRADIENT[i + 1]
+    r, g, bl = (round(a[k] + (b[k] - a[k]) * t) for k in range(3))
+    return f"#{r:02x}{g:02x}{bl:02x}"
+
+
+class _Meter:
+    """A bar that fills the width it is given, coloured like btop's meters."""
+
+    def __init__(self, fraction: float):
+        self.fraction = fraction
+
+    def __rich_console__(self, console, options):
+        from rich.segment import Segment
+        from rich.style import Style
+
+        width = max(1, options.max_width)
+        filled = round(self.fraction * width)
+        for i in range(width):
+            if i < filled:
+                yield Segment("■", Style(color=_gradient(i / max(1, width - 1))))
+            else:
+                yield Segment("■", Style(color=_THEME["track"]))
+
+    def __rich_measure__(self, console, options):
+        from rich.measure import Measurement
+
+        return Measurement(8, options.max_width)
+
+
+def _hms(seconds: float | None) -> str:
+    if seconds is None:
+        return "-:--:--"
+    minutes, sec = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{sec:02d}"
+
+
+def _metadata_keys(states: list[_TaskState]) -> list[str]:
+    preferred = ["d", "distance", "p", "noise", "rounds"]
+    keys: list[str] = []
+    for s in states:
+        if isinstance(s.task.json_metadata, dict):
+            keys += [k for k in s.task.json_metadata if k not in keys]
+    return [k for k in preferred if k in keys] + [k for k in keys if k not in preferred]
+
+
+class _Bars:
+    """A live table: a row for all tasks, then one per unfinished task.
+
+    Columns are the tasks' json_metadata keys (d, p, ...), the decoder when
+    there is more than one, a bar, "xN" when N workers share the task, shots
+    done out of the estimated total, logical errors, speed and time left. A
+    task's row goes away when it finishes. The table is laid out again at
+    every refresh, so it follows the terminal's width.
+
+    A bar counts shots against the task's estimated total (its shots so far
+    plus the estimate of what's left), so a task that stops at max_errors
+    still fills its bar when it finishes.
     """
 
     def __init__(
         self, states: list[_TaskState], num_workers: int = 1, console: Any = None
     ):
-        from rich.progress import (
-            BarColumn,
-            Progress,
-            ProgressColumn,
-            SpinnerColumn,
-            TextColumn,
-        )
-        from rich.text import Text
+        from rich.live import Live
+        from rich.spinner import Spinner
 
-        class Workers(ProgressColumn):
-            def render(self, task):
-                n = task.fields["workers"]
-                return Text(f"x{n}" if n > 1 else "", style="progress.elapsed")
-
-        class ShotsPerSecond(ProgressColumn):
-            def render(self, task):
-                speed = task.fields["rate"]
-                if not speed:
-                    return Text("?", style="progress.data.speed")
-                return Text(f"{speed:,.0f} shots/s", style="progress.data.speed")
-
-        class Eta(ProgressColumn):
-            def render(self, task):
-                seconds = task.fields["eta"]
-                if seconds is None:
-                    return Text("-:--:--", style="progress.remaining")
-                minutes, sec = divmod(round(seconds), 60)
-                hours, minutes = divmod(minutes, 60)
-                return Text(
-                    f"{hours}:{minutes:02d}:{sec:02d}", style="progress.remaining"
-                )
-
-        self.progress = Progress(
-            SpinnerColumn("dots", finished_text="[green]✓"),
-            TextColumn("{task.description}"),
-            BarColumn(),
-            Workers(),
-            TextColumn(
-                "[progress.download]{task.completed:,.0f}/{task.total:,.0f} shots"
-            ),
-            ShotsPerSecond(),
-            TextColumn("eta"),
-            Eta(),
-            TextColumn("[progress.percentage]{task.fields[errors]:,} errors"),
-            refresh_per_second=20,
-            console=console,
-        )
-        width = max(len(s.label) for s in states)
-        width = max(width, len("all tasks"))
-        fields = dict(total=1, errors=0, rate=None, eta=None, workers=0)
-        self.overall = self.progress.add_task("all tasks".ljust(width), **fields)
-        # None once the task's row is removed.
-        self.rows: list[Any] = [
-            None
-            if s.completed
-            else self.progress.add_task(s.label.ljust(width), **fields)
-            for s in states
-        ]
         self.states = states
         self.num_workers = num_workers
         self.start = time.monotonic()
+        self.keys = _metadata_keys(states)
+        self.show_decoder = len({s.decoder for s in states}) > 1 or not self.keys
+        self.spinners = [
+            Spinner("dots", style=_THEME["spinner"]) for _ in range(len(states) + 1)
+        ]
+        self.finished = False
+        self.live = Live(
+            get_renderable=self.render,
+            console=console,
+            refresh_per_second=20,
+            redirect_stdout=False,
+            redirect_stderr=False,
+        )
 
     def __enter__(self) -> _Bars:
-        self.update()
-        self.progress.__enter__()
+        self.live.__enter__()
         return self
 
     def __exit__(self, *exc: Any) -> None:
-        self.update()
-        self.progress.__exit__(*exc)
+        self.finished = exc[0] is None
+        self.live.refresh()
+        self.live.__exit__(*exc)
 
     def update(self) -> None:
+        # The table is built from the task states at each refresh.
+        pass
+
+    def _row_values(self, s: _TaskState) -> dict[str, Any]:
+        left = 0 if s.completed else max(1, s.estimated_remaining_shots())
+        rate = s.shots / s.seconds if s.shots and s.seconds > 0 else None
+        if s.completed:
+            eta = 0.0
+        elif rate is None:
+            eta = None
+        else:
+            # At the pace of the workers on it now (one, if none are).
+            eta = left / rate / max(1, s.inflight_batches)
+        return {
+            "shots": s.shots,
+            "total": s.shots + left,
+            "errors": s.errors,
+            "rate": rate,
+            "eta": eta,
+            "work_left": None if rate is None else left / rate,
+            "workers": s.inflight_batches,
+        }
+
+    def render(self):
+        from rich.table import Table
+        from rich.text import Text
+
         now = time.monotonic()
-        all_done = all_total = all_errors = run_shots = 0
-        work_left = 0.0
-        unknown = False
-        for i, (row, s) in enumerate(zip(self.rows, self.states, strict=True)):
-            left = 0 if s.completed else max(1, s.estimated_remaining_shots())
-            rate = s.shots / s.seconds if s.shots and s.seconds > 0 else None
-            if s.completed:
-                eta = 0.0
-            elif rate is None:
-                eta, unknown = None, True
-            else:
-                # At the pace of the workers on it now (one, if none are).
-                eta = left / rate / max(1, s.inflight_batches)
-                work_left += left / rate
-            if row is not None and s.completed:
-                self.progress.remove_task(row)
-                row = self.rows[i] = None
-            if row is not None:
-                self.progress.update(
-                    row,
-                    completed=s.shots,
-                    total=s.shots + left,
-                    errors=s.errors,
-                    rate=rate,
-                    eta=eta,
-                    workers=s.inflight_batches,
-                )
-            all_done += s.shots
-            all_total += s.shots + left
-            all_errors += s.errors
-            run_shots += s.run_shots
-        elapsed = now - self.start
-        self.progress.update(
-            self.overall,
-            completed=all_done,
-            total=all_total,
-            errors=all_errors,
-            rate=run_shots / elapsed if run_shots and elapsed > 0 else None,
-            eta=None if unknown else work_left / self.num_workers,
+        table = Table(
+            box=None,
+            padding=(0, 1),
+            collapse_padding=True,
+            pad_edge=False,
+            header_style=_THEME["header"],
+            expand=True,
         )
+        table.add_column("", width=1, no_wrap=True)
+        for key in self.keys:
+            table.add_column(
+                key, style=_THEME["label"], no_wrap=True, overflow="ellipsis"
+            )
+        if self.show_decoder:
+            table.add_column(
+                "decoder", style=_THEME["label"], no_wrap=True, overflow="ellipsis"
+            )
+        table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
+        table.add_column("", width=3, no_wrap=True, style=_THEME["workers"])
+        table.add_column("shots", justify="right", no_wrap=True, style=_THEME["shots"])
+        table.add_column(
+            "errors", justify="right", no_wrap=True, style=_THEME["errors"]
+        )
+        table.add_column(
+            "shots/s", justify="right", no_wrap=True, style=_THEME["speed"]
+        )
+        table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
+
+        rows = [(i, s, self._row_values(s)) for i, s in enumerate(self.states)]
+        done = sum(v["shots"] for _, _, v in rows)
+        total = sum(v["total"] for _, _, v in rows)
+        run_shots = sum(s.run_shots for s in self.states)
+        elapsed = now - self.start
+        work = [v["work_left"] for _, s, v in rows if not s.completed]
+        eta = None if None in work else sum(work) / self.num_workers
+        busy = sum(s.inflight_batches for s in self.states)
+        all_done = all(s.completed for s in self.states)
+
+        def spinner(i: int, finished: bool):
+            return (
+                Text("✓", style=_THEME["done"])
+                if finished
+                else self.spinners[i].render(now)
+            )
+
+        label = Text("all", style=_THEME["header"])
+        first = [label] + [""] * (len(self.keys) - 1 + self.show_decoder)
+        table.add_row(
+            spinner(0, all_done),
+            *first,
+            _Meter(done / total if total else 1.0),
+            f"x{busy}" if busy > 1 else "",
+            f"{done:,}/{total:,}",
+            f"{sum(s.errors for s in self.states):,}",
+            f"{run_shots / elapsed:,.0f}" if run_shots and elapsed > 0 else "?",
+            _hms(0.0 if all_done else eta),
+            end_section=True,
+        )
+        for i, s, v in rows:
+            if s.completed:
+                continue
+            meta = (
+                s.task.json_metadata if isinstance(s.task.json_metadata, dict) else {}
+            )
+            cells = [str(meta.get(k, "")) for k in self.keys]
+            if self.show_decoder:
+                cells.append(s.decoder)
+            table.add_row(
+                spinner(i + 1, False),
+                *cells,
+                _Meter(v["shots"] / v["total"] if v["total"] else 1.0),
+                f"x{v['workers']}" if v["workers"] > 1 else "",
+                f"{v['shots']:,}/{v['total']:,}",
+                f"{v['errors']:,}",
+                f"{v['rate']:,.0f}" if v["rate"] else "?",
+                _hms(v["eta"]),
+            )
+        return table
 
 
 class _NoBars:

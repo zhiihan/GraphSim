@@ -285,13 +285,18 @@ def test_adaptive_collect_progress_bars():
     states[0].shots, states[0].errors = 400, 7
     states[0].inflight_batches = 3
     states[1].shots, states[1].completed = 1000, True
-    console = Console(width=150, record=True, force_terminal=False)
-    bars = _Bars(states, console=console)
-    with bars:
-        pass
-    text = console.export_text()
-    assert "all tasks" in text and "400/4,000 shots" in text
-    assert "d=3, p=0.004 graphsim+pymatching" in text
-    assert "400/1,000 shots" in text and "7 errors" in text and "x3" in text
-    # Finished tasks drop out of the display.
-    assert "p=0.008" not in text.split("d=5")[0]
+    for width in (150, 70):  # the table fits the terminal
+        console = Console(width=width, record=True, force_terminal=False)
+        with _Bars(states, console=console):
+            pass
+        lines = console.export_text().splitlines()
+        assert max(len(line) for line in lines) <= width
+        header = lines[0].split()
+        assert header == ["d", "p", "progress", "shots", "errors", "shots/s", "eta"]
+        assert lines[1].split()[1] == "all" and "1,400/4,000" in lines[1]
+        # d=3, p=0.004: 400 of 1,000 shots, 7 errors, 3 workers.
+        assert lines[2].split()[1:3] == ["3", "0.004"]
+        assert "x3" in lines[2] and "400/1,000" in lines[2] and " 7 " in lines[2]
+        # The finished task (d=3, p=0.008) has no row.
+        assert len(lines) == 5
+        assert not any("0.008" in line and " 3 " in line[:6] for line in lines)
