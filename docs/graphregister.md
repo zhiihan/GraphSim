@@ -3,7 +3,7 @@
 {class}`graphsim.GraphRegister` is GraphSim's simulator: a register of qubits
 in a stabilizer state, changed one gate or measurement at a time. Use it when
 you want to work with the graph directly. To describe a whole circuit, with
-noise, use [Circuits](circuit.md), which runs on a `GraphRegister`
+noise, use [Circuits](circuit.md), which runs on a {py:class}`GraphRegister <graphsim.GraphRegister>`
 underneath.
 
 ## How the state is stored
@@ -20,12 +20,15 @@ vertex and a CZ on every edge. Every stabilizer state can be written this way. T
 look at it are:
 
 ```python
-import graphsim
+>>> import graphsim
 
-gr = graphsim.GraphRegister(3)
-gr.adjacency_list()     # [set(), set(), set()]: no edges
-gr.vop_list()           # ['YC', 'YC', 'YC']: YC is the Hadamard
-gr.stabilizer_list()    # ['+ZII', '+IZI', '+IIZ']: the state |000>
+>>> gr = graphsim.GraphRegister(3)
+>>> gr.adjacency_list()  # no edges
+[set(), set(), set()]
+>>> gr.vop_list()  # YC is the Hadamard
+['YC', 'YC', 'YC']
+>>> gr.stabilizer_list()  # the state |000>
+['+ZII', '+IZI', '+IIZ']
 ```
 
 A new register starts in $|0 \dots 0\rangle$: no edges, and a Hadamard as
@@ -34,62 +37,70 @@ every vertex operator, since $H|+\rangle = |0\rangle$.
 ## Gates
 
 ```python
-gr = graphsim.GraphRegister(3)
-for q in range(3):
-    gr.H(q)
-gr.CZ(0, 1)
-gr.CZ(1, 2)
+>>> gr = graphsim.GraphRegister(3)
+>>> for q in range(3):
+...     gr.H(q)
+...
+>>> gr.CZ(0, 1)
+>>> gr.CZ(1, 2)
 
-gr.adjacency_list()     # [{1}, {0, 2}, {1}]: a linear cluster state
-gr.vop_list()           # ['IA', 'IA', 'IA']: identity VOPs
-gr.stabilizer_list()    # ['+XZI', '+ZXZ', '+IZX']
+>>> gr.adjacency_list()  # a linear cluster state
+[{1}, {0, 2}, {1}]
+>>> gr.vop_list()  # identity VOPs
+['IA', 'IA', 'IA']
+>>> gr.stabilizer_list()
+['+XZI', '+ZXZ', '+IZX']
 ```
 
 | Method | Gate |
 | --- | --- |
-| `H(v)`, `S(v)`, `X(v)`, `Z(v)` | Hadamard $H$, $S = \mathrm{diag}(1, i)$, Pauli $X$, Pauli $Z$ |
-| `I(v)` (also `Id`, `identity`) | nothing, but grows the register to include `v` |
-| `VOP(v, op)` | any of the 24 local Cliffords, as a {class}`~graphsim.LocCliffOp` (below) |
-| `CZ(a, b)` | controlled-Z |
-| `CX(c, t)` | controlled-X, control `c`, target `t` |
+| {py:obj}`H(v) <graphsim.GraphRegister.H>`, {py:obj}`S(v) <graphsim.GraphRegister.S>`, {py:obj}`X(v) <graphsim.GraphRegister.X>`, {py:obj}`Z(v) <graphsim.GraphRegister.Z>` | Hadamard $H$, $S = \mathrm{diag}(1, i)$, Pauli $X$, Pauli $Z$ |
+| {py:obj}`I(v) <graphsim.GraphRegister.I>` (also {py:obj}`Id <graphsim.GraphRegister.Id>`, {py:obj}`identity <graphsim.GraphRegister.identity>`) | nothing, but grows the register to include `v` |
+| {py:obj}`VOP(v, op) <graphsim.GraphRegister.VOP>` | any of the 24 local Cliffords, as a {class}`~graphsim.LocCliffOp` (below) |
+| {py:obj}`CZ(a, b) <graphsim.GraphRegister.CZ>` | controlled-Z |
+| {py:obj}`CX(c, t) <graphsim.GraphRegister.CX>` | controlled-X, control `c`, target `t` |
 
-Single-qubit gates only change the qubit's VOP, so they are cheap. `CZ` and
-`CX` rewrite the graph near the two qubits. Two-qubit gates need two different
+Single-qubit gates only change the qubit's VOP, so they are cheap. {py:obj}`CZ <graphsim.GraphRegister.CZ>` and
+{py:obj}`CX <graphsim.GraphRegister.CX>` rewrite the graph near the two qubits. Two-qubit gates need two different
 qubits, and raise `ValueError` otherwise, as Stim does.
 
 ### Faster CZ
 
-`CZ` and `CX` can use the $O(d)$ update rules of Hu and Khesin instead. Turn them
+{py:obj}`CZ <graphsim.GraphRegister.CZ>` and {py:obj}`CX <graphsim.GraphRegister.CX>` can use the $O(d)$ update rules of Hu and Khesin instead. Turn them
 on for one register with `gr.fast_cphase = True`, or for the whole library
-with `graphsim.set_default_fast_cphase(True)`. See [Settings](settings.md).
+with {py:func}`graphsim.set_default_fast_cphase(True) <graphsim.set_default_fast_cphase>`. See [Settings](settings.md).
 
 Gates on a qubit past the end of the register add qubits, in $|0\rangle$, up to
 that index:
 
 ```python
-gr = graphsim.GraphRegister(1)
-gr.H(3)
-len(gr)                 # 4
+>>> gr = graphsim.GraphRegister(1)
+>>> gr.H(3)
+>>> len(gr)
+4
 ```
 
-There is no `Y` or `S_DAG` method. Apply them with `VOP`, or use a
+There is no `Y` or `S_DAG` method. Apply them with {py:obj}`VOP <graphsim.GraphRegister.VOP>`, or use a
 {class}`~graphsim.Circuit`, which supports all of Stim's single-qubit gates.
 
 ## Measurements
 
-`measure(vertex, force=-1, basis="Z")` measures one qubit in the $X$, $Y$ or $Z$
+{py:obj}`measure(vertex, force=-1, basis="Z") <graphsim.GraphRegister.measure>` measures one qubit in the $X$, $Y$ or $Z$
 basis and returns 0 for the $+1$ eigenvalue and 1 for $-1$. The qubit is left in
 the eigenstate it was found in, with no edges.
 
 ```python
-ghz = graphsim.GraphRegister(3)
-ghz.H(0)
-ghz.CX(0, 1)
-ghz.CX(0, 2)
-ghz.stabilizer_list()            # ['+XXX', '+ZZI', '+ZIZ']
+>>> ghz = graphsim.GraphRegister(3)
+>>> ghz.H(0)
+>>> ghz.CX(0, 1)
+>>> ghz.CX(0, 2)
+>>> ghz.stabilizer_list()
+['+XXX', '+ZZI', '+ZIZ']
 
-m = ghz.measure(0)               # 0 or 1, at random
-ghz.stabilizer_list()            # ['+ZII', '+IZI', '+IIZ'] or ['-ZII', '-IZI', '-IIZ']
+>>> m = ghz.measure(0)  # 0 or 1, at random
+>>> sign = "+-"[m]                 # + when m is 0, - when m is 1
+>>> ghz.stabilizer_list() == [sign + "ZII", sign + "IZI", sign + "IIZ"]
+True
 ```
 
 When the outcome is random, `force=0` or `force=1` picks it. When the state
@@ -102,14 +113,16 @@ same outcomes on every run and platform. Copies and merges carry on from the
 original register's generator state.
 
 ```python
-def run(seed):
-    gr = graphsim.GraphRegister(3, seed=seed)
-    gr.H(0)
-    gr.CX(0, 1)
-    gr.CX(0, 2)
-    return [gr.measure(q, basis="X") for q in range(3)]
+>>> def run(seed):
+...     gr = graphsim.GraphRegister(3, seed=seed)
+...     gr.H(0)
+...     gr.CX(0, 1)
+...     gr.CX(0, 2)
+...     return [gr.measure(q, basis="X") for q in range(3)]
+...
 
-run(seed=42) == run(seed=42)      # True
+>>> run(seed=42) == run(seed=42)
+True
 ```
 
 Without a seed, the generator is seeded from the operating system. (The
@@ -117,29 +130,31 @@ Without a seed, the generator is seeded from the operating system. (The
 more, and no seed, it seeds with the current time plus that value.)
 
 ```python
-ghz = graphsim.GraphRegister(3)
-ghz.H(0)
-ghz.CX(0, 1)
-ghz.CX(0, 2)
-ghz.measure(1, force=1, basis="X")   # 1
-ghz.stabilizer_list()                # ['-XIX', '-IXI', '+ZIZ']
+>>> ghz = graphsim.GraphRegister(3)
+>>> ghz.H(0)
+>>> ghz.CX(0, 1)
+>>> ghz.CX(0, 2)
+>>> ghz.measure(1, force=1, basis="X")
+1
+>>> ghz.stabilizer_list()
+['-XIX', '-IXI', '+ZIZ']
 ```
 
 ## Reading the state
 
 | Method | Returns |
 | --- | --- |
-| `stabilizer_list()` | $n$ stabilizer generators as strings, sign first, e.g. `'+XZI'` |
-| `adjacency_list()` | a list of neighbor sets, one per qubit |
-| `adjacency_matrix()` | an $n \times n$ NumPy `uint8` array |
-| `vop_list()` | the VOP names, e.g. `['IA', 'YC']` |
-| `print_adjacency_list()` | each vertex's VOP and neighbors, as text |
-| `num_qubits()`, `len(gr)` | the number of qubits |
+| {py:obj}`stabilizer_list() <graphsim.GraphRegister.stabilizer_list>` | $n$ stabilizer generators as strings, sign first, e.g. `'+XZI'` |
+| {py:obj}`adjacency_list() <graphsim.GraphRegister.adjacency_list>` | a list of neighbor sets, one per qubit |
+| {py:obj}`adjacency_matrix() <graphsim.GraphRegister.adjacency_matrix>` | an $n \times n$ NumPy `uint8` array |
+| {py:obj}`vop_list() <graphsim.GraphRegister.vop_list>` | the VOP names, e.g. `['IA', 'YC']` |
+| {py:obj}`print_adjacency_list() <graphsim.GraphRegister.print_adjacency_list>` | each vertex's VOP and neighbors, as text |
+| {py:obj}`num_qubits() <graphsim.GraphRegister.num_qubits>`, `len(gr)` | the number of qubits |
 
-`stabilizer_list()` gives one generator per qubit: $X$ on that qubit and $Z$
+{py:obj}`stabilizer_list() <graphsim.GraphRegister.stabilizer_list>` gives one generator per qubit: $X$ on that qubit and $Z$
 on its neighbors, conjugated by the VOPs. Generators are not unique, so two registers
 in the same state can list different generators. To compare states, use
-`canonical_key()` or `canonical_stabilizers()`, from
+{py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` or {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>`, from
 [Canonical forms](canonical.md).
 
 The stored graph is the same on every platform for the same operations. When
@@ -152,42 +167,47 @@ These methods work on the stored representation rather than applying a gate:
 
 | Method | Effect | State |
 | --- | --- | --- |
-| `invert_neighborhood(v)` | local complementation on `v`, with VOPs adjusted to compensate | unchanged |
-| `local_complementation(v)` | toggle every edge between neighbors of `v`; VOPs unchanged | changed |
-| `add_edge(a, b)`, `del_edge(a, b)`, `toggle_edge(a, b)` | edit one edge; VOPs unchanged (self-loops raise `ValueError`) | changed |
+| {py:obj}`invert_neighborhood(v) <graphsim.GraphRegister.invert_neighborhood>` | local complementation on `v`, with VOPs adjusted to compensate | unchanged |
+| {py:obj}`local_complementation(v) <graphsim.GraphRegister.local_complementation>` | toggle every edge between neighbors of `v`; VOPs unchanged | changed |
+| {py:obj}`add_edge(a, b) <graphsim.GraphRegister.add_edge>`, {py:obj}`del_edge(a, b) <graphsim.GraphRegister.del_edge>`, {py:obj}`toggle_edge(a, b) <graphsim.GraphRegister.toggle_edge>` | edit one edge; VOPs unchanged (self-loops raise `ValueError`) | changed |
 
-`invert_neighborhood` gives another way to write the same state, which is how
+{py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` gives another way to write the same state, which is how
 GraphSim simplifies VOPs before a CZ. The others are for building states from
 a graph you already have. With identity VOPs, adding an edge is the same as
 a CZ, so a graph state can be written down directly:
 
 ```python
-star = graphsim.GraphRegister(4)
-for q in range(4):
-    star.H(q)                  # identity VOPs
-for leaf in (1, 2, 3):
-    star.add_edge(0, leaf)     # the same as CZ(0, leaf) here
-star.stabilizer_list()         # ['+XZZZ', '+ZXII', '+ZIXI', '+ZIIX']
+>>> star = graphsim.GraphRegister(4)
+>>> for q in range(4):
+...     star.H(q)                  # identity VOPs
+...
+>>> for leaf in (1, 2, 3):
+...     star.add_edge(0, leaf)     # the same as CZ(0, leaf) here
+...
+>>> star.stabilizer_list()
+['+XZZZ', '+ZXII', '+ZIXI', '+ZIIX']
 
-star.local_complementation(0)
-star.adjacency_list()          # [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
+>>> star.local_complementation(0)
+>>> star.adjacency_list()
+[{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 ```
 
 ## Reduced and canonical forms
 
-Many graphs and VOPs describe the same state. `canonical_form()` rewrites a
+Many graphs and VOPs describe the same state. {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` rewrites a
 register into the one standard form of its state, so two registers hold the
 same state exactly when their canonical forms are equal, and
-`canonical_key()` gives a hashable key for counting states:
+{py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` gives a hashable key for counting states:
 
 ```python
-from collections import Counter
+>>> from collections import Counter
 
-circuit = graphsim.Circuit("H 0\nCX 0 1 0 2\nMX 0")
-counts = Counter(
-    circuit.simulate_shot(seed=s).register.canonical_key() for s in range(100)
-)
-len(counts)                      # 2: one state for each outcome of MX 0
+>>> circuit = graphsim.Circuit("H 0\nCX 0 1 0 2\nMX 0")
+>>> counts = Counter(
+...     circuit.simulate_shot(seed=s).register.canonical_key() for s in range(100)
+... )
+>>> len(counts)  # one state for each outcome of MX 0
+2
 ```
 
 [Canonical forms](canonical.md) explains the forms, all the methods, how they
@@ -195,17 +215,19 @@ are computed and how they are tested.
 
 ## Combining registers
 
-`merge` (or `+`) returns a new register holding both states side by side. The
+{py:obj}`merge <graphsim.GraphRegister.merge>` (or `+`) returns a new register holding both states side by side. The
 second register's qubits come after the first's:
 
 ```python
-pair = graphsim.GraphRegister(2)
-pair.H(0)
-pair.H(1)
-pair.CZ(0, 1)
-both = pair + graphsim.GraphRegister(1)
-both.adjacency_list()          # [{1}, {0}, set()]
-both.vop_list()                # ['IA', 'IA', 'YC']
+>>> pair = graphsim.GraphRegister(2)
+>>> pair.H(0)
+>>> pair.H(1)
+>>> pair.CZ(0, 1)
+>>> both = pair + graphsim.GraphRegister(1)
+>>> both.adjacency_list()
+[{1}, {0}, set()]
+>>> both.vop_list()
+['IA', 'IA', 'YC']
 ```
 
 ## Local Clifford operators
@@ -216,15 +238,21 @@ one with two characters: a Pauli (`I`, `X`, `Y`, `Z`) and a letter `A` to `F`.
 23, or from the two parts:
 
 ```python
-h = graphsim.LocCliffOp("YC")    # the Hadamard
-h.op                             # 10
-h.get_name()                     # 'YC'
-h.get_matrix()                   # 2 x 2 complex NumPy array
-graphsim.LocCliffOp(2, 2).get_name()   # 'YC': Pauli Y (2), letter C (2)
+>>> h = graphsim.LocCliffOp("YC")    # the Hadamard
+>>> h.op
+10
+>>> h.get_name()
+'YC'
+>>> h.get_matrix()  # a 2 x 2 complex NumPy array
+array([[ 0.70710677+0.j,  0.70710677+0.j],
+       [ 0.70710677+0.j, -0.70710677+0.j]], dtype=complex64)
+>>> graphsim.LocCliffOp(2, 2).get_name()  # Pauli Y (2), letter C (2)
+'YC'
 
-gr = graphsim.GraphRegister(1)
-gr.VOP(0, graphsim.LocCliffOp("YB"))   # apply S
-gr.vop_list()                           # ['IF']: S after the starting H
+>>> gr = graphsim.GraphRegister(1)
+>>> gr.VOP(0, graphsim.LocCliffOp("YB"))  # apply S
+>>> gr.vop_list()  # S after the starting H
+['IF']
 ```
 
 Each name equals a product of $H$ and $S$ matrices, up to global phase. In

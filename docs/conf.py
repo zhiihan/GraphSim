@@ -17,7 +17,41 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx_autodoc_typehints",
     "sphinx_copybutton",
+    "sphinxcontrib.bibtex",
+    "sphinx_codeautolink",
 ]
+
+# Link names in the Python examples to their API entries. Each page's examples
+# run as one session, as they do as doctests (docs/conftest.py).
+codeautolink_concat_default = True
+codeautolink_global_preface = "import graphsim"
+codeautolink_warn_on_failed_resolve = False
+
+
+def _document_classes_under_graphsim() -> None:
+    """Give the classes from graphsim._core the module they are documented in.
+
+    Without this, sphinx-codeautolink looks methods up as
+    graphsim._core.GraphRegister.H, finds no API entry, and links only the
+    class names in the examples.
+    """
+    import graphsim
+
+    for obj in vars(graphsim).values():
+        if isinstance(obj, type) and obj.__module__ == "graphsim._core":
+            obj.__module__ = "graphsim"
+
+
+_document_classes_under_graphsim()
+
+# Strip the >>> and ... prompts when an example is copied.
+copybutton_prompt_text = r">>> |\.\.\. "
+copybutton_prompt_is_regexp = True
+copybutton_only_copy_prompt_lines = True
+
+bibtex_bibfiles = ["references.bib"]
+bibtex_reference_style = "author_year"
+bibtex_default_style = "plain"
 
 source_suffix = [".rst", ".md"]
 exclude_patterns = [
@@ -78,3 +112,18 @@ nbsphinx_execute_arguments = [
 ]
 
 nbsphinx_kernel_name = "python3"
+
+
+def _resolve_core_reference(app, env, node, contnode):
+    """Link graphsim._core.X in signatures to graphsim.X, where X is documented."""
+    target = node.get("reftarget", "")
+    if node.get("refdomain") != "py" or not target.startswith("graphsim._core."):
+        return None
+    target = "graphsim." + target.removeprefix("graphsim._core.")
+    return env.get_domain("py").resolve_xref(
+        env, node["refdoc"], app.builder, node["reftype"], target, node, contnode
+    )
+
+
+def setup(app):
+    app.connect("missing-reference", _resolve_core_reference)
