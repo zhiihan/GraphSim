@@ -213,6 +213,8 @@ struct ShotResultJS {
     val observables() const { return bits_to_js(shot.observables, 0, shot.observables.size()); }
     Register *reg() const { return new Register(shot.final_register); }
     val erased() const { return bits_to_js(shot.erased, 0, shot.erased.size()); }
+    val flipped() const { return bits_to_js(shot.flipped, 0, shot.flipped.size()); }
+    std::string frame() const { return shot.frame; }
     val errors() const {
         val out = val::array();
         for (size_t i = 0; i < shot.errors.size(); i++) {
@@ -378,6 +380,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .property("observables", &ShotResultJS::observables)
         .property("erased", &ShotResultJS::erased)
         .property("errors", &ShotResultJS::errors)
+        .property("flipped", &ShotResultJS::flipped)
+        .property("frame", &ShotResultJS::frame)
         .function("register", &ShotResultJS::reg, emscripten::allow_raw_pointers());
 
     emscripten::class_<MeasurementSamplerJS>("CompiledMeasurementSampler")

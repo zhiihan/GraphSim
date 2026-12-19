@@ -160,6 +160,8 @@ register, with every qubit starting in $|0\rangle$. It returns a
 | `register` | a copy of the {class}`~graphsim.GraphRegister` after the shot |
 | `erased` | bool array, one flag per record entry: the measurement saw a lost qubit |
 | `errors` | list of {class}`~graphsim.NoiseEvent`: the noise that fired, in order |
+| `flipped` | bool array, one flag per record entry: noise flipped the result |
+| `frame` | the Pauli frame at the end, one of `I X Y Z` per qubit |
 
 The seed decides everything random in the shot: noise, heralds and random
 measurement outcomes. The same seed always gives the same shot, on every
@@ -193,6 +195,25 @@ shot.errors
 
 This is the shot's ground truth, for drawing or checking a noise model. A
 decoder should only see the measurement record and the `erased` flags.
+
+### Which results noise flipped
+
+GraphSim carries a Pauli frame through the shot, like Stim's frame
+simulator: the product of the Pauli noise so far, pushed through every gate.
+A result is in `flipped` when a measurement flip (`M(p)` and the like) fired
+on it, or when the frame anticommutes with what was measured. `frame` is the
+frame left at the end, so `"IXZ"` means the state carries an $X$ on qubit 1
+and a $Z$ on qubit 2 relative to a noiseless shot.
+
+Loss is not part of the frame: a lost qubit's results are in `erased`
+instead. Without loss, each detection event is exactly the parity of the
+`flipped` results its detector reads.
+
+```python
+shot = graphsim.Circuit("X_ERROR(1) 0\nCX 0 1\nM 0 1").simulate_shot(seed=1)
+shot.flipped   # array([ True,  True]): the X spread to qubit 1
+shot.frame     # 'XX'
+```
 
 ### Detectors and observables
 
@@ -346,6 +367,8 @@ const shot = c.simulate_shot(7);        // or simulate_shot() for a random seed
 shot.measurements;                      // e.g. [1, 1]
 shot.detectors;                         // [1] when the X_ERROR fired
 shot.erased;                            // [0, 0]: no qubit was lost
+shot.flipped;                           // [1, 0] when the X_ERROR fired
+shot.frame;                             // "XI" when the X_ERROR fired
 shot.errors;                            // e.g. [{gate: "X_ERROR", instruction: 2, qubits: [0],
                                         //        paulis: "X", measurement: null}]
 const reg = shot.register();            // a new GraphRegister
