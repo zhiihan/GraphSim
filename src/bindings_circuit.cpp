@@ -205,6 +205,34 @@ void bind_circuit(py::module_ &m) {
         .def_property_readonly("tag", [](const RepeatBlock &b) { return b.tag; })
         .def("body_copy", [](const RepeatBlock &b) { return b.body; });
 
+    py::class_<NoiseEvent>(m, "NoiseEvent", "One noise event that fired in a shot.")
+        .def_property_readonly("gate", [](const NoiseEvent &e) { return e.gate; },
+                               "The instruction's name, e.g. 'Z_ERROR'.")
+        .def_property_readonly("instruction", [](const NoiseEvent &e) { return e.instruction; },
+                               "Index of the instruction among those executed, REPEAT blocks unrolled.")
+        .def_property_readonly("qubits", [](const NoiseEvent &e) { return e.qubits; },
+                               "The qubits it acted on.")
+        .def_property_readonly("paulis", [](const NoiseEvent &e) { return e.paulis; },
+                               "One Pauli per qubit, e.g. 'XZ'. Empty for a flipped measurement result.")
+        .def_property_readonly("measurement",
+                               [](const NoiseEvent &e) -> std::optional<int64_t> {
+                                   if (e.measurement < 0) return std::nullopt;
+                                   return e.measurement;
+                               },
+                               "The record entry it wrote (a herald bit) or flipped (a noisy measurement), "
+                               "or None for Pauli noise.")
+        .def("__eq__", [](const NoiseEvent &a, const NoiseEvent &b) {
+            return a.gate == b.gate && a.instruction == b.instruction && a.qubits == b.qubits &&
+                   a.paulis == b.paulis && a.measurement == b.measurement;
+        })
+        .def("__repr__", [](const NoiseEvent &e) {
+            std::string q;
+            for (size_t i = 0; i < e.qubits.size(); i++) q += (i ? ", " : "") + std::to_string(e.qubits[i]);
+            return "graphsim.NoiseEvent(gate='" + e.gate + "', instruction=" + std::to_string(e.instruction) +
+                   ", qubits=[" + q + "], paulis='" + e.paulis + "', measurement=" +
+                   (e.measurement < 0 ? std::string("None") : std::to_string(e.measurement)) + ")";
+        });
+
     py::class_<ShotResult>(m, "ShotResult", "The outcome of Circuit.simulate_shot.")
         .def_property_readonly("measurements", [](const ShotResult &s) { return bool_array(s.measurements); },
                                "The measurement record, herald bits included.")
@@ -213,7 +241,12 @@ void bind_circuit(py::module_ &m) {
         .def_property_readonly("observables", [](const ShotResult &s) { return bool_array(s.observables); },
                                "Observable flips: each observable's parity XOR its noiseless value.")
         .def_property_readonly("register", [](const ShotResult &s) { return s.final_register; },
-                               "A copy of the GraphRegister after the shot.");
+                               "A copy of the GraphRegister after the shot.")
+        .def_property_readonly("erased", [](const ShotResult &s) { return bool_array(s.erased); },
+                               "One flag per measurement record entry: True where a qubit of that measurement "
+                               "was lost (a HERALDED_ERASE fired on it) since it was last reset.")
+        .def_property_readonly("errors", [](const ShotResult &s) { return s.errors; },
+                               "The noise events that fired, in order, as NoiseEvent objects.");
 
     py::class_<MeasurementSampler>(m, "CompiledMeasurementSampler", "Samples measurement records from a circuit.")
         .def("sample", [](MeasurementSampler &s, uint64_t shots) {

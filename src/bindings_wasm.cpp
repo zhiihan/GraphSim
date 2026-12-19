@@ -212,6 +212,23 @@ struct ShotResultJS {
     val detectors() const { return bits_to_js(shot.detectors, 0, shot.detectors.size()); }
     val observables() const { return bits_to_js(shot.observables, 0, shot.observables.size()); }
     Register *reg() const { return new Register(shot.final_register); }
+    val erased() const { return bits_to_js(shot.erased, 0, shot.erased.size()); }
+    val errors() const {
+        val out = val::array();
+        for (size_t i = 0; i < shot.errors.size(); i++) {
+            const graphsim::NoiseEvent &e = shot.errors[i];
+            val ev = val::object();
+            ev.set("gate", e.gate);
+            ev.set("instruction", (double)e.instruction);
+            val qs = val::array();
+            for (size_t k = 0; k < e.qubits.size(); k++) qs.set(k, (double)e.qubits[k]);
+            ev.set("qubits", qs);
+            ev.set("paulis", e.paulis);
+            ev.set("measurement", e.measurement < 0 ? val::null() : val((double)e.measurement));
+            out.set(i, ev);
+        }
+        return out;
+    }
 };
 
 struct MeasurementSamplerJS {
@@ -359,6 +376,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .property("measurements", &ShotResultJS::measurements)
         .property("detectors", &ShotResultJS::detectors)
         .property("observables", &ShotResultJS::observables)
+        .property("erased", &ShotResultJS::erased)
+        .property("errors", &ShotResultJS::errors)
         .function("register", &ShotResultJS::reg, emscripten::allow_raw_pointers());
 
     emscripten::class_<MeasurementSamplerJS>("CompiledMeasurementSampler")

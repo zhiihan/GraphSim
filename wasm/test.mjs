@@ -315,6 +315,29 @@ OBSERVABLE_INCLUDE(0) rec[-1]`;
   c.delete();
 }
 
+{
+  // Loss: the lost qubit is cut out of the graph, its measurements are
+  // erased, and errors lists what fired.
+  const c = new gs.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1\nX_ERROR(1) 0\nMPP X1*X2 Z1*Z2\nM 0");
+  const shot = c.simulate_shot(3);
+  check(JSON.stringify(shot.erased) === "[0,1,1,0]", `erased gave ${JSON.stringify(shot.erased)}`);
+  const errors = shot.errors;
+  check(errors.length === 2, `expected 2 errors, got ${JSON.stringify(errors)}`);
+  check(errors[0].gate === "HERALDED_ERASE" && errors[0].instruction === 2 && errors[0].measurement === 0,
+        `loss event ${JSON.stringify(errors[0])}`);
+  check(JSON.stringify(errors[1]) === '{"gate":"X_ERROR","instruction":3,"qubits":[0],"paulis":"X","measurement":null}',
+        `X_ERROR event ${JSON.stringify(errors[1])}`);
+  shot.delete();
+  const cut = new gs.Circuit("H 0 1 2\nCZ 0 1 1 2\nHERALDED_ERASE(1) 1");
+  const s2 = cut.simulate_shot(0);
+  const reg = s2.register();
+  check(JSON.stringify(reg.adjacency_list()) === "[[],[],[]]", `lost vertex not cut out: ${JSON.stringify(reg.adjacency_list())}`);
+  reg.delete();
+  s2.delete();
+  cut.delete();
+  c.delete();
+}
+
 for (const bad of ["NOT_A_GATE 0", "CX 0", "MPP X0*Z0", "X_ERROR(2) 0", "REPEAT 2 {\nH 0"]) {
   try {
     new gs.Circuit(bad).delete();
