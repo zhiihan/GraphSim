@@ -123,7 +123,7 @@ void PauliRow::set(size_t q, char pauli) {
     z[q >> 6] = zb ? z[q >> 6] | m : z[q >> 6] & ~m;
 }
 
-char PauliRow::letter(size_t q) const { return "IZXY"[(xbit(q) << 1) | zbit(q)]; }
+char PauliRow::letter(size_t q) const { return "IZXY"[(xbit(q) ? 2 : 0) + (zbit(q) ? 1 : 0)]; }
 
 void PauliRow::multiply_by(const PauliRow &o) {
     // Letter products that pick up +i: XY, YZ, ZX; -i: YX, ZY, XZ.
@@ -166,7 +166,9 @@ GraphCode::GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &i
     if (qubits_.empty()) throw std::invalid_argument("Every vertex is an input, so there are no code qubits.");
 
     // The register's stabilizer generators as bit rows.
-    Stabilizer st(reg, iota(N));
+    std::vector<VertexIndex> all(N);
+    for (size_t i = 0; i < N; i++) all[i] = (VertexIndex)i;
+    Stabilizer st(reg, all);
     std::vector<PauliRow> rows(N, PauliRow(N));
     for (size_t i = 0; i < N; i++) {
         for (size_t j = 0; j < N; j++) rows[i].set(j, "IXYZ"[st.paulis[i][j].op]);
