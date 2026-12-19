@@ -14,8 +14,10 @@ include_directories(src)
 set(SOURCES
     src/bindings.cpp
     src/bindings_circuit.cpp
+    src/bindings_graphcode.cpp
     src/circuit.cpp
-    src/graphsim.cpp      
+    src/graphcode.cpp
+    src/graphsim.cpp
     src/loccliff.cpp
     src/stabilizer.cpp
 )
