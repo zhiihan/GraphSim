@@ -104,9 +104,10 @@ Supported instructions (`graphsim.supported_gates()`):
 
 Stim aliases such as `CNOT`, `MZ` and `CORRELATED_ERROR` are accepted and
 printed under their canonical names. Other Stim instructions are rejected with
-an error, as are `MPP` products that repeat a qubit. The samplers run one
-GraphSim shot per sample. They are exact, but slower than Stim's Pauli-frame
-sampling.
+an error, as are `MPP` products that repeat a qubit. The samplers are
+Pauli-frame samplers like Stim's: one noiseless GraphSim shot as a reference,
+then bit-packed Pauli frames for the shots, at about Stim's speed. A seed gives
+the same samples on every machine and for any batch size.
 
 The WebAssembly module has the same `Circuit` class. Optional arguments are
 positional (`simulate_shot(seed)`, `compile_sampler(seed)`), and
@@ -173,6 +174,10 @@ The tests include:
   Stim; every gate, measurement and reset matches Stim's tableau simulator on
   random circuits; and noisy circuits give the same outcome frequencies as
   Stim's samplers.
+- **Frame samplers** (`tests/test_frame_sampler.py`): the Pauli-frame samplers
+  give the same outcome frequencies as exact per-shot GraphSim simulation, on
+  hand-picked and random circuits with every instruction, and a seed's samples
+  do not depend on batching or the machine.
 
 CI runs ruff and pytest on every pull request and on pushes to `master`.
 

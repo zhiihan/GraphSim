@@ -243,9 +243,59 @@ s.sample(1000, append_observables=True)   # detectors, then observables
 det, obs = s.sample(1000, separate_observables=True)
 ```
 
-Each sample is a full GraphSim shot, so sampling is exact but much slower than
-Stim's Pauli-frame samplers. For large statistics, sample with Stim on
-`stim.Circuit(str(c))`, and use GraphSim to look at individual shots.
+The samplers are Pauli-frame samplers, built the way Stim's are:
+
+1. **One reference shot.** At compile time GraphSim runs the circuit once,
+   without noise, taking every random measurement outcome as 0.
+2. **Frames, not states.** Each shot is a Pauli frame: an X bit and a Z bit
+   per qubit, saying how the shot differs from the reference. Gates update the
+   bits (H swaps them, CZ copies each qubit's X bit into the other's Z bit,
+   and so on), and a result is the reference result XOR whether the frame
+   anticommutes with what was measured. No graph is touched.
+3. **Random outcomes.** Frames start with a random Z on every qubit, and every
+   measurement and reset adds its new stabilizer (Z after `M` or `R`, X after
+   `MX`, the product after `MPP`) to a random half of the frames. Neither
+   changes any shot's state, but measurements that should be random come out
+   random, and correlated as they should be.
+4. **Noise.** Pauli channels, measurement flips, `E` and
+   `ELSE_CORRELATED_ERROR`, `HERALDED_PAULI_CHANNEL_1` and `HERALDED_ERASE`
+   XOR random bits into the frames. The loss model (a $Z$ measurement, then a
+   random Pauli) is the fully depolarizing channel, which in a frame is a
+   uniformly random Pauli. Classical feedback XORs in where a result differs
+   from the reference.
+5. **Bit-packing.** 64 shots share each machine word, and a batch holds up
+   to 1024 shots, so a gate updates many shots in a few word operations,
+   which the compiler turns into SIMD instructions.
+
+So the samplers give the same distribution as `simulate_shot`, at about the
+speed of Stim's samplers, but not the same draws: `compile_sampler(seed=k)`
+does not reproduce `simulate_shot(k)`. Use `simulate_shot` to look at a
+shot's graph, frame and noise events, which the samplers don't keep.
+
+Speed on 100,000 shots, with circuits from `stim.Circuit.generated` at noise
+$10^{-3}$, in milliseconds (one x86-64 core with AVX-512, Stim 1.15):
+
+| Circuit | Qubits | Measurements | GraphSim | Stim | Stim, `bit_packed=True` |
+|---|---|---|---|---|---|
+| Repetition code, d = 25, 25 rounds | 49 | 625 | 154 | 447 | 149 |
+| Rotated surface code, d = 5, 5 rounds | 64 | 145 | 38 | 84 | 38 |
+| Rotated surface code, d = 11, 11 rounds | 274 | 1441 | 395 | 1041 | 416 |
+| Colour code, d = 7, 7 rounds | 55 | 163 | 42 | 108 | 50 |
+
+GraphSim returns unpacked bools; Stim's unpacked output costs it more time
+than the sampling. Compiling costs one GraphSim shot (10 ms for the d = 11
+surface code), which Stim's tableau reference shot does faster.
+
+### Seeds
+
+Each block of 64 shots draws its random numbers from its own generator
+(xoshiro256\*\*), seeded from the sampler's seed and the block's index, and
+turns them into probabilities with exact IEEE arithmetic only. So a seed gives
+the same samples on every machine and in WebAssembly, whatever the batch size
+or SIMD width, and `sample(640)` gives the same rows as ten calls of
+`sample(64)`. Each call to `sample` starts a new block, so calls of sizes that
+are not multiples of 64 skip the rest of their last block. (Stim promises the
+same samples only on the same machine, version and batch size.)
 
 (photon-loss)=
 

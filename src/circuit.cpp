@@ -6,6 +6,7 @@
 // GPL-2.0-or-later, like the rest of GraphSim.
 
 #include "circuit.h"
+#include "neighborset.h"
 
 #include <algorithm>
 #include <cctype>
@@ -369,6 +370,9 @@ struct Runner {
     std::vector<uint8_t> flipped;
     uint64_t instruction = 0;  // index of the instruction being executed
     bool chain_fired = false;
+    // Take every random measurement outcome as 0 instead of drawing it. The
+    // frame sampler's reference shot uses this.
+    bool zero_outcomes = false;
 
     Runner(uint64_t n, std::mt19937_64 &r, bool nl)
         : gr(n), rng(r), noiseless(nl), lost(n, 0), fx(n, 0), fz(n, 0) {}
@@ -450,7 +454,7 @@ struct Runner {
     }
 
     double uniform() { return (double)(rng() >> 11) * 0x1.0p-53; }
-    int coin() { return (int)(rng() & 1); }
+    int coin() { return zero_outcomes ? 0 : (int)(rng() & 1); }
 
     void pauli(VertexIndex q, char p) {
         switch (p) {
@@ -1086,38 +1090,643 @@ ShotResult Circuit::simulate_shot(uint64_t seed) const {
     return shot;
 }
 
-// ---- Samplers ----
+// ---- Pauli-frame samplers ----
+//
+// See MeasurementSampler in circuit.h for the method. A batch of shots keeps,
+// for each qubit, a row of W words of X bits and one of Z bits; bit s of word
+// w is shot 64 w + s. The record is kept the same way, one row per entry,
+// holding how each shot's result differs from the reference record.
+//
+// Reproducibility: each block of 64 shots (one word) draws all of its random
+// numbers from its own generator, xoshiro256** seeded from the sampler's seed
+// and the block's index. A block only ever reads its own generator, in an
+// order fixed by the circuit, so a seed gives the same records whatever the
+// batch size, SIMD width or machine. Random numbers become probabilities only
+// through IEEE-exact operations (no log or exp), so floating point gives the
+// same comparisons everywhere.
+
+namespace detail {
+
+// A Bernoulli rate, set up for sampling which of a word's 64 shots it hits.
+struct Rate {
+    double p = 0;
+    bool sparse = false;
+    double any = 0;      // P(at least one of 64 shots hit) = 1 - (1-p)^64
+    double digit[6] = {};  // P(bit j of the first hit's position is 1)
+
+    Rate() = default;
+    explicit Rate(double prob) : p(prob) {
+        // Below 0.1, find the first hit directly. Its position G is
+        // geometric, and the binary digits of a geometric variable are
+        // independent: with q = 1-p, digit j is 1 with probability
+        // q^(2^j) / (1 + q^(2^j)). The position mod 64 is independent of
+        // whether it falls in this word, so it needs only digits 0-5.
+        sparse = p > 0 && p < 0.1;
+        double t = 1 - p;  // q^(2^j), by repeated squaring
+        for (int j = 0; j < 6; j++) {
+            digit[j] = t / (1 + t);
+            t = t * t;
+        }
+        any = 1 - t;
+    }
+};
+
+struct FrameOp {
+    enum Code : uint8_t {
+        CLIFF1,     // single-qubit Clifford: cliff gives the images of X and Z
+        CX, CY, CZ, SWAP,  // on qubit pairs; CX, CY, CZ may have rec[] controls
+        MEASURE,    // M, MX, MY, and MR* when reset is set
+        RESET,
+        PAIR_MEASURE,
+        MPP,
+        NOISE1,     // probs: P(X), P(Y), P(Z)
+        NOISE2,     // probs: the 15 Pauli pairs IX, IY, ..., ZZ
+        CORRELATED,
+        ELSE_CORRELATED,
+        HERALDED_ERASE,
+        HERALDED_PAULI1,  // probs: P(I), P(X), P(Y), P(Z)
+        DETECTOR,
+        OBSERVABLE,
+        REPEAT,
+    };
+    Code code;
+    char basis = 'Z';
+    bool reset = false;
+    // CLIFF1: the images of X and Z under the gate, up to sign, as (x, z)
+    // bits: X -> (cliff[0], cliff[1]), Z -> (cliff[2], cliff[3]).
+    uint8_t cliff[4] = {1, 0, 0, 1};
+    std::vector<double> probs;
+    Rate rate;  // measurement flips, or a noise channel firing at all
+    uint64_t index = 0;  // OBSERVABLE: which observable
+    std::vector<GateTarget> targets;
+    uint64_t repeat = 0;
+    std::vector<FrameOp> body;
+};
+
+struct FrameProgram {
+    uint64_t num_qubits = 0, num_measurements = 0, num_detectors = 0, num_observables = 0;
+    std::vector<uint8_t> reference;  // the reference record
+    std::vector<FrameOp> ops;
+};
+
+} // namespace detail
+
+namespace {
+
+using detail::FrameOp;
+using detail::Rate;
+
+uint64_t mix64(uint64_t z) {  // SplitMix64's finalizer, a bijection
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+// xoshiro256** (Blackman and Vigna), seeded by SplitMix64 from (seed, block).
+struct BlockRng {
+    uint64_t s[4];
+    BlockRng(uint64_t seed, uint64_t block) {
+        uint64_t x = mix64(mix64(seed) ^ block);
+        for (uint64_t &w : s) {
+            x += 0x9E3779B97F4A7C15ULL;
+            w = mix64(x);
+        }
+    }
+    static uint64_t rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
+    uint64_t operator()() {
+        uint64_t result = rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
+        s[2] ^= s[0];
+        s[3] ^= s[1];
+        s[1] ^= s[2];
+        s[0] ^= s[3];
+        s[2] ^= t;
+        s[3] = rotl(s[3], 45);
+        return result;
+    }
+    double uniform() { return (double)((*this)() >> 11) * 0x1.0p-53; }
+
+    // Call f(b) for each shot b < 64 of the word that the rate hits.
+    template <class F> void hits(const Rate &r, F f) {
+        if (r.p <= 0) return;
+        if (r.p >= 1) {
+            for (unsigned b = 0; b < 64; b++) f(b);
+            return;
+        }
+        unsigned b = 0;
+        if (r.sparse) {
+            if (!(uniform() < r.any)) return;
+            unsigned first = 0;
+            for (unsigned j = 0; j < 6; j++) {
+                if (uniform() < r.digit[j]) first |= 1u << j;
+            }
+            f(first);
+            b = first + 1;
+        }
+        for (; b < 64; b++) {
+            if (uniform() < r.p) f(b);
+        }
+    }
+};
+
+using detail::FrameProgram;
+
+void compile_ops(const Circuit &c, std::vector<FrameOp> &out) {
+    for (const Instruction &ins : c.instructions) {
+        FrameOp op;
+        if (ins.is_repeat()) {
+            op.code = FrameOp::REPEAT;
+            op.repeat = ins.repeat_count;
+            compile_ops(*ins.body, op.body);
+            out.push_back(std::move(op));
+            continue;
+        }
+        const GateInfo &g = gate_info(ins.name);
+        op.basis = g.basis;
+        op.targets = ins.targets;
+        switch (g.kind) {
+        case Kind::UNITARY1: {
+            // Pauli gates and I leave every frame as it is (up to sign).
+            if (g.basis || !*g.word) continue;
+            op.code = FrameOp::CLIFF1;
+            for (int k = 0; k < 2; k++) {
+                uint8_t x = k == 0, z = k == 1;
+                for (const char *w = g.word; *w; w++) {
+                    if (*w == 'H') std::swap(x, z);
+                    else z ^= x;
+                }
+                op.cliff[2 * k] = x;
+                op.cliff[2 * k + 1] = z;
+            }
+            break;
+        }
+        case Kind::UNITARY2:
+            op.code = g.basis == 'X' ? FrameOp::CX : g.basis == 'Y' ? FrameOp::CY
+                      : g.basis == 'Z' ? FrameOp::CZ : FrameOp::SWAP;
+            break;
+        case Kind::MEASURE:
+        case Kind::MEASURE_RESET:
+            op.code = FrameOp::MEASURE;
+            op.reset = g.kind == Kind::MEASURE_RESET;
+            if (!ins.args.empty()) op.rate = Rate(ins.args[0]);
+            break;
+        case Kind::RESET:
+            op.code = FrameOp::RESET;
+            break;
+        case Kind::PAIR_MEASURE:
+        case Kind::MPP:
+            op.code = g.kind == Kind::MPP ? FrameOp::MPP : FrameOp::PAIR_MEASURE;
+            if (!ins.args.empty()) op.rate = Rate(ins.args[0]);
+            break;
+        case Kind::PAULI_NOISE1:
+            op.code = FrameOp::NOISE1;
+            switch (g.basis) {
+            case 'X': op.probs = {ins.args[0], 0, 0}; break;
+            case 'Y': op.probs = {0, ins.args[0], 0}; break;
+            case 'Z': op.probs = {0, 0, ins.args[0]}; break;
+            case 'D': op.probs = {ins.args[0] / 3, ins.args[0] / 3, ins.args[0] / 3}; break;
+            default: op.probs = ins.args; break;
+            }
+            break;
+        case Kind::PAULI_NOISE2:
+            op.code = FrameOp::NOISE2;
+            op.probs = g.basis == 'D' ? std::vector<double>(15, ins.args[0] / 15) : ins.args;
+            break;
+        case Kind::CORRELATED:
+        case Kind::ELSE_CORRELATED:
+            op.code = g.kind == Kind::CORRELATED ? FrameOp::CORRELATED : FrameOp::ELSE_CORRELATED;
+            op.probs = ins.args;
+            break;
+        case Kind::HERALDED_ERASE:
+            op.code = FrameOp::HERALDED_ERASE;
+            op.probs = ins.args;
+            break;
+        case Kind::HERALDED_PAULI1:
+            op.code = FrameOp::HERALDED_PAULI1;
+            op.probs = ins.args;
+            break;
+        case Kind::DETECTOR:
+            op.code = FrameOp::DETECTOR;
+            break;
+        case Kind::OBSERVABLE:
+            op.code = FrameOp::OBSERVABLE;
+            op.index = (uint64_t)ins.args[0];
+            break;
+        case Kind::QUBIT_COORDS:
+        case Kind::SHIFT_COORDS:
+        case Kind::TICK:
+        case Kind::REPEAT:
+            continue;
+        }
+        if (!op.probs.empty()) {
+            double total = 0;
+            for (double q : op.probs) total += q;
+            op.rate = Rate(total);
+        }
+        out.push_back(std::move(op));
+    }
+}
+
+std::shared_ptr<const FrameProgram> compile_frame_program(const Circuit &c) {
+    auto p = std::make_shared<FrameProgram>();
+    Counts n = counts(c);
+    p->num_qubits = n.qubits;
+    p->num_measurements = n.measurements;
+    p->num_detectors = n.detectors;
+    p->num_observables = n.observables;
+    // The reference shot: noiseless, with every random outcome taken as 0.
+    // Any noiseless shot would do; this one needs no random numbers.
+    std::mt19937_64 unused(0);
+    Runner ref(n.qubits, unused, true);
+    ref.zero_outcomes = true;
+    ref.exec(c);
+    p->reference = std::move(ref.rec);
+    compile_ops(c, p->ops);
+    return p;
+}
+
+// Runs a frame program on one batch of 64 W shots. Word w holds block
+// first_block + w and draws only from rngs[w].
+struct FrameBatch {
+    const FrameProgram &p;
+    size_t W;
+    std::vector<BlockRng> rngs;
+    std::vector<uint64_t> xs, zs, rec, det, obs, chain, fired;
+    uint64_t m = 0, d = 0;  // record entries and detectors written so far
+
+    FrameBatch(const FrameProgram &prog, uint64_t seed, uint64_t first_block, size_t words, bool detectors)
+        : p(prog), W(words), xs(prog.num_qubits * words), zs(prog.num_qubits * words),
+          rec(prog.num_measurements * words), chain(words), fired(words) {
+        for (size_t w = 0; w < W; w++) rngs.emplace_back(seed, first_block + w);
+        if (detectors) {
+            det.resize(prog.num_detectors * words);
+            obs.resize(prog.num_observables * words);
+        }
+    }
+
+    uint64_t *X(uint64_t q) { return &xs[q * W]; }
+    uint64_t *Z(uint64_t q) { return &zs[q * W]; }
+    uint64_t *R(uint64_t entry) { return &rec[entry * W]; }
+
+    // XOR a Pauli ('X', 'Y', 'Z') into the frames of the shots in mask.
+    void toggle_rows(uint64_t q, char pauli, const uint64_t *mask) {
+        uint64_t *x = X(q), *z = Z(q);
+        if (pauli == 'X' || pauli == 'Y') for (size_t w = 0; w < W; w++) x[w] ^= mask[w];
+        if (pauli == 'Z' || pauli == 'Y') for (size_t w = 0; w < W; w++) z[w] ^= mask[w];
+    }
+    // XOR a Pauli into the frame of shot b of word w.
+    void toggle(uint64_t q, char pauli, size_t w, unsigned b) {
+        uint64_t bit = (uint64_t)1 << b;
+        if (pauli == 'X' || pauli == 'Y') X(q)[w] ^= bit;
+        if (pauli == 'Z' || pauli == 'Y') Z(q)[w] ^= bit;
+    }
+    // XOR into out whether each shot's frame anticommutes with a Pauli.
+    void anticommutes(uint64_t q, char pauli, uint64_t *out) {
+        const uint64_t *x = X(q), *z = Z(q);
+        switch (pauli) {
+        case 'X': for (size_t w = 0; w < W; w++) out[w] ^= z[w]; break;
+        case 'Y': for (size_t w = 0; w < W; w++) out[w] ^= x[w] ^ z[w]; break;
+        default: for (size_t w = 0; w < W; w++) out[w] ^= x[w]; break;
+        }
+    }
+    // One random word per block, into fired.
+    void random_words() {
+        for (size_t w = 0; w < W; w++) fired[w] = rngs[w]();
+    }
+    // XOR a Pauli into a random half of the frames. After a measurement or a
+    // reset the measured Pauli stabilizes the state, so this changes no
+    // shot's state, but it makes later anticommuting measurements random.
+    void randomize(uint64_t q, char pauli) {
+        random_words();
+        toggle_rows(q, pauli, fired.data());
+    }
+    void reset(uint64_t q, char basis) {
+        std::fill_n(X(q), W, 0);
+        std::fill_n(Z(q), W, 0);
+        randomize(q, basis);
+    }
+    // Start a new record entry whose row holds the flips.
+    uint64_t *new_entry() {
+        uint64_t *row = R(m++);
+        std::fill_n(row, W, 0);
+        return row;
+    }
+    // Set the bits of row hit by the rate.
+    void bernoulli(uint64_t *row, const Rate &r) {
+        for (size_t w = 0; w < W; w++) rngs[w].hits(r, [&](unsigned b) { row[w] ^= (uint64_t)1 << b; });
+    }
+    const uint64_t *lookup(const GateTarget &t) { return R((uint64_t)((int64_t)m + t.value)); }
+
+    void run(const std::vector<FrameOp> &ops) {
+        for (const FrameOp &op : ops) {
+            if (op.code == FrameOp::REPEAT) {
+                for (uint64_t r = 0; r < op.repeat; r++) run(op.body);
+            } else {
+                exec(op);
+            }
+        }
+    }
+
+    void exec(const FrameOp &op) {
+        const auto &ts = op.targets;
+        switch (op.code) {
+        case FrameOp::CLIFF1: {
+            uint64_t ax = -(uint64_t)op.cliff[0], az = -(uint64_t)op.cliff[1];
+            uint64_t bx = -(uint64_t)op.cliff[2], bz = -(uint64_t)op.cliff[3];
+            for (const GateTarget &t : ts) {
+                uint64_t *x = X(t.value), *z = Z(t.value);
+                for (size_t w = 0; w < W; w++) {
+                    uint64_t x0 = x[w], z0 = z[w];
+                    x[w] = (x0 & ax) ^ (z0 & bx);
+                    z[w] = (x0 & az) ^ (z0 & bz);
+                }
+            }
+            break;
+        }
+        case FrameOp::CX:
+        case FrameOp::CY:
+        case FrameOp::CZ:
+        case FrameOp::SWAP:
+            for (size_t i = 0; i < ts.size(); i += 2) {
+                if (ts[i].kind == GateTarget::REC || ts[i + 1].kind == GateTarget::REC) {
+                    // Classical feedback: the Pauli acts where the result
+                    // differs from the reference, relative to it.
+                    bool first = ts[i].kind == GateTarget::REC;
+                    toggle_rows(first ? ts[i + 1].value : ts[i].value, op.basis, lookup(first ? ts[i] : ts[i + 1]));
+                    continue;
+                }
+                uint64_t *xa = X(ts[i].value), *za = Z(ts[i].value);
+                uint64_t *xb = X(ts[i + 1].value), *zb = Z(ts[i + 1].value);
+                switch (op.code) {
+                case FrameOp::CX:
+                    for (size_t w = 0; w < W; w++) {
+                        xb[w] ^= xa[w];
+                        za[w] ^= zb[w];
+                    }
+                    break;
+                case FrameOp::CZ:
+                    for (size_t w = 0; w < W; w++) {
+                        za[w] ^= xb[w];
+                        zb[w] ^= xa[w];
+                    }
+                    break;
+                case FrameOp::CY:  // X_a -> X_a Y_b, Z_a -> Z_a, X_b -> Z_a X_b, Z_b -> Z_a Z_b
+                    for (size_t w = 0; w < W; w++) {
+                        za[w] ^= xb[w] ^ zb[w];
+                        xb[w] ^= xa[w];
+                        zb[w] ^= xa[w];
+                    }
+                    break;
+                default:
+                    for (size_t w = 0; w < W; w++) {
+                        std::swap(xa[w], xb[w]);
+                        std::swap(za[w], zb[w]);
+                    }
+                    break;
+                }
+            }
+            break;
+        case FrameOp::MEASURE:
+            for (const GateTarget &t : ts) {
+                uint64_t *row = new_entry();
+                anticommutes(t.value, op.basis, row);
+                bernoulli(row, op.rate);
+                if (op.reset) reset(t.value, op.basis);
+                else randomize(t.value, op.basis);
+            }
+            break;
+        case FrameOp::RESET:
+            for (const GateTarget &t : ts) reset(t.value, op.basis);
+            break;
+        case FrameOp::PAIR_MEASURE:
+        case FrameOp::MPP: {
+            size_t i = 0;
+            while (i < ts.size()) {
+                // One product: its factors, as (Pauli, qubit).
+                std::vector<std::pair<char, uint64_t>> factors;
+                if (op.code == FrameOp::PAIR_MEASURE) {
+                    factors = {{op.basis, (uint64_t)ts[i].value}, {op.basis, (uint64_t)ts[i + 1].value}};
+                    i += 2;
+                } else {
+                    factors.push_back({ts[i].pauli, (uint64_t)ts[i].value});
+                    i++;
+                    while (i < ts.size() && ts[i].kind == GateTarget::COMBINER) {
+                        factors.push_back({ts[i + 1].pauli, (uint64_t)ts[i + 1].value});
+                        i += 2;
+                    }
+                }
+                uint64_t *row = new_entry();
+                for (auto &f : factors) anticommutes(f.second, f.first, row);
+                bernoulli(row, op.rate);
+                // The product now stabilizes the state: randomize by it.
+                random_words();
+                for (auto &f : factors) toggle_rows(f.second, f.first, fired.data());
+            }
+            break;
+        }
+        case FrameOp::NOISE1: {
+            double px = op.probs[0], pxy = px + op.probs[1];
+            for (const GateTarget &t : ts) {
+                for (size_t w = 0; w < W; w++) {
+                    BlockRng &rng = rngs[w];
+                    rng.hits(op.rate, [&](unsigned b) {
+                        double u = rng.uniform() * op.rate.p;
+                        toggle(t.value, u < px ? 'X' : u < pxy ? 'Y' : 'Z', w, b);
+                    });
+                }
+            }
+            break;
+        }
+        case FrameOp::NOISE2:
+            for (size_t i = 0; i < ts.size(); i += 2) {
+                for (size_t w = 0; w < W; w++) {
+                    BlockRng &rng = rngs[w];
+                    rng.hits(op.rate, [&](unsigned b) {
+                        double u = rng.uniform() * op.rate.p, acc = 0;
+                        int k = 15;  // the last pair, ZZ, if rounding leaves u past the sum
+                        for (int j = 1; j < 15; j++) {
+                            acc += op.probs[j - 1];
+                            if (u < acc) {
+                                k = j;
+                                break;
+                            }
+                        }
+                        toggle(ts[i].value, " XYZ"[k / 4], w, b);
+                        toggle(ts[i + 1].value, " XYZ"[k % 4], w, b);
+                    });
+                }
+            }
+            break;
+        case FrameOp::CORRELATED:
+        case FrameOp::ELSE_CORRELATED: {
+            std::fill(fired.begin(), fired.end(), 0);
+            bernoulli(fired.data(), op.rate);
+            if (op.code == FrameOp::CORRELATED) {
+                chain = fired;
+            } else {
+                for (size_t w = 0; w < W; w++) {
+                    fired[w] &= ~chain[w];
+                    chain[w] |= fired[w];
+                }
+            }
+            for (const GateTarget &t : ts) toggle_rows(t.value, t.pauli, fired.data());
+            break;
+        }
+        case FrameOp::HERALDED_ERASE:
+            // The loss model (a Z measurement with the result discarded, then
+            // a random Pauli) is the fully depolarizing channel, which in
+            // the frame is a uniformly random Pauli.
+            for (const GateTarget &t : ts) {
+                uint64_t *row = new_entry();
+                bernoulli(row, op.rate);
+                uint64_t *x = X(t.value), *z = Z(t.value);
+                for (size_t w = 0; w < W; w++) {
+                    if (!row[w]) continue;
+                    x[w] ^= row[w] & rngs[w]();
+                    z[w] ^= row[w] & rngs[w]();
+                }
+            }
+            break;
+        case FrameOp::HERALDED_PAULI1:
+            for (const GateTarget &t : ts) {
+                uint64_t *row = new_entry();
+                for (size_t w = 0; w < W; w++) {
+                    BlockRng &rng = rngs[w];
+                    rng.hits(op.rate, [&](unsigned b) {
+                        row[w] ^= (uint64_t)1 << b;
+                        double u = rng.uniform() * op.rate.p, acc = op.probs[0];
+                        if (u < acc) return;  // heralded, but no Pauli
+                        for (int k = 1; k < 4; k++) {
+                            acc += op.probs[k];
+                            if (u < acc || k == 3) {
+                                toggle(t.value, " XYZ"[k], w, b);
+                                return;
+                            }
+                        }
+                    });
+                }
+            }
+            break;
+        case FrameOp::DETECTOR: {
+            uint64_t row_index = d++;
+            if (det.empty()) break;
+            uint64_t *row = &det[row_index * W];
+            for (const GateTarget &t : ts) {
+                const uint64_t *r = lookup(t);
+                for (size_t w = 0; w < W; w++) row[w] ^= r[w];
+            }
+            break;
+        }
+        case FrameOp::OBSERVABLE: {
+            if (obs.empty()) break;
+            uint64_t *row = &obs[op.index * W];
+            for (const GateTarget &t : ts) {
+                const uint64_t *r = lookup(t);
+                for (size_t w = 0; w < W; w++) row[w] ^= r[w];
+            }
+            break;
+        }
+        case FrameOp::REPEAT:
+            break;
+        }
+    }
+
+    // Start every frame with a random Z: qubits start in |0>, which Z
+    // stabilizes.
+    void start() {
+        for (uint64_t q = 0; q < p.num_qubits; q++) randomize(q, 'Z');
+        run(p.ops);
+    }
+};
+
+// Transpose a 64 x 64 bit matrix: bit j of a[i] moves to bit i of a[j].
+void transpose64(uint64_t a[64]) {
+    uint64_t mask = 0x00000000FFFFFFFFULL;
+    for (unsigned j = 32; j != 0; j >>= 1, mask ^= mask << j) {
+        for (unsigned k = 0; k < 64; k = ((k | j) + 1) & ~j) {
+            uint64_t t = ((a[k] >> j) ^ a[k | j]) & mask;
+            a[k] ^= t << j;
+            a[k | j] ^= t;
+        }
+    }
+}
+
+// Write rows x shots bit rows (W words each) as shots x rows bytes, XORed
+// with ref (if given), into out starting at shot `first`.
+void write_shots(const std::vector<uint64_t> &bits, uint64_t rows, size_t W, uint64_t shots,
+                 const std::vector<uint8_t> *ref, uint8_t *out) {
+    uint64_t block[64];
+    for (size_t w = 0; w < W && 64 * w < shots; w++) {
+        uint64_t in_word = std::min<uint64_t>(64, shots - 64 * w);
+        for (uint64_t r0 = 0; r0 < rows; r0 += 64) {
+            uint64_t n = std::min<uint64_t>(64, rows - r0);
+            for (uint64_t i = 0; i < 64; i++) block[i] = i < n ? bits[(r0 + i) * W + w] : 0;
+            transpose64(block);
+            for (uint64_t s = 0; s < in_word; s++) {
+                uint8_t *o = out + (64 * w + s) * rows + r0;
+                uint64_t v = block[s];
+                for (uint64_t i = 0; i < n; i++) o[i] = (uint8_t)((v >> i) & 1);
+                if (ref) {
+                    for (uint64_t i = 0; i < n; i++) o[i] ^= (*ref)[r0 + i];
+                }
+            }
+        }
+    }
+}
+
+// Words per batch: up to 1024 shots, fewer if the batch's bit rows would
+// pass about 64 MB.
+size_t batch_words(const FrameProgram &p, uint64_t shots) {
+    uint64_t rows = 2 * p.num_qubits + p.num_measurements + p.num_detectors + p.num_observables;
+    size_t w = std::min<uint64_t>(bits::words_for(shots), 16);
+    while (w > 1 && rows * w * 8 > (64u << 20)) w /= 2;
+    return std::max<size_t>(w, 1);
+}
+
+} // namespace
 
 MeasurementSampler::MeasurementSampler(const Circuit &circuit, uint64_t seed)
-    : circuit_(circuit), rng_(seed), num_measurements_(circuit.num_measurements()) {}
+    : program_(compile_frame_program(circuit)), seed_(seed) {}
+
+uint64_t MeasurementSampler::num_measurements() const { return program_->num_measurements; }
 
 std::vector<uint8_t> MeasurementSampler::sample(uint64_t shots) {
-    std::vector<uint8_t> out;
-    out.reserve(shots * num_measurements_);
-    for (uint64_t s = 0; s < shots; s++) {
-        ShotResult shot = circuit_.run(rng_, false);
-        out.insert(out.end(), shot.measurements.begin(), shot.measurements.end());
+    const FrameProgram &p = *program_;
+    std::vector<uint8_t> out(shots * p.num_measurements);
+    if (shots == 0) return out;
+    size_t W = batch_words(p, shots);
+    for (uint64_t done = 0; done < shots; done += 64 * W) {
+        size_t words = std::min<uint64_t>(W, bits::words_for(shots - done));
+        FrameBatch b(p, seed_, next_block_, words, false);
+        next_block_ += words;
+        b.start();
+        write_shots(b.rec, p.num_measurements, words, std::min<uint64_t>(64 * W, shots - done), &p.reference,
+                    out.data() + done * p.num_measurements);
     }
     return out;
 }
 
 DetectorSampler::DetectorSampler(const Circuit &circuit, uint64_t seed)
-    : circuit_(circuit), rng_(seed), num_detectors_(circuit.num_detectors()),
-      num_observables_(circuit.num_observables()) {
-    circuit_.reference_parities(ref_detectors_, ref_observables_);
-}
+    : program_(compile_frame_program(circuit)), seed_(seed) {}
+
+uint64_t DetectorSampler::num_detectors() const { return program_->num_detectors; }
+uint64_t DetectorSampler::num_observables() const { return program_->num_observables; }
 
 void DetectorSampler::sample(uint64_t shots, std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) {
-    detectors.clear();
-    observables.clear();
-    detectors.reserve(shots * num_detectors_);
-    observables.reserve(shots * num_observables_);
-    for (uint64_t s = 0; s < shots; s++) {
-        ShotResult shot = circuit_.run(rng_, false);
-        xor_into(shot.detectors, ref_detectors_);
-        xor_into(shot.observables, ref_observables_);
-        detectors.insert(detectors.end(), shot.detectors.begin(), shot.detectors.end());
-        observables.insert(observables.end(), shot.observables.begin(), shot.observables.end());
+    const FrameProgram &p = *program_;
+    detectors.assign(shots * p.num_detectors, 0);
+    observables.assign(shots * p.num_observables, 0);
+    if (shots == 0) return;
+    size_t W = batch_words(p, shots);
+    for (uint64_t done = 0; done < shots; done += 64 * W) {
+        size_t words = std::min<uint64_t>(W, bits::words_for(shots - done));
+        FrameBatch b(p, seed_, next_block_, words, true);
+        next_block_ += words;
+        b.start();
+        uint64_t n = std::min<uint64_t>(64 * W, shots - done);
+        // Detection events are flips relative to the reference, which is
+        // what the frame gives directly.
+        write_shots(b.det, p.num_detectors, words, n, nullptr, detectors.data() + done * p.num_detectors);
+        write_shots(b.obs, p.num_observables, words, n, nullptr, observables.data() + done * p.num_observables);
     }
 }
 
