@@ -16,11 +16,11 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib.patches import FancyArrowPatch  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import FancyArrowPatch
 
-import graphsim  # noqa: E402
+import graphsim
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/images")
 BLUE, ORANGE, AQUA, GREY = "#257de0", "#f47230", "#00b894", "#8a8a8a"
@@ -92,13 +92,11 @@ def draw_graph(ax, reg, pos, title, highlight=(), show_vop=True):
         ax.scatter([x], [y], s=520, color=face, zorder=2, edgecolor="white", lw=1.5)
         ax.text(x, y, str(v), color="white", ha="center", va="center", weight="bold")
         if show_vop:
-            ax.text(
-                x, y - 0.3, vops[v], color="#555555", ha="center", va="top", size=8
-            )
+            ax.text(x, y - 0.3, vops[v], color="#555555", ha="center", va="top", size=8)
     ax.set_title(title, fontsize=10, color=INK)
     ax.set_aspect("equal")
     ax.axis("off")
-    xs, ys = zip(*pos)
+    xs, ys = zip(*pos, strict=True)
     ax.set_xlim(min(xs) - 0.5, max(xs) + 0.5)
     ax.set_ylim(min(ys) - 0.7, max(ys) + 1.1)
 
@@ -118,7 +116,7 @@ def measurement_figure():
     pos = line(5)
     reg = cluster(5)
     draw_graph(axes[0], reg, pos, "cluster state")
-    for ax, basis in zip(axes[1:], "ZYX"):
+    for ax, basis in zip(axes[1:], "ZYX", strict=True):
         r = reg.copy()
         r.measure(2, force=0, basis=basis)
         draw_graph(ax, r, pos, f"after measuring qubit 2 in {basis}", highlight=[2])
@@ -161,7 +159,7 @@ def canonical_figure():
 def code_figure():
     """The [[5, 1, 3]] code's graph and the pentagon code's."""
     fig, axes = plt.subplots(1, 2, figsize=(7.5, 3.4))
-    pos5 = circle(5) + [(0.0, 0.0)]
+    pos5 = [*circle(5), (0.0, 0.0)]
     reg = graphsim.GraphRegister(6)
     for v in range(6):
         reg.H(v)
@@ -191,7 +189,9 @@ def loss_figure():
     loss = np.linspace(0, 1, 201)
     eta = 1 - loss
     fig, ax = plt.subplots(figsize=(5.6, 3.8))
-    ax.plot(100 * loss, 100 * (1 - eta), color=GREY, lw=1.5, ls="--", label="a bare qubit")
+    ax.plot(
+        100 * loss, 100 * (1 - eta), color=GREY, lw=1.5, ls="--", label="a bare qubit"
+    )
     for dec, color, name in (
         (pauli, BLUE, "Pauli measurement"),
         (arbitrary, ORANGE, "arbitrary basis"),
@@ -226,7 +226,14 @@ def noise_figure():
         rates.append(float(c.compile_detector_sampler(seed=1).sample(20_000).mean()))
     fig, ax = plt.subplots(figsize=(5.2, 3.4))
     ax.plot(100 * ps, 100 * ps, color=GREY, ls="--", lw=1.5, label="the error rate")
-    ax.plot(100 * ps, 100 * np.array(rates), "o", color=BLUE, ms=4, label="detector rate, 20,000 shots")
+    ax.plot(
+        100 * ps,
+        100 * np.array(rates),
+        "o",
+        color=BLUE,
+        ms=4,
+        label="detector rate, 20,000 shots",
+    )
     ax.set_xlabel("X_ERROR probability (%)")
     ax.set_ylabel("detector fires (%)")
     ax.legend(frameon=False)
