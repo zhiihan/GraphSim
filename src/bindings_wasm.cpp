@@ -222,6 +222,7 @@ struct ShotResultJS {
     Register *reg() const { return new Register(shot.final_register); }
     val erased() const { return bits_to_js(shot.erased, 0, shot.erased.size()); }
     val flipped() const { return bits_to_js(shot.flipped, 0, shot.flipped.size()); }
+    val lost() const { return bits_to_js(shot.lost, 0, shot.lost.size()); }
     std::string frame() const { return shot.frame; }
     val errors() const {
         val out = val::array();
@@ -441,6 +442,7 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .property("erased", &ShotResultJS::erased)
         .property("errors", &ShotResultJS::errors)
         .property("flipped", &ShotResultJS::flipped)
+        .property("lost", &ShotResultJS::lost)
         .property("frame", &ShotResultJS::frame)
         .function("register", &ShotResultJS::reg, emscripten::allow_raw_pointers());
 

@@ -195,7 +195,7 @@ def test_local_cliffords_do_not_change_the_strategies():
     base = graphsim.LossDecoder(FIVE_RING, "arbitrary")
     swap = str.maketrans("XZ", "ZX")
 
-    def key(s: graphsim.Strategy, swapped: bool):
+    def key(s: graphsim.LossDecoder.Strategy, swapped: bool):
         return (
             s.target,
             tuple(

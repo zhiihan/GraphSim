@@ -1063,8 +1063,45 @@ ShotResult Circuit::run(std::mt19937_64 &rng, bool noiseless) const {
     r.obs.resize(c.observables, 0);
     std::string frame(c.qubits, 'I');
     for (uint64_t q = 0; q < c.qubits; q++) frame[q] = "IXZY"[r.fx[q] | (r.fz[q] << 1)];
-    return ShotResult{std::move(r.rec), std::move(r.det),     std::move(r.obs),     std::move(r.gr),
-                      std::move(r.erased), std::move(r.errors), std::move(r.flipped), std::move(frame)};
+    return ShotResult{std::move(r.rec),     std::move(r.det),     std::move(r.obs),
+                      std::move(r.gr),      std::move(r.erased),  std::move(r.errors),
+                      std::move(r.flipped), std::move(frame),     std::move(r.lost)};
+}
+
+namespace {
+void transmission_into(const Circuit &c, std::vector<double> &t) {
+    for (const Instruction &ins : c.instructions) {
+        if (ins.is_repeat()) {
+            for (uint64_t i = 0; i < ins.repeat_count; i++) transmission_into(*ins.body, t);
+            continue;
+        }
+        const GateInfo &g = gate_info(ins.name);
+        switch (g.kind) {
+        case Kind::RESET:
+        case Kind::MEASURE_RESET:
+            for (const GateTarget &tg : ins.targets) t[tg.value] = 1.0;
+            break;
+        case Kind::HERALDED_ERASE:
+            for (const GateTarget &tg : ins.targets) t[tg.value] *= 1.0 - ins.args[0];
+            break;
+        case Kind::UNITARY2:
+            if (g.basis == 'S') {
+                for (size_t i = 0; i + 1 < ins.targets.size(); i += 2) {
+                    std::swap(t[ins.targets[i].value], t[ins.targets[i + 1].value]);
+                }
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+} // namespace
+
+std::vector<double> Circuit::transmission() const {
+    std::vector<double> t(num_qubits(), 1.0);
+    transmission_into(*this, t);
+    return t;
 }
 
 void Circuit::reference_parities(std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) const {
