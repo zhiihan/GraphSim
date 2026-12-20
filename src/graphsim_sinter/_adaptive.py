@@ -108,6 +108,8 @@ class _TaskState:
     batches: int = 0
     completed: bool = False
     run_shots: int = 0  # taken in this run, not loaded from a checkpoint
+    started_at: float | None = None  # monotonic time of its first dispatch
+    finished_at: float | None = None  # monotonic time it completed
 
     @property
     def seconds_per_shot(self) -> float:
@@ -377,13 +379,84 @@ def _metadata_d(metadata: Any) -> str:
     return ""
 
 
-class _Bars:
-    """A live table with one row per unfinished task.
+_HOLD_SECONDS = 0.25
 
-    Columns: d from the task's json_metadata (blank without one), a
-    spinner, a bar, "xN" when N workers share the task, logical errors, shots
-    taken, time left, speed, and the rest of the task's json_metadata (with the decoder,
-    when there is more than one). A task's row goes away when it finishes.
+
+def _run_order(states: Sequence[_TaskState]) -> list[int]:
+    """Task indices in the order they run.
+
+    Tasks with the same parameters (everything in json_metadata but d) run
+    together, one per distance, smallest distance first. Groups keep the order
+    they first appear in.
+    """
+    groups: dict[str, list[int]] = {}
+    for i, s in enumerate(states):
+        metadata = s.task.json_metadata
+        rest = (
+            sorted((k, repr(v)) for k, v in metadata.items() if k != "d")
+            if isinstance(metadata, dict)
+            else []
+        )
+        groups.setdefault(repr(rest), []).append(i)
+
+    def by_distance(i: int) -> tuple[int, float, int]:
+        d = _metadata_d(states[i].task.json_metadata)
+        try:
+            return (0, float(d), i)
+        except ValueError:
+            return (1, 0.0, i)
+
+    order: list[int] = []
+    for members in groups.values():
+        order.extend(sorted(members, key=by_distance))
+    return order
+
+
+class _Window:
+    """The tasks on screen, in run order: at most num_workers, and only these run.
+
+    A finished task keeps its row, with a check mark, for _HOLD_SECONDS. Then
+    it leaves, and the next task in run order takes its place.
+    """
+
+    def __init__(self, states: Sequence[_TaskState], num_workers: int = 1):
+        self.states = states
+        self.size = max(1, num_workers)
+        self.order = _run_order(states)
+        # Task numbers, 1 to the number of tasks, in run order.
+        self.number = {i: n for n, i in enumerate(self.order, 1)}
+        self.rows: list[int] = []
+        self._next = 0
+        self._holds: dict[int, float] = {}
+        self.advance(time.monotonic())
+
+    def advance(self, now: float) -> None:
+        for i in list(self.rows):
+            if self.states[i].completed:
+                until = self._holds.setdefault(i, now + _HOLD_SECONDS)
+                if now >= until:
+                    self.rows.remove(i)
+        while len(self.rows) < self.size and self._next < len(self.order):
+            i = self.order[self._next]
+            self._next += 1
+            if not self.states[i].completed:
+                self.rows.append(i)
+
+
+class _Bars:
+    """A live table: a row for each task on screen, then a Total row.
+
+    Columns: Task (its number in run order), d from the task's json_metadata
+    (blank without one), a spinner (a green check once the task is done), a
+    bar, "xN" when N workers share the task, logical errors, shots taken, the
+    task's elapsed time, time left, and the rest of the task's json_metadata
+    (with the decoder, when there is more than one).
+
+    The Total row's time left estimates the whole run. A task not yet started
+    is assumed to take as long as the average finished task with its d, or,
+    before any has finished, as many seconds per shot as the started tasks
+    with its d have taken.
+
     The table is laid out again at every refresh, so it follows the
     terminal's width, and its columns only grow, so numbers stay put.
 
@@ -393,13 +466,19 @@ class _Bars:
     """
 
     def __init__(
-        self, states: list[_TaskState], num_workers: int = 1, console: Any = None
+        self,
+        states: list[_TaskState],
+        num_workers: int = 1,
+        console: Any = None,
+        window: _Window | None = None,
     ):
         from rich.live import Live
         from rich.spinner import Spinner
 
         self.states = states
         self.num_workers = num_workers
+        self.window = window if window is not None else _Window(states, num_workers)
+        self.start = time.monotonic()
         show_decoder = len({s.decoder for s in states}) > 1
         self.labels = [
             ", ".join(
@@ -415,6 +494,7 @@ class _Bars:
         ]
         self.ds = [_metadata_d(s.task.json_metadata) for s in states]
         self.spinners = [Spinner("dots", style=_THEME["spinner"]) for _ in states]
+        self.total_spinner = Spinner("dots", style=_THEME["spinner"])
         self.finished = False
         self.widths: dict[Any, int] = {}
         self.live = Live(
@@ -452,13 +532,54 @@ class _Bars:
             "shots": s.shots,
             "total": s.shots + left,
             "errors": s.errors,
-            "rate": rate,
             "eta": eta,
             "workers": s.inflight_batches,
         }
 
+    def _remaining_seconds(self, i: int) -> float | None:
+        """Worker seconds left on task i, or None before there is any basis."""
+        s = self.states[i]
+        if s.completed:
+            return 0.0
+        if s.shots > 0 and s.seconds > 0:
+            return s.estimated_remaining_seconds()
+        d = self.ds[i]
+        same_d = [j for j in range(len(self.states)) if self.ds[j] == d]
+        finished = [
+            self.states[j].seconds
+            for j in same_d
+            if self.states[j].completed and self.states[j].seconds > 0
+        ]
+        if finished:
+            return sum(finished) / len(finished)
+        started = [
+            j for j in same_d if self.states[j].shots > 0 and self.states[j].seconds > 0
+        ]
+        if not started:
+            started = [
+                j
+                for j in range(len(self.states))
+                if self.states[j].shots > 0 and self.states[j].seconds > 0
+            ]
+        if not started:
+            return None
+        rate = sum(self.states[j].seconds_per_shot for j in started) / len(started)
+        return s.estimated_remaining_shots() * rate
+
+    def _eta(self) -> float | None:
+        """Wall-clock seconds left for the whole run, or None."""
+        left = [
+            self._remaining_seconds(i)
+            for i, s in enumerate(self.states)
+            if not s.completed
+        ]
+        if None in left:
+            return None
+        return sum(left) / self.num_workers
+
     def render(self):
         from rich.table import Table
+        from rich.text import Text
 
         now = time.monotonic()
         table = Table(
@@ -469,6 +590,7 @@ class _Bars:
             header_style=_THEME["header"],
             expand=True,
         )
+        table.add_column("task", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("d", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("", width=1, no_wrap=True)
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
@@ -477,10 +599,10 @@ class _Bars:
             "errors", justify="right", no_wrap=True, style=_THEME["errors"]
         )
         table.add_column("total", justify="right", no_wrap=True, style=_THEME["shots"])
-        table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
         table.add_column(
-            "shots/s", justify="right", no_wrap=True, style=_THEME["speed"]
+            "elapsed", justify="right", no_wrap=True, style=_THEME["speed"]
         )
+        table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
         table.add_column(
             "metadata",
             style=_THEME["label"],
@@ -489,25 +611,48 @@ class _Bars:
             max_width=60,
         )
 
-        rows = [(i, s, self._row_values(s)) for i, s in enumerate(self.states)]
+        def mark(finished: bool, spinner: Any):
+            return Text("✓", style=_THEME["done"]) if finished else spinner
 
-        def spinner(i: int):
-            return self.spinners[i].render(now)
-
-        for i, s, v in rows:
-            if s.completed:
-                continue
+        for i in self.window.rows:
+            s = self.states[i]
+            v = self._row_values(s)
+            if s.started_at is None:
+                elapsed = None
+            else:
+                elapsed = (s.finished_at or now) - s.started_at
             table.add_row(
+                f"{self.window.number[i]}/{len(self.states)}",
                 self.ds[i],
-                spinner(i),
+                mark(s.completed, self.spinners[i].render(now)),
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
                 f"{v['errors']:,}",
                 f"{v['shots']:,}",
+                _hms(elapsed) if elapsed is not None else "",
                 _hms(v["eta"]),
-                f"{v['rate']:,.0f}" if v["rate"] else "?",
                 self.labels[i],
             )
+
+        rows = [self._row_values(s) for s in self.states]
+        done = sum(v["shots"] for v in rows)
+        all_done = all(s.completed for s in self.states)
+        if self.window.rows:
+            table.add_section()
+        finished = sum(s.completed for s in self.states)
+        table.add_row(
+            "total",
+            "",
+            mark(all_done, self.total_spinner.render(now)),
+            _bar(finished / len(self.states)),
+            "",
+            f"{sum(s.errors for s in self.states):,}",
+            f"{done:,}",
+            _hms(now - self.start),
+            _hms(0.0 if all_done else self._eta()),
+            f"{finished} / {len(self.states)} tasks done",
+            style="bold",
+        )
         # Columns only grow, so numbers don't jump left and right.
         for column in table.columns:
             if column.ratio or column.width or column.header == "metadata":
@@ -630,7 +775,8 @@ def adaptive_collect(
     for state in states:
         state.completed = state.is_complete()
 
-    bars = _Bars(states, num_workers) if print_progress else _NoBars()
+    window = _Window(states, num_workers)
+    bars = _Bars(states, num_workers, window=window) if print_progress else _NoBars()
     if all(s.completed for s in states):
         if checkpoint is not None:
             _save_checkpoint(checkpoint, states)
@@ -667,8 +813,9 @@ def adaptive_collect(
     def choose_task() -> int | None:
         candidates = [
             i
-            for i, s in enumerate(states)
-            if not s.completed and s.estimated_remaining_shots() > s.inflight_shots
+            for i in window.rows
+            if not states[i].completed
+            and states[i].estimated_remaining_shots() > states[i].inflight_shots
         ]
         if not candidates:
             return None
@@ -690,6 +837,8 @@ def adaptive_collect(
             assignments[worker_id] = None
             return False
         s = states[index]
+        if s.started_at is None:
+            s.started_at = time.monotonic()
         remaining = s.estimated_remaining_shots() - s.inflight_shots
         if s.shots > 0 and s.seconds > 0:
             size = max(1, int(s.shots / s.seconds * batch_seconds))
@@ -707,12 +856,18 @@ def adaptive_collect(
 
     try:
         with bars:
+            window.advance(time.monotonic())
             outstanding = sum(dispatch(i) for i in range(num_workers))
-            while outstanding:
+            while outstanding or window.rows or not all(s.completed for s in states):
                 try:
-                    # A short wait keeps the bars' speeds and etas moving.
+                    # A short wait keeps the bars' timers and etas moving.
                     result = result_queue.get(timeout=0.05)
                 except queue.Empty:
+                    # Finished rows leave after their hold; idle workers take the next task.
+                    window.advance(time.monotonic())
+                    for w in range(num_workers):
+                        if assignments[w] is None and dispatch(w):
+                            outstanding += 1
                     bars.update()
                     dead = [
                         (i, p.exitcode)
@@ -737,11 +892,15 @@ def adaptive_collect(
                 s.custom_counts.update(result["custom_counts"])
                 s.batches += 1
                 s.run_shots += result["shots"]
+                was_completed = s.completed
                 s.completed = s.is_complete()
+                if s.completed and not was_completed:
+                    s.finished_at = time.monotonic()
                 assignments[worker_id] = None
                 outstanding -= 1
                 if checkpoint is not None:
                     _save_checkpoint(checkpoint, states)
+                window.advance(time.monotonic())
                 outstanding += dispatch(worker_id)
                 bars.update()
     except KeyboardInterrupt:

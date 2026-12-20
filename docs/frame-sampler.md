@@ -219,14 +219,21 @@ if __name__ == "__main__":  # worker processes import this file too
 then plots the threshold.
 
 While it runs, it shows a live table, with column colours from btop's
-panels: one row for each unfinished task. Each row has
-`d` from the task's `json_metadata` (blank if it has none), a bar, `x3` when three workers share the task, logical errors,
-shots taken (`total`), time left, speed, and the rest of the task's `json_metadata`,
-plus the decoder when there is more than one. A task's row goes away when
-it finishes. The table follows the terminal's width, and its columns only
-grow, so numbers stay put. A task's speed is that of one worker on it, and
-its time left assumes the workers on it now. A bar counts shots against an estimated total, so a task that
-stops at `max_errors` fills its bar as it finishes.
+panels. Tasks run in order: for each set of parameters, one task per
+distance, smallest distance first. At most `num_workers` tasks are on screen,
+and only those run. Each row has the task's place in run order (`task`, as `i/N`), `d` from its
+`json_metadata` (blank if it has none), a bar, `x3` when three workers share
+the task, logical errors, shots taken (`total`), the task's elapsed time, time
+left, and the rest of its `json_metadata`, plus the decoder when there is more
+than one. A finished task shows a green check for 250 ms, then leaves, and the
+next task in order takes its place. The last row, `total`, has a bar of tasks done over tasks in all, the whole
+run's shots, its elapsed time, its time left, and how many tasks are done.
+
+The time left for the run assumes a task takes as long as the finished tasks
+with the same `d` did on average. Before any task with that `d` has finished,
+it uses the seconds per shot of the started tasks with that `d`. A bar counts
+shots against an estimated total, so a task that stops at `max_errors` fills
+its bar as it finishes.
 
 ![adaptive_collect progress bars](images/frame-sampler/adaptive-progress.svg)
 
