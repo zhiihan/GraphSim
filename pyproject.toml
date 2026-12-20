@@ -6,15 +6,15 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.4.2",
+    "sinter>=1.14",
+    "stim>=1.15.0",
+    "rich>=13",
 ]
 
 [project.optional-dependencies]
-# pip install "graphstatesim[sinter]" for the graphsim_sinter package.
-sinter = [
-    "sinter>=1.14",
-    "stim>=1.15.0",
+# pip install "graphstatesim[extra]" adds pymatching, sinter's usual decoder.
+extra = [
     "pymatching>=2",
-    "rich>=13",
 ]
 
 [tool.scikit-build]
