@@ -1,10 +1,10 @@
 # Quickstart
 
-This page takes you through the whole library in five short steps, each of
-which has its own tutorial for the details. You need `pip install graphstatesim`
+This page shows the main parts of the library in a few lines each. Every part
+has its own page with the details. You need `pip install graphstatesim`
 and nothing else.
 
-## Step 1: make a state and look at it
+## Make a state and look at it
 
 A {py:class}`~graphsim.GraphRegister` holds a stabilizer state as a graph plus a
 local Clifford operator on every qubit. Make a three-qubit cluster state with
@@ -28,7 +28,7 @@ a Hadamard on each qubit and a CZ on each edge of a line:
 [The GraphRegister tutorial](graphregister.md) covers gates, measurements and
 editing the graph.
 
-## Step 2: measure it
+## Measure it
 
 Measuring the middle qubit in $Z$ cuts it out of the graph and leaves the other
 two qubits unentangled. Passing `force` chooses the outcome when it is random:
@@ -40,7 +40,7 @@ two qubits unentangled. Passing `force` chooses the outcome when it is random:
 [set(), set(), set()]
 ```
 
-## Step 3: run a circuit with noise
+## Run a circuit with noise
 
 A {py:class}`~graphsim.Circuit` is Stim's circuit language. A shot gives you the
 measurements, the detection events, and the final state:
@@ -61,7 +61,7 @@ measurements, the detection events, and the final state:
 The detector fires when the noise flipped one of the two outcomes. [The circuit
 tutorial](circuit.md) covers noise, loss and Stim.
 
-## Step 4: sample many shots
+## Sample many shots
 
 The compiled samplers run at about Stim's speed, and a seed gives the same
 samples on every machine:
@@ -74,7 +74,7 @@ samples on every machine:
 
 See [Frame samplers](frame-sampler.md) for seeds, sinter and checks against Stim.
 
-## Step 5: build an error-correcting code
+## Build an error-correcting code
 
 Mark one vertex of a graph state as the input and the others become a quantum
 error-correcting code. A 5-cycle with an input joined to every vertex is the

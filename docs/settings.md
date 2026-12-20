@@ -1,4 +1,4 @@
-# Reference: settings
+# Settings
 
 Library-wide settings. Each one sets the starting value for new objects, and
 can still be changed on each object.

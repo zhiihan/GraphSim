@@ -1,4 +1,4 @@
-# Tutorial: comparing states with canonical forms
+# Comparing states with canonical forms
 
 A stabilizer state has many descriptions as a graph plus vertex operators
 (VOPs). Local complementation with compensating VOPs ({py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>`)
@@ -10,22 +10,13 @@ hold the same state and look different.
 per state. GraphSim can rewrite any register into it, which makes states easy to compare, count
 and draw.
 
-:::{admonition} In this tutorial
-:class: note
-1. [Compare two registers](#step-1-compare-two-registers) that hold the same state.
-2. [Count the states](#step-2-count-states) a circuit produces.
-3. Read the [canonical stabilizers](#step-3-canonical-stabilizers) and test [local Clifford equivalence](#step-4-local-clifford-equivalence).
-
-After that, the page defines the forms and explains how they are computed and tested.
-:::
-
 The picture shows what is going on: one state, three graphs. The first is how
 GraphSim stored it after the gates, the second is the same state after a local
 complementation, and the third is the canonical form that both of them rewrite to.
 
 ![One four-qubit state drawn as the stored graph, a locally complemented graph and the canonical form](images/canonical/same-state.png)
 
-## Step 1: compare two registers
+## Compare two registers
 
 | Method | Returns |
 | --- | --- |
@@ -64,7 +55,7 @@ False
 True
 ```
 
-## Step 2: count states
+## Count states
 
 Registers reached by different routes have the same canonical form when they
 hold the same state:
@@ -97,7 +88,7 @@ Measuring qubit 0 of the GHZ state in $X$ leaves it in $|+\rangle$ or
 $|-\rangle$ (`IA` or `ZA`) and qubits 1 and 2 in a Bell pair; the two keys are
 the two outcomes.
 
-## Step 3: canonical stabilizers
+## Canonical stabilizers
 
 {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` gives the stabilizer generators in a form that is
 unique to the state. It puts them in reduced row echelon form, with the
@@ -128,7 +119,7 @@ To compare with Stim:
 {py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` costs $O(n d^2)$ for maximum degree $d$, and
 {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` $O(n^3)$, so prefer the key for large registers.
 
-## Step 4: local Clifford equivalence
+## Local Clifford equivalence
 
 Two states can differ and still be related by local Cliffords, one per
 qubit. {py:obj}`lc_equivalent() <graphsim.GraphRegister.lc_equivalent>` decides that, and
@@ -178,7 +169,7 @@ JSON.stringify([c.vop_list(), c.adjacency_list()]);
 c.delete();
 ```
 
-## Reference: the forms
+## The forms
 
 Write the state as $(C_0 \otimes C_1 \otimes \dots \otimes C_{n-1})|G\rangle$, with $C_i$ the VOP of qubit $i$.
 
@@ -231,7 +222,7 @@ for one state and give a test of whether two of them are equal; the index
 condition above picks exactly one. So every canonical form is a stabilizer
 graph, but most stabilizer graphs are not canonical.
 
-## Reference: how they are computed
+## How they are computed
 
 The rewrites only use {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` (local complementation with
 compensating VOPs) and pivots, which are three of them: $x, y, x$ on an edge
@@ -281,7 +272,7 @@ the result is the same on every platform.
 The paper also gives faster update rules for CZ gates (Section IV). GraphSim
 does not use them; its gates work as before.
 
-## Reference: how they are tested
+## How they are tested
 
 `tests/test_canonical_form.py` runs the forms against
 [Stim](https://github.com/quantumlib/Stim). Random circuits are drawn with

@@ -1,4 +1,4 @@
-# Tutorial: frame samplers
+# Frame samplers
 
 {meth}`~graphsim.Circuit.compile_sampler` and
 {meth}`~graphsim.Circuit.compile_detector_sampler` return Pauli-frame samplers,
@@ -34,16 +34,11 @@ its graph state, its Pauli frame, which noise fired and which results it
 flipped. The samplers keep only the measurement record, or the detection
 events and observable flips.
 
-:::{admonition} In this tutorial
-:class: note
-1. Sample measurement records and detection events, as in the example above.
-2. [Seed the samplers](#step-2-seeds) so results repeat on any machine.
-3. [Decode with sinter](#step-3-decode-with-sinter), including adaptive collection with progress bars.
+The rest of the page covers [seeds](#seeds) and [sinter](#decode-with-sinter), then
+[how the samplers work](#how-they-work), how they were
+[checked against exact simulation and Stim](#checked-against-exact-simulation-and-stim) and their [speed](#speed).
 
-[How they work](#reference-how-they-work), how they were [checked against exact simulation and Stim](#reference-checked-against-exact-simulation-and-stim) and their [speed](#reference-speed) follow.
-:::
-
-## Step 2: seeds
+## Seeds
 
 Each block of 64 shots draws its random numbers from its own generator
 (xoshiro256\*\*), seeded from the sampler's seed and the block's index. A block
@@ -75,7 +70,7 @@ The samplers make different draws from {meth}`~graphsim.Circuit.simulate_shot`.
 The distribution is the same, but row $k$ of `compile_sampler(seed=s)` is not
 the record of `simulate_shot(seed=k)`.
 
-## Step 3: decode with sinter
+## Decode with sinter
 
 [Sinter](https://pypi.org/project/sinter/), Stim's tool for collecting
 logical error rates, samples with Stim by default. The optional
@@ -237,7 +232,7 @@ each sampler, for rotated surface codes with every noise parameter of
 Every pair agrees within 1.2 standard errors. With pymatching, decoding takes
 most of the time, so both run at the same speed.
 
-## Reference: how they work
+## How they work
 
 1. **One reference shot.** When the sampler is compiled, GraphSim runs the
    circuit once without noise, taking every random measurement outcome as 0.
@@ -266,7 +261,7 @@ most of the time, so both run at the same speed.
    1024 shots, so one gate updates many shots in a few word operations, which
    compilers turn into SIMD instructions (including WebAssembly SIMD).
 
-## Reference: checked against exact simulation and Stim
+## Checked against exact simulation and Stim
 
 `tests/test_frame_sampler.py` compares the samplers with exact per-shot
 simulation and with Stim. It covers hand-picked noisy and feedback circuits,
@@ -324,7 +319,7 @@ between two Stim runs with different seeds (0.012).
 
 ![Detector correlation matrices from the frame sampler and Stim, and their difference](images/frame-sampler/surface-code-correlations.png)
 
-## Reference: speed
+## Speed
 
 These are milliseconds for 100,000 shots, best of 7, from
 `benchmarks/frame_sampler_speed.py`. The circuits come from

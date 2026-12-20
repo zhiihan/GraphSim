@@ -1,4 +1,4 @@
-# Tutorial: circuits
+# Circuits
 
 {py:class}`graphsim.Circuit` describes a stabilizer circuit, with noise, in a subset of
 [Stim's circuit language](https://github.com/quantumlib/Stim/blob/main/doc/file_format_stim_circuit.md)
@@ -12,19 +12,10 @@ arguments, targets and measurement record lookbacks are Stim's, so:
 What GraphSim adds is {meth}`~graphsim.Circuit.simulate_shot`, which runs one
 shot and hands back the graph state it ends in.
 
-:::{admonition} In this tutorial
-:class: note
-1. [Run a first circuit](#step-1-run-a-first-circuit) and read its result.
-2. [Build circuits in Python](#step-2-build-a-circuit-in-python) instead of from text.
-3. [Run shots](#step-3-run-shots): one at a time to inspect them, or many at once.
-4. Add [photon loss](#step-4-add-photon-loss) and a [photonic fusion](#step-5-a-fusion-with-photonic-noise).
-5. [Move circuits to and from Stim](#step-6-use-stim-with-your-circuits).
-
-The [table of supported instructions](#reference-supported-instructions) and the
+The [table of supported instructions](#supported-instructions) and the
 [JavaScript differences](#javascript) are at the end.
-:::
 
-## Step 1: run a first circuit
+## Run a first circuit
 
 ```python
 >>> import graphsim
@@ -62,7 +53,7 @@ Comments start with `#`, and names are not case-sensitive. Stim's aliases
 (`CNOT`, `ZCZ`, `MZ`, `CORRELATED_ERROR`, ...) are accepted and printed
 under their canonical names.
 
-## Step 2: build a circuit in Python
+## Build a circuit in Python
 
 {meth}`~graphsim.Circuit.append` takes a name, targets and arguments, like
 `stim.Circuit.append`. Targets can be ints (qubits), strings in circuit
@@ -116,7 +107,7 @@ DETECTOR rec[-1]
 M [graphsim.GateTarget(0)] []
 ```
 
-## Step 3: run shots
+## Run shots
 
 ### One shot
 
@@ -230,7 +221,7 @@ shows them checked against exact simulation and Stim.
 ### Sweeping the noise
 
 Because the samplers are fast, a whole experiment can sweep a noise rate. Here
-the Bell pair from step 1 gets an `X_ERROR(p)` on one qubit, and the detector
+the Bell pair from the first circuit gets an `X_ERROR(p)` on one qubit, and the detector
 fires exactly when the error does, so its rate follows the error rate:
 
 ![Detector firing rate of a Bell pair against the X_ERROR probability, from 20,000 shots per point](images/circuit/bell-detector.png)
@@ -239,7 +230,7 @@ fires exactly when the error does, so its rate follows the error rate:
 
 (photon-loss)=
 
-## Step 4: add photon loss
+## Add photon loss
 
 A lost photon is an erasure: its qubit is traced out. GraphSim writes this as
 Stim's `HERALDED_ERASE(p)`, placed wherever the photon can be lost, and
@@ -305,7 +296,7 @@ array([ True, False])
 
 (fusion-example)=
 
-## Step 5: a fusion with photonic noise
+## A fusion with photonic noise
 
 Fusing two graph states with a dual-rail type-II fusion measures $X_1 X_2$ and
 $Z_1 Z_2$ on the two fused qubits. With the fusion biased so that a failure
@@ -343,7 +334,7 @@ still returns $Z_1 Z_2$:
 array([ True,  True])
 ```
 
-## Step 6: use Stim with your circuits
+## Use Stim with your circuits
 
 The text format is shared, so a circuit moves between the two libraries as
 text:
@@ -364,7 +355,7 @@ stim.DetectorErrorModel('''
 `stim.Circuit.generated(...)` circuits for surface and repetition codes use
 only supported instructions, so they run in GraphSim as they are.
 
-## Reference: supported instructions
+## Supported instructions
 
 {func}`graphsim.supported_gates` lists them. Anything else, including Stim
 instructions GraphSim doesn't support yet, raises `ValueError`.

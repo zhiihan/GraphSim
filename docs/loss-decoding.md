@@ -1,4 +1,4 @@
-# Tutorial: loss-tolerant decoding
+# Loss-tolerant decoding
 
 Photon loss erases a qubit and says which one, but only when you try to measure
 it. {py:class}`graphsim.LossDecoder` measures a logical qubit of a code with that
@@ -8,15 +8,6 @@ written in C++. Its cost is exponential in the number of code qubits (see
 [Notes and limits](#notes-and-limits)), so keep codes small: 7 code qubits take
 milliseconds. It continues [Graph codes](graphcode.md), which builds the codes
 used here.
-
-:::{admonition} In this tutorial
-:class: note
-1. [Build a decoder](#step-1-the-pentagon-code) for the pentagon code and read its success probability.
-2. Tell the [code distance from the loss distance](#two-distances-code-distance-and-loss-distance), then [decode as qubits are measured](#step-2-decode-as-qubits-are-measured), one attempt at a time.
-3. Give each qubit [its own loss rate](#step-3-loss-that-differs-per-qubit).
-4. [Decode a lossy circuit shot](#step-4-decode-a-lossy-circuit-shot).
-5. [Check a Pauli decoder against the state](#step-5-check-a-pauli-decoder-against-the-state).
-:::
 
 ## How it works
 
@@ -45,7 +36,7 @@ code with its input) that anticommute on the input and on the target and commute
 everywhere else. The target is measured first; if it is lost, the decoder
 switches target, and it switches strategy as other qubits are lost.
 
-## Step 1: the pentagon code
+## The pentagon code
 
 The pentagon code of Fig. 4 is the 5-cycle with one vertex as the input, a
 $[[4, 1]]$ code. A Pauli is measured with probability
@@ -132,11 +123,11 @@ lost qubit still leaves a way to measure. The check below gives each qubit a tra
 
 The agreement is a feature of this small code, not a rule. Use the code distance
 to compare codes, and the loss distance, or better the success probability
-polynomial of [step 3](#step-3-loss-that-differs-per-qubit), to compare decoders.
+polynomial of [per-qubit loss](#loss-that-differs-per-qubit), to compare decoders.
 A `loss_distance(basis)` method on the decoder is planned, so this check will not
 need to be written by hand.
 
-## Step 2: decode as qubits are measured
+## Decode as qubits are measured
 
 {py:obj}`decode(outcomes) <graphsim.LossDecoder.decode>` says what to measure
 next, given whether each earlier measurement succeeded (`True`) or its qubit was
@@ -173,7 +164,7 @@ The decoder's result types live under {py:class}`~graphsim.LossDecoder`:
 `LossDecoder.Attempt`, `LossDecoder.Strategy`, `LossDecoder.Decoding` and
 `LossDecoder.Run`.
 
-## Step 3: loss that differs per qubit
+## Loss that differs per qubit
 
 Every attempt is on a different qubit, so each successful leaf of the decision
 tree is a set of qubits that were there and a set that were lost, and the
@@ -222,7 +213,7 @@ own transmission:
 
 (loss-shots)=
 
-## Step 4: decode a lossy circuit shot
+## Decode a lossy circuit shot
 
 Once the code is prepared, only measurements follow; the decoder decides
 their bases and their order. So a shot is a circuit of the encoder and
@@ -255,7 +246,7 @@ last `Run` back as `resume`. An arbitrary-basis target is not measured: `run`
 records it as there unless lost and leaves the measurement in the arbitrary
 basis to you.
 
-## Step 5: check a Pauli decoder against the state
+## Check a Pauli decoder against the state
 
 The tests also run the decoder against the state by hand. They
 build the progenitor register, measure the qubits it asks for in the bases it

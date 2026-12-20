@@ -1,4 +1,4 @@
-# Tutorial: graph codes
+# Graph codes
 
 {py:class}`graphsim.GraphCode` turns a register into a quantum error-correcting code.
 Mark $k$ of its $n + k$ vertices as *inputs*, one per logical qubit; the other
@@ -6,21 +6,11 @@ $n$ are the *code qubits*. This is the construction of
 {cite:t}`schlingemann2001`: a graph with
 input vertices defines an $[[n, k, d]]$ code.
 
-
-:::{admonition} In this tutorial
-:class: note
-1. [Build a code](#step-1-build-a-register-and-choose-the-inputs) from a register, then from [edges, circuits or a graph library](#shortcuts-edges-circuits-and-graph-libraries).
-2. [Read off](#step-2-read-off-the-code) its stabilizers and logical operators.
-3. Find its [distance](#step-3-distance).
-4. [Encode and simulate](#step-4-encode-and-simulate) with a circuit.
-5. [Load a code you already have](#step-5-load-a-code-you-already-have), such as the Steane code.
-
 To measure a logical qubit when photons can be lost, continue with
 [Loss-tolerant decoding](loss-decoding.md). How the code is read off the register,
 how the distance is found and how the encoder is built are explained at the end.
-:::
 
-## Step 1: build a register and choose the inputs
+## Build a register and choose the inputs
 
 Make the graph state as usual (`H` on every vertex for $|+\rangle$, then a
 `CZ` per edge), then pass the input vertices. Here a 5-cycle with one input
@@ -112,7 +102,7 @@ labels, so `labels[v]` is the node of vertex `v`. The input is given as a node:
 In every case the input must be maximally entangled with the other qubits, or
 `ValueError` says so, as above.
 
-## Step 2: read off the code
+## Read off the code
 
 Pauli strings are over the code qubits, in the order of `code.qubits`, with a
 sign, like {py:obj}`GraphRegister.stabilizer_list() <graphsim.GraphRegister.stabilizer_list>`.
@@ -162,7 +152,7 @@ sign, like {py:obj}`GraphRegister.stabilizer_list() <graphsim.GraphRegister.stab
   (['+IIZXZ'], ['-IIYZY'])
   ```
 
-## Step 3: distance
+## Distance
 
 ```python
 >>> code.distance()
@@ -179,12 +169,12 @@ This is the *code* distance, the same for every logical operator. How many lost 
 *measurement* of one logical qubit tolerates is a different number, the loss distance:
 see [Two distances](loss-decoding.md#two-distances-code-distance-and-loss-distance).
 
-The distance is exact ([Reference: distance](#reference-distance) says how it is found).
+The distance is exact ([How the distance is found](#how-the-distance-is-found) says how).
 It is fast for codes up to a few dozen qubits, and for larger codes when the
 distance is small. On a large code, `max_weight` bounds the search: the call
 returns `None` as soon as it knows the distance is larger.
 
-## Step 4: encode and simulate
+## Encode and simulate
 
 {py:obj}`encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit`, which is also valid Stim.
 Logical qubit $i$ starts on qubit `inputs[i]`. Prepare the state to encode
@@ -217,7 +207,7 @@ hold the encoded state: $X_i$ and $Z_i$ of the state you prepared have become
 {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`. To measure a logical operator, use
 `MPP` with it, e.g. `MPP Z2*X3*Z4` for `+IIZXZ`.
 
-## Step 5: load a code you already have
+## Load a code you already have
 
 Any stabilizer state works as the register, VOPs included, so any stabilizer
 code can be loaded: prepare the state in which each logical qubit is
@@ -276,7 +266,7 @@ enc.delete();
 code.delete();
 ```
 
-## Reference: how the code is read off the register
+## How the code is read off the register
 
 The register holds a stabilizer state on $n + k$ qubits. When the inputs are
 maximally entangled with the code qubits, the state is
@@ -323,7 +313,7 @@ $(H \otimes E)|\Phi^+\rangle$ with a circuit and mark the reference qubits as
 inputs. On a plain graph state (no VOPs) this is exactly Schlingemann and
 Werner's graph code.
 
-## Reference: distance
+## How the distance is found
 
 {py:obj}`code.distance() <graphsim.GraphCode.distance>` is the least weight of a logical operator that is not a
 stabilizer: a Pauli on the code qubits that commutes with every stabilizer but
@@ -341,7 +331,7 @@ methods is cheaper:
 logical operator is heavier. {py:obj}`min_weight_logical() <graphsim.GraphCode.min_weight_logical>` returns one logical
 operator of least weight (with sign +).
 
-## Reference: encoder circuit
+## How the encoder circuit is built
 
 {py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit` (valid Stim) that
 encodes $k$ qubits with the graph, as in measurement-based quantum computing:
