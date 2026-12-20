@@ -73,11 +73,11 @@ def cluster(n):
 
 def measurement_figure():
     """A 5-qubit cluster state before and after measuring its middle qubit."""
-    fig, axes = plt.subplots(1, 4, figsize=(13, 1.8))
+    fig, axes = plt.subplots(2, 2, figsize=(6, 6))
     reg = cluster(5)
     pos = [(i, 0.0) for i in range(5)]
-    draw_graph(axes[0], reg, "cluster state", positions=pos)
-    for ax, basis in zip(axes[1:], "ZYX", strict=True):
+    draw_graph(axes[0, 0], reg, "cluster state", positions=pos)
+    for ax, basis in zip(axes.flat[1:], "ZYX", strict=True):
         r = reg.copy()
         r.measure(2, force=0, basis=basis)
         draw_graph(
