@@ -73,17 +73,23 @@ def cluster(n):
 
 def measurement_figure():
     """A 5-qubit cluster state before and after measuring its middle qubit."""
-    fig, axes = plt.subplots(2, 2, figsize=(6, 6))
     reg = cluster(5)
     pos = [(0.6 * i, 0.0) for i in range(5)]  # closer than a cell, so nodes read larger
-    draw_graph(axes[0, 0], reg, "cluster state", positions=pos)
-    for ax, basis in zip(axes.flat[1:], "ZYX", strict=True):
+    # two figures of one row each: the cluster with its Z measurement, then Y and X
+    fig, axes = plt.subplots(1, 2, figsize=(6, 2.2))
+    draw_graph(axes[0], reg, "cluster state", positions=pos)
+    r = reg.copy()
+    r.measure(2, force=0, basis="Z")
+    draw_graph(axes[1], r, "after measuring qubit 2 in Z", positions=pos, mark=[2])
+    save(fig, "graphregister/measurement.png")
+    fig, axes = plt.subplots(1, 2, figsize=(6, 2.2))
+    for ax, basis in zip(axes, "YX", strict=True):
         r = reg.copy()
         r.measure(2, force=0, basis=basis)
         draw_graph(
             ax, r, f"after measuring qubit 2 in {basis}", positions=pos, mark=[2]
         )
-    save(fig, "graphregister/measurement.png")
+    save(fig, "graphregister/measurement-yx.png")
 
 
 def local_complementation_figure():

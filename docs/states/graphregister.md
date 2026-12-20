@@ -148,7 +148,9 @@ rewired so that the other qubits keep the state they should have. Here is a
 five-qubit cluster state, and what measuring its middle qubit in each basis
 does to it. The vertex operator of every qubit is written under its node.
 
-![A five-qubit cluster state and the graph after measuring the middle qubit in Z, Y and X](/images/graphregister/measurement.png)
+![A five-qubit cluster state and the graph after measuring the middle qubit in Z](/images/graphregister/measurement.png)
+
+![The same graph after measuring the middle qubit in Y and in X](/images/graphregister/measurement-yx.png)
 
 A $Z$ measurement removes the qubit's edges. A $Y$ or $X$ measurement joins its
 former neighbors to each other first (that is a local complementation, see
