@@ -205,8 +205,6 @@ documentation that used to live in `legacy_docs/` is in the git history.
 
 ## License
 
-This code is not actively supported or maintained, but pull requests for minor bug fixes will be accepted.
-
 > This is GraphSim, a library to simulate stabilizer quantum circuits.
 >
 > - Author: Simon Anders, sanders@fs.tum.de, University of Innsbruck
