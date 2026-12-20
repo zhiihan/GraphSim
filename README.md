@@ -200,14 +200,21 @@ CI runs ruff and pytest on every pull request and on pushes to `master`.
 
 ## Documentation
 
-Documentation regarding the python bindings can be found at:
+The documentation is organised like a book. Each chapter builds on the one before, and the reference pages come last:
 
 https://graphsim.readthedocs.io/en/latest/
 
-It includes guides to `graphsim.GraphRegister` (`docs/graphregister.md`) and
-`graphsim.Circuit` (`docs/circuit.md`), and a page on
-the C++ core with references (`docs/background.md`). The generated 2005
-documentation that used to live in `legacy_docs/` is in the git history.
+1. **Start here** (`docs/start/`): install and a five-minute quickstart.
+2. **States** (`docs/states/`): `graphsim.GraphRegister`, `graphsim.draw`, how GraphSim simulates, canonical forms and LC classes.
+3. **Circuits** (`docs/circuits/`): building and running circuits, noise and photon loss.
+4. **Sampling** (`docs/sampling/`): frame samplers and decoding with sinter.
+5. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
+6. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder` and its methods.
+7. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
+
+Reference pages (`docs/reference/`), the API (`docs/api/`) and the JavaScript
+guides (`docs/javascript/`) come last. The generated 2005 documentation that
+used to live in `legacy_docs/` is in the git history.
 
 ## License
 

@@ -1,6 +1,6 @@
 """Time GraphSim's Pauli-frame samplers against Stim's.
 
-Prints the table in docs/frame-sampler.md: milliseconds for 100,000 shots
+Prints the table in docs/reference/sampler-validation.md: milliseconds for 100,000 shots
 (best of 7) on circuits from stim.Circuit.generated at noise 1e-3.
 
     uv run python benchmarks/frame_sampler_speed.py

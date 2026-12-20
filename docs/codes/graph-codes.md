@@ -7,7 +7,7 @@ $n$ are the *code qubits*. This is the construction of
 input vertices defines an $[[n, k, d]]$ code.
 
 To measure a logical qubit when photons can be lost, continue with
-[Loss-tolerant decoding](loss-decoding.md). How the code is read off the register,
+[Loss-tolerant decoding](/loss-decoding/idea.md). How the code is read off the register,
 how the distance is found and how the encoder is built are explained at the end.
 
 ## Build a register and choose the inputs
@@ -31,7 +31,7 @@ joined to every vertex gives the $[[5, 1, 3]]$ code:
 >>> code = graphsim.GraphCode(reg, inputs=[5])
 ```
 
-![The [[5, 1, 3]] code's graph, with the input in orange, next to the pentagon code's](images/graphcode/codes.png)
+![The [[5, 1, 3]] code's graph, with the input in orange, next to the pentagon code's](/images/graphcode/codes.png)
 
 {py:class}`GraphCode <graphsim.GraphCode>` copies the register, so changing `reg` afterwards doesn't change
 the code (`code.register` returns a copy of the one it was made from).
@@ -167,9 +167,9 @@ None
 
 This is the *code* distance, the same for every logical operator. How many lost qubits a
 *measurement* of one logical qubit tolerates is a different number, the loss distance:
-see [Code distance and loss distance](loss-decoding.md#code-distance-and-loss-distance).
+see [Code distance and loss distance](/loss-decoding/step-by-step.md#code-distance-and-loss-distance).
 
-The distance is exact ([How the distance is found](#how-the-distance-is-found) says how).
+The distance is exact ([How the distance is found](/reference/code-internals.md#how-the-distance-is-found) says how).
 It is fast for codes up to a few dozen qubits, and for larger codes when the
 distance is small. On a large code, `max_weight` bounds the search: the call
 returns `None` as soon as it knows the distance is larger.
@@ -207,131 +207,7 @@ hold the encoded state: $X_i$ and $Z_i$ of the state you prepared have become
 {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`. To measure a logical operator, use
 `MPP` with it, e.g. `MPP Z2*X3*Z4` for `+IIZXZ`.
 
-## Load a code you already have
-
-Any stabilizer state works as the register, VOPs included, so any stabilizer
-code can be loaded: prepare the state in which each logical qubit is
-Bell-paired with a reference qubit, with $H$ on the reference,
-$(H \otimes E)|\Phi^+\rangle$, and mark the reference qubits as inputs. With Stim, that state comes straight from the
-code's stabilizers and logical operators:
-
-```python
->>> import stim
-
->>> def register_for_code(stabilizers, logical_x, logical_z):
-...     """(H ⊗ E)|Φ+> for a code: code qubits 0..n-1, references n..n+k-1."""
-...     n, k = len(stim.PauliString(stabilizers[0])), len(logical_x)
-...     gens = [stim.PauliString(s) + stim.PauliString(k) for s in stabilizers]
-...     for i in range(k):
-...         # Z on the reference goes with the logical X, and X with the logical
-...         # Z, as for an input in |+> joined to the code qubits by CZs.
-...         for logical, letter in ((logical_x[i], "Z"), (logical_z[i], "X")):
-...             g = stim.PauliString(logical) + stim.PauliString(k)
-...             g[n + i] = letter
-...             gens.append(g)
-...     circuit = stim.Tableau.from_stabilizers(gens).to_circuit()
-...     reg = graphsim.Circuit(str(circuit)).simulate_shot(0).register
-...     return reg, list(range(n, n + k))
-...
-
->>> steane = ["XIXIXIX", "IXXIIXX", "IIIXXXX", "ZIZIZIZ", "IZZIIZZ", "IIIZZZZ"]
->>> reg, inputs = register_for_code(steane, ["XXXXXXX"], ["ZZZZZZZ"])
->>> code = graphsim.GraphCode(reg, inputs)
->>> code.n, code.k, code.distance()
-(7, 1, 3)
->>> reg.adjacency_list()  # the graph GraphSim found for it
-[{1, 3, 6}, {0, 4, 5}, {3, 6, 7}, {0, 2, 5}, {1, 6, 7}, {1, 3, 7}, {0, 2, 4}, {2, 4, 5}]
->>> reg.vop_list()  # and its VOPs
-['IA', 'YC', 'IA', 'YC', 'IA', 'IA', 'YC', 'IA']
-```
-
-The register's graph and VOPs are then a graph-state form of the code, which
-you can look at, simplify with local complementations, or put in canonical
-form ({py:obj}`reg.canonical_form() <graphsim.GraphRegister.canonical_form>`) without changing the code.
-
-## From JavaScript
-
-The WebAssembly module has the same class. `n()`, `k()`, `inputs()`,
-`qubits()` and `register()` are methods, `distance()` and
-`min_weight_logical()` return `null` above `maxWeight`, and the code and
-circuits it returns must be freed with `delete()`:
-
-```js
-const code = new gs.GraphCode(reg, [5]);
-code.n(), code.k(), code.distance();   // 5, 1, 3
-code.stabilizers();                    // ["+XIXZZ", ...]
-const enc = code.encoder_circuit();
-console.log(enc.str());
-enc.delete();
-code.delete();
-```
-
-## How the code is read off the register
-
-The register holds a stabilizer state on $n + k$ qubits. When the inputs are
-maximally entangled with the code qubits, the state is
-
-$$
-|\psi\rangle = (H^{\otimes k}_\text{in} \otimes E)\,|\Phi^+\rangle^{\otimes k},
-$$
-
-where $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt 2$ and $E$ is an
-isometry that encodes $k$ qubits into the $n$ code qubits. The $H$ makes each
-input look like a $|+\rangle$ joined to the code qubits by CZs: for a graph
-state, $|\psi\rangle = (|{+}\rangle_\text{in}|0_L\rangle + |{-}\rangle_\text{in}|1_L\rangle)/\sqrt 2$
-with $|0_L\rangle \propto (1 + Z_{N(\text{in})})|G\rangle$, as in Hwang and Heo.
-Since $(P \otimes I)|\Phi^+\rangle = (I \otimes P^T)|\Phi^+\rangle$ and
-$H X H = Z$, the stabilizer of $|\psi\rangle$ contains
-
-- $I_\text{in} \otimes S$ for every stabilizer $S$ of the code, and
-- $Z_i \otimes \bar X_i$ and $X_i \otimes \bar Z_i$, where
-  $\bar X_i = E X_i E^\dagger$ and $\bar Z_i = E Z_i E^\dagger$ are the logical
-  operators of logical qubit $i$.
-
-{py:class}`GraphCode <graphsim.GraphCode>` row-reduces the stabilizer generators on the input columns (input
-by input, $X$ before $Z$). The rows that are the identity on the inputs give
-the $n - k$ stabilizers, which are then put in canonical (reduced row echelon)
-form, qubit by qubit, $X$ before $Z$. Any element that is $Z_i$ (or $X_i$) on
-input $i$ and the identity on the other inputs gives $\bar X_i$ (or
-$\bar Z_i$) on the code qubits; they differ only by stabilizers. {py:class}`GraphCode <graphsim.GraphCode>`
-picks the ones the graph gives: the register's generator for input $i$,
-$U K_i U^\dagger$ ($U$ the VOPs), for $\bar Z_i$, and the lightest generator of
-a code-qubit neighbor of input $i$ for $\bar X_i$. When a generator also acts
-on other inputs (an edge between inputs) or acts on input $i$ with the wrong
-Pauli (a VOP on the input), it is multiplied by the reduced rows to fix its
-part on the inputs. With no VOPs and no edges between inputs, nothing needs
-fixing, and $\bar Z_i = Z_{N(i)}$ exactly. Signs are kept throughout.
-
-The inputs are maximally entangled with the code qubits exactly when the
-input columns have full rank $2k$. Otherwise there is a stabilizer element on
-the inputs alone, no isometry $E$ exists, and {py:class}`GraphCode <graphsim.GraphCode>` raises `ValueError`
-naming that element.
-
-Any stabilizer state can be loaded this way, VOPs included, so every
-stabilizer code is a {py:class}`GraphCode <graphsim.GraphCode>` for some register: prepare
-$(H \otimes E)|\Phi^+\rangle$ with a circuit and mark the reference qubits as
-inputs. On a plain graph state (no VOPs) this is exactly Schlingemann and
-Werner's graph code.
-
-## How the distance is found
-
-{py:obj}`code.distance() <graphsim.GraphCode.distance>` is the least weight of a logical operator that is not a
-stabilizer: a Pauli on the code qubits that commutes with every stabilizer but
-not with every logical operator. The search is exact. It uses whichever of two
-methods is cheaper:
-
-- by weight: try every Pauli of weight $1, 2, \dots$, which costs
-  $\binom{n}{w} 3^w$ for weight $w$ and is fast when the distance is small, even
-  for large $n$;
-- by walking the group: step through all $2^{n+k}$ products of the
-  stabilizers and logical operators in Gray-code order, which suits small
-  codes of larger distance.
-
-{py:obj}`distance(max_weight=w) <graphsim.GraphCode.distance>` stops after weight $w$ and returns `None` if every
-logical operator is heavier. {py:obj}`min_weight_logical() <graphsim.GraphCode.min_weight_logical>` returns one logical
-operator of least weight (with sign +).
-
-## How the encoder circuit is built
+## The encoder circuit
 
 {py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a
 {py:class}`graphsim.Circuit` (valid Stim) that encodes $k$ qubits with the
@@ -362,9 +238,9 @@ CX rec[-1] 1
 CZ rec[-1] 2
 ```
 
-![The pentagon code drawn by graphsim.draw: a 5-cycle with vertex 0, the input, ringed](images/graphcode/pentagon-draw.png)
+![The pentagon code drawn by graphsim.draw: a 5-cycle with vertex 0, the input, ringed](/images/graphcode/pentagon-draw.png)
 
-![The encoder circuit of the pentagon code: H on the input, CZ along the five edges, an X measurement of the input, and the corrections X^m on qubit 1 and Z^m on qubit 2](images/graphcode/encoder-circuit.png)
+![The encoder circuit of the pentagon code: H on the input, CZ along the five edges, an X measurement of the input, and the corrections X^m on qubit 1 and Z^m on qubit 2](/images/graphcode/encoder-circuit.png)
 
 The input starts in the state to encode, $|\phi\rangle$, and gets an $H$ (a vertex
 with a VOP $U$ would also get $U^T$, and each code qubit its $U$ at the end).
@@ -387,3 +263,9 @@ the quantikz package, is:
 Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
 state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The
 tests check this in both Stim and GraphSim by encoding halves of Bell pairs.
+
+## Where next
+
+- [Loading a code you already have](/codes/loading-codes.md), such as the Steane code.
+- [Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons can be lost.
+- [Graph code internals](/reference/code-internals.md) says how the code is read off and how the distance is found.
