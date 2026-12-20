@@ -18,7 +18,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import FancyArrowPatch
 
 import graphsim
 
@@ -46,59 +45,22 @@ def save(fig, name):
     print("wrote", path)
 
 
-def line(n):
-    return [(1.6 * i, 0.0) for i in range(n)]
-
-
-def circle(n, start=90):
+def circle(n, radius=None, start=-90):
+    """Positions in cells on a circle, first vertex on top."""
+    radius = radius or max(0.5, n / (2 * math.pi))
     return [
         (
-            math.cos(math.radians(start + 360 * i / n)),
-            math.sin(math.radians(start + 360 * i / n)),
+            radius * math.cos(math.radians(start + 360 * i / n)),
+            radius * math.sin(math.radians(start + 360 * i / n)),
         )
         for i in range(n)
     ]
 
 
-def draw_graph(ax, reg, pos, title, highlight=(), show_vop=True):
-    """Draw a register's graph, with each qubit's VOP written beside its node."""
-    adj = reg.adjacency_list()
-    vops = reg.vop_list()
-    for a, nbrs in enumerate(adj):
-        for b in nbrs:
-            if a < b:
-                (x0, y0), (x1, y1) = pos[a], pos[b]
-                # Bend an edge that would pass behind another vertex.
-                blocked = any(
-                    c not in (a, b)
-                    and abs((x1 - x0) * (y0 - py) - (x0 - px) * (y1 - y0))
-                    < 0.15 * math.hypot(x1 - x0, y1 - y0)
-                    and min(x0, x1) <= px <= max(x0, x1)
-                    for c, (px, py) in enumerate(pos)
-                )
-                ax.add_patch(
-                    FancyArrowPatch(
-                        (x0, y0),
-                        (x1, y1),
-                        arrowstyle="-",
-                        connectionstyle="arc3,rad=-0.5" if blocked else "arc3,rad=0",
-                        color=GREY,
-                        lw=2,
-                        zorder=1,
-                    )
-                )
-    for v, (x, y) in enumerate(pos):
-        face = ORANGE if v in highlight else BLUE
-        ax.scatter([x], [y], s=520, color=face, zorder=2, edgecolor="white", lw=1.5)
-        ax.text(x, y, str(v), color="white", ha="center", va="center", weight="bold")
-        if show_vop:
-            ax.text(x, y - 0.3, vops[v], color="#555555", ha="center", va="top", size=8)
+def draw_graph(ax, reg, title, **kwargs):
+    kwargs.setdefault("labels", "both")
+    graphsim.draw(reg, ax, **kwargs)
     ax.set_title(title, fontsize=10, color=INK)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    xs, ys = zip(*pos, strict=True)
-    ax.set_xlim(min(xs) - 0.5, max(xs) + 0.5)
-    ax.set_ylim(min(ys) - 0.7, max(ys) + 1.1)
 
 
 def cluster(n):
@@ -113,29 +75,31 @@ def cluster(n):
 def measurement_figure():
     """A 5-qubit cluster state before and after measuring its middle qubit."""
     fig, axes = plt.subplots(1, 4, figsize=(13, 1.8))
-    pos = line(5)
     reg = cluster(5)
-    draw_graph(axes[0], reg, pos, "cluster state")
+    pos = [(i, 0.0) for i in range(5)]
+    draw_graph(axes[0], reg, "cluster state", positions=pos)
     for ax, basis in zip(axes[1:], "ZYX", strict=True):
         r = reg.copy()
         r.measure(2, force=0, basis=basis)
-        draw_graph(ax, r, pos, f"after measuring qubit 2 in {basis}", highlight=[2])
+        draw_graph(
+            ax, r, f"after measuring qubit 2 in {basis}", positions=pos, mark=[2]
+        )
     save(fig, "graphregister/measurement.png")
 
 
 def local_complementation_figure():
     """The same state drawn as two graphs: local complementation with VOPs."""
     fig, axes = plt.subplots(1, 2, figsize=(6, 3))
-    pos = [(0.0, 0.0), (0.0, 1.0), (-0.87, -0.5), (0.87, -0.5)]
+    pos = [(0.0, 0.0), (0.0, -1.0), (-0.87, 0.5), (0.87, 0.5)]
     reg = graphsim.GraphRegister(4)
     for q in range(4):
         reg.H(q)
     for leaf in (1, 2, 3):
         reg.CZ(0, leaf)
-    draw_graph(axes[0], reg, pos, "star graph")
+    draw_graph(axes[0], reg, "star graph", positions=pos)
     other = reg.copy()
     other.invert_neighborhood(0)
-    draw_graph(axes[1], other, pos, "after invert_neighborhood(0)")
+    draw_graph(axes[1], other, "after invert_neighborhood(0)", positions=pos)
     assert reg.canonical_key() == other.canonical_key()
     save(fig, "graphregister/local-complementation.png")
 
@@ -149,10 +113,10 @@ def canonical_figure():
     other.invert_neighborhood(1)
     assert other.canonical_key() == reg.canonical_key()
     fig, axes = plt.subplots(1, 3, figsize=(9, 3))
-    pos = circle(4, 135)
-    draw_graph(axes[0], reg, pos, "as simulated")
-    draw_graph(axes[1], other, pos, "after invert_neighborhood(1)")
-    draw_graph(axes[2], canon, pos, "canonical_form()")
+    pos = circle(4, start=-135)
+    draw_graph(axes[0], reg, "as simulated", positions=pos)
+    draw_graph(axes[1], other, "after invert_neighborhood(1)", positions=pos)
+    draw_graph(axes[2], canon, "canonical_form()", positions=pos)
     save(fig, "canonical/same-state.png")
 
 
@@ -166,13 +130,25 @@ def code_figure():
     for i in range(5):
         reg.CZ(i, (i + 1) % 5)
         reg.CZ(5, i)
-    draw_graph(axes[0], reg, pos5, "[[5, 1, 3]]: input 5 joined to all", [5], False)
+    draw_graph(
+        axes[0],
+        graphsim.GraphCode(reg, inputs=[5]),
+        "[[5, 1, 3]]: input 5 joined to all",
+        positions=pos5,
+        labels="index",
+    )
     pent = graphsim.GraphRegister(5)
     for v in range(5):
         pent.H(v)
     for v in range(5):
         pent.CZ(v, (v + 1) % 5)
-    draw_graph(axes[1], pent, circle(5), "pentagon code: input 0", [0], False)
+    draw_graph(
+        axes[1],
+        graphsim.GraphCode(pent, inputs=[0]),
+        "pentagon code: input 0",
+        positions=circle(5),
+        labels="index",
+    )
     save(fig, "graphcode/codes.png")
 
 
@@ -257,6 +233,19 @@ def methods_figure():
     save(fig, "loss-decoding/methods.png")
 
 
+def modes_figure():
+    """One state in the three drawing modes."""
+    circuit = graphsim.Circuit(
+        "H 0 1 2 3 4 5\nCZ 0 1 1 2 2 3 3 4 4 5 5 0 1 4\n"
+        "S 1\nH 2\nS 3\nSQRT_X 4\nS 5\nH 5\nCZ 0 3"
+    )
+    reg = circuit.simulate_shot(seed=0).register
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3))
+    for ax, mode in zip(axes, ("vop", "stabilizer", "zx"), strict=True):
+        draw_graph(ax, reg, f'mode="{mode}"', mode=mode)
+    save(fig, "graphregister/draw-modes.png")
+
+
 def noise_figure():
     """A Bell pair under X noise: detection rate against the error rate."""
     ps = np.linspace(0, 0.5, 26)
@@ -284,6 +273,7 @@ def noise_figure():
 
 if __name__ == "__main__":
     measurement_figure()
+    modes_figure()
     local_complementation_figure()
     canonical_figure()
     code_figure()

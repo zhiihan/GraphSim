@@ -26,7 +26,9 @@ def embed(pauli: str, positions, num_qubits: int) -> stim.PauliString:
     return out
 
 
-def choi_generators(code: graphsim.GraphCode, logical_x=None, logical_z=None) -> list[stim.PauliString]:
+def choi_generators(
+    code: graphsim.GraphCode, logical_x=None, logical_z=None
+) -> list[stim.PauliString]:
     """The n + k generators of (H ⊗ E)|Φ+> that the code says the register has.
 
     The input of logical qubit i carries Z alongside its logical X and X
@@ -45,7 +47,9 @@ def choi_generators(code: graphsim.GraphCode, logical_x=None, logical_z=None) ->
 
 
 def register_tableau(reg: graphsim.GraphRegister) -> stim.Tableau:
-    return stim.Tableau.from_stabilizers([stim.PauliString(s) for s in reg.stabilizer_list()])
+    return stim.Tableau.from_stabilizers(
+        [stim.PauliString(s) for s in reg.stabilizer_list()]
+    )
 
 
 def same_state(a: list[stim.PauliString], b: list[stim.PauliString]) -> bool:
@@ -78,7 +82,11 @@ def brute_force_distance(code: graphsim.GraphCode) -> int:
     for letters in itertools.product("IXYZ", repeat=code.n):
         p = stim.PauliString("".join(letters))
         w = p.weight
-        if 0 < w < best and all(p.commutes(s) for s in stabs) and not all(p.commutes(lg) for lg in logicals):
+        if (
+            0 < w < best
+            and all(p.commutes(s) for s in stabs)
+            and not all(p.commutes(lg) for lg in logicals)
+        ):
             best = w
     return best
 
@@ -140,8 +148,16 @@ KNOWN_CODES = {
         (7, 1, 3),
     ),
     "shor": (
-        ["ZZIIIIIII", "IZZIIIIII", "IIIZZIIII", "IIIIZZIII", "IIIIIIZZI", "IIIIIIIZZ",
-         "XXXXXXIII", "IIIXXXXXX"],
+        [
+            "ZZIIIIIII",
+            "IZZIIIIII",
+            "IIIZZIIII",
+            "IIIIZZIII",
+            "IIIIIIZZI",
+            "IIIIIIIZZ",
+            "XXXXXXIII",
+            "IIIXXXXXX",
+        ],
         ["ZZZZZZZZZ"],
         ["XXXXXXXXX"],
         (9, 1, 3),
@@ -234,7 +250,9 @@ def test_canonical_logicals():
     stabs = [stim.PauliString(s) for s in code.stabilizers()]
     for a, b in ((cx[0], code.logical_x()[0]), (cz[0], code.logical_z()[0])):
         sim = stim.TableauSimulator()
-        sim.do_tableau(stim.Tableau.from_stabilizers([*stabs, stim.PauliString(a)]), list(range(5)))
+        sim.do_tableau(
+            stim.Tableau.from_stabilizers([*stabs, stim.PauliString(a)]), list(range(5))
+        )
         assert sim.peek_observable_expectation(stim.PauliString(b)) == 1
     # Another graph for the same state (a neighborhood inversion keeps the
     # state but changes the graph and VOPs) gives the same canonical form.
@@ -268,7 +286,9 @@ def test_invalid_inputs():
     for v in range(3):
         lonely.H(v)
     lonely.CZ(0, 1)
-    with pytest.raises(ValueError, match=r"not maximally entangled.*\+X on inputs 2 alone"):
+    with pytest.raises(
+        ValueError, match=r"not maximally entangled.*\+X on inputs 2 alone"
+    ):
         graphsim.GraphCode(lonely, [2])
     # Two inputs joined to the same single vertex: rank 2 of 4.
     star = graphsim.GraphRegister(4)
@@ -371,7 +391,9 @@ def brute_force_distance_small_weight(code, max_w):
                 p = stim.PauliString(code.n)
                 for q, letter in zip(support, letters, strict=True):
                     p[q] = letter
-                if all(p.commutes(s) for s in stabs) and not all(p.commutes(lg) for lg in logicals):
+                if all(p.commutes(s) for s in stabs) and not all(
+                    p.commutes(lg) for lg in logicals
+                ):
                     return w
     return None
 
@@ -444,7 +466,10 @@ def test_from_edges_errors(edges, input, kwargs, message):
 
 def test_from_circuit_matches_register():
     text = "H 0 1 2 3 4 5\n" + "\n".join(f"CZ {a} {b}" for a, b in PENTAGON_EDGES)
-    assert_same_code(graphsim.GraphCode.from_circuit(graphsim.Circuit(text), input=5), pentagon_by_register())
+    assert_same_code(
+        graphsim.GraphCode.from_circuit(graphsim.Circuit(text), input=5),
+        pentagon_by_register(),
+    )
 
 
 def test_from_circuit_uses_any_clifford_gate():
@@ -467,9 +492,13 @@ def test_from_circuit_errors():
     with pytest.raises(ValueError, match="at least 2 qubits"):
         graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0"), input=0)
     with pytest.raises(ValueError, match="not maximally entangled"):
-        graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0 1"), input=0)  # product state
+        graphsim.GraphCode.from_circuit(
+            graphsim.Circuit("H 0 1"), input=0
+        )  # product state
     with pytest.raises(ValueError):
-        graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0 1\nCZ 0 1"), input=2)  # out of range
+        graphsim.GraphCode.from_circuit(
+            graphsim.Circuit("H 0 1\nCZ 0 1"), input=2
+        )  # out of range
 
 
 def test_from_circuit_measured_input_is_rejected():
@@ -488,8 +517,13 @@ def test_graph_code_from_networkx():
     assert labels[code.inputs[0]] == "in"
     assert sorted(labels[v] for v in code.qubits) == [f"v{i}" for i in range(5)]
     assert code.distance() == 3
-    assert_same_code(code, graphsim.GraphCode.from_edges(
-        [(labels.index(a), labels.index(b)) for a, b in graph.edges], labels.index("in")))
+    assert_same_code(
+        code,
+        graphsim.GraphCode.from_edges(
+            [(labels.index(a), labels.index(b)) for a, b in graph.edges],
+            labels.index("in"),
+        ),
+    )
 
 
 def test_graph_code_from_networkx_integer_nodes_is_identity():

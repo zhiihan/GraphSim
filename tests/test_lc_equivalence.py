@@ -128,7 +128,9 @@ def test_known_cases():
 def test_large_register_after_random_local_operations():
     rng = random.Random(3)
     n = 20
-    a = register(n, [p for p in itertools.combinations(range(n), 2) if rng.random() < 0.2])
+    a = register(
+        n, [p for p in itertools.combinations(range(n), 2) if rng.random() < 0.2]
+    )
     b = a.copy()
     for _ in range(40):
         b.local_complementation(rng.randrange(n))

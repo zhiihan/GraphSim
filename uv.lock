@@ -514,12 +514,16 @@ dependencies = [
 extra = [
     { name = "pymatching" },
 ]
+plot = [
+    { name = "matplotlib" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "cibuildwheel" },
     { name = "hypothesis" },
     { name = "invoke" },
+    { name = "matplotlib" },
     { name = "networkx" },
     { name = "pymatching" },
     { name = "pytest" },
@@ -545,19 +549,21 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.4.2" },
     { name = "pymatching", marker = "extra == 'extra'", specifier = ">=2" },
     { name = "rich", specifier = ">=13" },
     { name = "sinter", specifier = ">=1.14" },
     { name = "stim", specifier = ">=1.15.0" },
 ]
-provides-extras = ["extra"]
+provides-extras = ["extra", "plot"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "cibuildwheel", specifier = ">=3.3.1" },
     { name = "hypothesis", specifier = ">=6.177.1" },
     { name = "invoke", specifier = ">=2.2.1" },
+    { name = "matplotlib", specifier = ">=3.8" },
     { name = "networkx", specifier = ">=3" },
     { name = "pymatching", specifier = ">=2" },
     { name = "pytest", specifier = ">=9.0.2" },
