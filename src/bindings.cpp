@@ -330,6 +330,20 @@ PYBIND11_MODULE(_core, m) {
             )doc")
         .def("lc_equivalent", &GraphRegister::lc_equivalent, py::arg("other"),
              "Whether the two states are related by local Cliffords on each qubit (labels kept). See lc_operation.")
+        .def("lc_sequence", &GraphRegister::lc_sequence, py::arg("other"), R"doc(
+            Local complementations that turn this register's graph into ``other``'s, or None.
+
+            Returns vertices ``v1, v2, ...`` such that ``local_complementation``
+            about each in turn gives ``other``'s edges. Use ``invert_neighborhood``
+            instead to keep the state (it updates the VOPs); ``lc_operation``
+            then gives the local Cliffords that are left. Only the graphs are
+            compared, VOPs are ignored. Returns None when the graphs are not LC
+            equivalent or have different sizes. Labels are kept.
+
+            Built from the solution of Bouchet's test (see ``lc_operation``): at
+            most 2n local complementations (short, but not always the shortest),
+            found in O(n^4).
+            )doc")
         .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
         .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
         .def("canonical_key", [](const GraphRegister &gr) {

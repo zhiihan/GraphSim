@@ -1,4 +1,4 @@
-"""GraphRegister.lc_equivalent and lc_operation (Bouchet's test).
+"""GraphRegister.lc_equivalent, lc_operation and lc_sequence (Bouchet's test).
 
 Checked here:
 
@@ -8,7 +8,8 @@ Checked here:
 * for 5 to 7 qubits, random pairs against those orbits;
 * the local Cliffords returned really turn one state into the other, also with
   arbitrary VOPs on both registers;
-* larger registers related by random local operations are recognized.
+* larger registers related by random local operations are recognized;
+* lc_sequence's local complementations really give the other graph.
 """
 
 import itertools
@@ -141,3 +142,64 @@ def test_large_register_after_random_local_operations():
     c = b.copy()
     c.toggle_edge(0, 1)  # not a local operation
     assert not a.lc_equivalent(c)
+
+
+def edges_of(reg):
+    adj = reg.adjacency_list()
+    n = len(adj)
+    return frozenset(frozenset((a, b)) for a in range(n) for b in adj[a] if a < b)
+
+
+def follow(reg, seq, keep_state):
+    out = reg.copy()
+    for v in seq:
+        if keep_state:
+            out.invert_neighborhood(v)
+        else:
+            out.local_complementation(v)
+    return out
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4])
+def test_lc_sequence_every_pair(n):
+    graphs = all_graphs(n)
+    label = orbit_labels(graphs, n)
+    regs = [register(n, [tuple(e) for e in g]) for g in graphs]
+    for i, j in itertools.product(range(len(graphs)), repeat=2):
+        seq = regs[i].lc_sequence(regs[j])
+        if label[graphs[i]] != label[graphs[j]]:
+            assert seq is None
+            continue
+        assert seq is not None and len(seq) <= 2 * n
+        assert edges_of(follow(regs[i], seq, False)) == graphs[j]
+
+
+@pytest.mark.parametrize("n", [5, 6, 7, 12, 30])
+def test_lc_sequence_random(n):
+    rng = random.Random(100 + n)
+    pairs = list(itertools.combinations(range(n), 2))
+    for _ in range(40 if n < 20 else 10):
+        g = frozenset(frozenset(p) for p in pairs if rng.random() < 0.4)
+        h = g
+        for _ in range(rng.randrange(1, 3 * n)):
+            h = complement_at(h, rng.randrange(n), n)
+        a = register(n, [tuple(e) for e in g], random_vops(rng, n))
+        b = register(n, [tuple(e) for e in h], random_vops(rng, n))
+        seq = a.lc_sequence(b)
+        assert seq is not None and len(seq) <= 2 * n
+        assert edges_of(follow(a, seq, False)) == h
+        # invert_neighborhood keeps the state; the rest is local Cliffords.
+        kept = follow(a, seq, True)
+        assert kept.canonical_key() == a.canonical_key()
+        assert edges_of(kept) == h
+        ops = kept.lc_operation(b)
+        assert apply(kept, ops).canonical_key() == b.canonical_key()
+
+
+def test_lc_sequence_known_cases():
+    star = register(3, [(0, 1), (0, 2)])
+    triangle = register(3, [(0, 1), (0, 2), (1, 2)])
+    assert star.lc_sequence(triangle) == [0]
+    assert star.lc_sequence(star) == []
+    assert star.lc_sequence(register(3, [(0, 1)])) is None
+    assert star.lc_sequence(register(4, [(0, 1), (0, 2)])) is None

@@ -205,6 +205,21 @@ class GraphRegister:
         """
         Whether the two states are related by local Cliffords on each qubit (labels kept). See lc_operation.
         """
+    def lc_sequence(self, other: GraphRegister) -> list[int] | None:
+        """
+        Local complementations that turn this register's graph into ``other``'s, or None.
+
+        Returns vertices ``v1, v2, ...`` such that ``local_complementation``
+        about each in turn gives ``other``'s edges. Use ``invert_neighborhood``
+        instead to keep the state (it updates the VOPs); ``lc_operation``
+        then gives the local Cliffords that are left. Only the graphs are
+        compared, VOPs are ignored. Returns None when the graphs are not LC
+        equivalent or have different sizes. Labels are kept.
+
+        Built from the solution of Bouchet's test (see ``lc_operation``): at
+        most 2n local complementations (short, but not always the shortest),
+        found in O(n^4).
+        """
     def lc_operation(self, other: GraphRegister) -> list[LocCliffOp] | None:
         """
                     Local Cliffords that turn this state into ``other``'s, or None.
