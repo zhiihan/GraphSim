@@ -391,3 +391,132 @@ def test_many_copies_weight_search():
     witness = stim.PauliString(code.min_weight_logical())
     assert witness.weight == 3
     check_code(code, reg)
+
+
+# --- Building a code from edges, a circuit or a graph library ---
+
+PENTAGON_EDGES = [(i, (i + 1) % 5) for i in range(5)] + [(5, i) for i in range(5)]
+
+
+def pentagon_by_register() -> graphsim.GraphCode:
+    reg = graphsim.GraphRegister(6)
+    for v in range(6):
+        reg.H(v)
+    for a, b in PENTAGON_EDGES:
+        reg.CZ(a, b)
+    return graphsim.GraphCode(reg, inputs=[5])
+
+
+def assert_same_code(a: graphsim.GraphCode, b: graphsim.GraphCode) -> None:
+    assert (a.n, a.k, a.inputs, a.qubits) == (b.n, b.k, b.inputs, b.qubits)
+    assert a.stabilizers() == b.stabilizers()
+    assert a.canonical_logicals() == b.canonical_logicals()
+
+
+def test_from_edges_matches_register():
+    code = graphsim.GraphCode.from_edges(PENTAGON_EDGES, input=5)
+    assert_same_code(code, pentagon_by_register())
+    assert (code.n, code.k, code.distance()) == (5, 1, 3)
+
+
+def test_from_edges_isolated_vertices_via_num_vertices():
+    # Vertex 6 is isolated: an extra code qubit in |+>, which adds the stabilizer X on it.
+    code = graphsim.GraphCode.from_edges(PENTAGON_EDGES, input=5, num_vertices=7)
+    assert code.n == 6
+    assert "IIIIIX" in {st[1:] for st in code.stabilizers()}
+    assert code.distance() == 3
+
+
+@pytest.mark.parametrize(
+    "edges, input, kwargs, message",
+    [
+        ([(0, 1), (1, 0)], 0, {}, "listed twice"),
+        ([(0, 0)], 0, {}, "self-loop"),
+        ([(0, 3)], 0, {"num_vertices": 3}, "num_vertices"),
+        ([(0, 1), (1, 2)], 5, {"num_vertices": 3}, "num_vertices"),
+        ([(0, 1)], 2, {}, "not maximally entangled"),  # input 2 is isolated
+    ],
+)
+def test_from_edges_errors(edges, input, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        graphsim.GraphCode.from_edges(edges, input, **kwargs)
+
+
+def test_from_circuit_matches_register():
+    text = "H 0 1 2 3 4 5\n" + "\n".join(f"CZ {a} {b}" for a, b in PENTAGON_EDGES)
+    assert_same_code(graphsim.GraphCode.from_circuit(graphsim.Circuit(text), input=5), pentagon_by_register())
+
+
+def test_from_circuit_uses_any_clifford_gate():
+    # CZ a b written as H b; CX a b; H b, plus an S pair that cancels.
+    lines = ["H 0 1 2 3 4 5", "S 3", "S_DAG 3"]
+    for a, b in PENTAGON_EDGES:
+        lines += [f"H {b}", f"CX {a} {b}", f"H {b}"]
+    code = graphsim.GraphCode.from_circuit(graphsim.Circuit("\n".join(lines)), input=5)
+    assert_same_code(code, pentagon_by_register())
+
+
+def test_from_circuit_ignores_noise_and_loss():
+    lines = ["H 0 1 2 3 4 5", "X_ERROR(0.3) 0", "HERALDED_ERASE(0.5) 1"]
+    lines += [f"CZ {a} {b}" for a, b in PENTAGON_EDGES]
+    code = graphsim.GraphCode.from_circuit(graphsim.Circuit("\n".join(lines)), input=5)
+    assert_same_code(code, pentagon_by_register())
+
+
+def test_from_circuit_errors():
+    with pytest.raises(ValueError, match="at least 2 qubits"):
+        graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0"), input=0)
+    with pytest.raises(ValueError, match="not maximally entangled"):
+        graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0 1"), input=0)  # product state
+    with pytest.raises(ValueError):
+        graphsim.GraphCode.from_circuit(graphsim.Circuit("H 0 1\nCZ 0 1"), input=2)  # out of range
+
+
+def test_from_circuit_measured_input_is_rejected():
+    circuit = graphsim.Circuit("H 0 1 2\nCZ 0 1 1 2\nM 0")
+    with pytest.raises(ValueError, match="not maximally entangled"):
+        graphsim.GraphCode.from_circuit(circuit, input=0)
+
+
+def test_graph_code_from_networkx():
+    nx = pytest.importorskip("networkx")
+    graph = nx.Graph()
+    graph.add_edges_from((f"v{a}", f"v{b}") for a, b in PENTAGON_EDGES if a != 5)
+    graph.add_edges_from(("in", f"v{i}") for i in range(5))
+    code, labels = graphsim.graph_code_from_graph(graph, input="in")
+    assert len(labels) == 6
+    assert labels[code.inputs[0]] == "in"
+    assert sorted(labels[v] for v in code.qubits) == [f"v{i}" for i in range(5)]
+    assert code.distance() == 3
+    assert_same_code(code, graphsim.GraphCode.from_edges(
+        [(labels.index(a), labels.index(b)) for a, b in graph.edges], labels.index("in")))
+
+
+def test_graph_code_from_networkx_integer_nodes_is_identity():
+    nx = pytest.importorskip("networkx")
+    graph = nx.Graph(PENTAGON_EDGES)
+    code, labels = graphsim.graph_code_from_graph(graph, input=5)
+    assert sorted(labels) == list(range(6))
+    assert code.distance() == 3
+
+
+def test_graph_code_from_rustworkx():
+    rx = pytest.importorskip("rustworkx")
+    graph = rx.PyGraph()
+    graph.add_nodes_from(range(6))
+    graph.add_edges_from_no_data(PENTAGON_EDGES)
+    code, labels = graphsim.graph_code_from_graph(graph, input=5)
+    assert labels == list(range(6))
+    assert_same_code(code, pentagon_by_register())
+
+
+def test_graph_code_from_graph_errors():
+    nx = pytest.importorskip("networkx")
+    with pytest.raises(ValueError, match="undirected"):
+        graphsim.graph_code_from_graph(nx.DiGraph([(0, 1)]), input=0)
+    with pytest.raises(ValueError, match="not a node"):
+        graphsim.graph_code_from_graph(nx.Graph(PENTAGON_EDGES), input="x")
+    with pytest.raises(ValueError, match="self-loop"):
+        graphsim.graph_code_from_graph(nx.Graph([(0, 0), (0, 1)]), input=0)
+    with pytest.raises(TypeError):
+        graphsim.graph_code_from_graph([(0, 1)], input=0)

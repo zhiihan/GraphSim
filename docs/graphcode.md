@@ -53,6 +53,51 @@ The state has the stabilizer +X on inputs 2 alone.
 It also raises `ValueError` when there are no inputs, an input is repeated or
 out of range, or every vertex is an input.
 
+### Shortcuts: edges, circuits and graph libraries
+
+Instead of building the register by hand, make the code from an edge list, a
+{py:class}`graphsim.Circuit`, or a networkx or rustworkx graph. All three need
+`input`, the progenitor qubit, and for now only one progenitor qubit is
+supported, so the codes are $[[n, 1, d]]$ codes. (For $k > 1$ use
+`GraphCode(register, inputs)` as above.)
+
+```python
+>>> edges = [(i, (i + 1) % 5) for i in range(5)] + [(5, i) for i in range(5)]
+>>> graphsim.GraphCode.from_edges(edges, input=5)
+graphsim.GraphCode(n=5, k=1, inputs=[5])
+```
+
+`from_circuit` runs the circuit once without noise (noise channels and
+`HERALDED_ERASE` are ignored) and takes the state it prepares from
+$|0\rangle^{n+1}$. Any gate the simulator supports works, not only `H` and `CZ`:
+
+```python
+>>> circuit = graphsim.Circuit("""
+... H 0 1 2 3 4 5
+... CZ 0 1 1 2 2 3 3 4 4 0
+... CZ 5 0 5 1 5 2 5 3 5 4
+... """)
+>>> graphsim.GraphCode.from_circuit(circuit, input=5)
+graphsim.GraphCode(n=5, k=1, inputs=[5])
+```
+
+{py:func}`graphsim.graph_code_from_graph` takes a networkx or rustworkx graph
+(neither is imported, so neither is required). Nodes become vertices in the
+order the graph lists them, and it returns the code with the list of node
+labels, so `labels[v]` is the node of vertex `v`. The input is given as a node:
+
+```python
+>>> import networkx as nx
+>>> graph = nx.cycle_graph(["a", "b", "c", "d", "e"])
+>>> graph.add_edges_from(("in", v) for v in "abcde")
+>>> code, labels = graphsim.graph_code_from_graph(graph, input="in")
+>>> [labels[v] for v in code.qubits]
+['a', 'b', 'c', 'd', 'e']
+```
+
+In every case the input must be maximally entangled with the other qubits, or
+`ValueError` says so, as above.
+
 ### 2. Read off the code
 
 Pauli strings are over the code qubits, in the order of `code.qubits`, with a

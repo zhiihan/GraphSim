@@ -8,6 +8,8 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <random>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -396,6 +398,44 @@ std::optional<std::string> GraphCode::min_weight_logical(std::optional<size_t> m
     if (!s.weight) return std::nullopt;
     s.witness.phase = 0;
     return row_text(s.witness, n());
+}
+
+GraphCode GraphCode::from_edges(const std::vector<std::pair<VertexIndex, VertexIndex>> &edges, VertexIndex input,
+                                std::optional<size_t> num_vertices) {
+    size_t N = (size_t)input + 1;
+    for (const auto &e : edges) N = std::max({N, (size_t)e.first + 1, (size_t)e.second + 1});
+    if (num_vertices) {
+        if (*num_vertices < N) {
+            throw std::invalid_argument("num_vertices is " + std::to_string(*num_vertices) +
+                                        " but the edges and input use vertex " + std::to_string(N - 1) + ".");
+        }
+        N = *num_vertices;
+    }
+    GraphRegister reg((VertexIndex)N);  // starts in |0>^N
+    for (size_t v = 0; v < N; v++) reg.hadamard((VertexIndex)v);  // |+>^N, the empty graph state
+    std::set<std::pair<VertexIndex, VertexIndex>> seen;
+    for (const auto &e : edges) {
+        if (e.first == e.second) {
+            throw std::invalid_argument("Edge (" + std::to_string(e.first) + ", " + std::to_string(e.second) +
+                                        ") is a self-loop.");
+        }
+        auto key = std::minmax(e.first, e.second);
+        if (!seen.insert(key).second) {
+            throw std::invalid_argument("Edge (" + std::to_string(key.first) + ", " + std::to_string(key.second) +
+                                        ") is listed twice.");
+        }
+        reg.add_edge(e.first, e.second);
+    }
+    return GraphCode(reg, {input});
+}
+
+GraphCode GraphCode::from_circuit(const Circuit &circuit, VertexIndex input, uint64_t seed) {
+    if (circuit.num_qubits() < 2) {
+        throw std::invalid_argument("A graph code needs a circuit on at least 2 qubits (the input and a code qubit).");
+    }
+    std::mt19937_64 rng(seed);
+    ShotResult shot = circuit.run(rng, true);
+    return GraphCode(shot.final_register, {input});
 }
 
 Circuit GraphCode::encoder_circuit() const {
