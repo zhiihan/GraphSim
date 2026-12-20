@@ -136,6 +136,78 @@ Sinter runs the samplers in worker processes, which import them, so define
 `MyDecoder` in a module rather than in the script or notebook you run, and
 start the collection under `if __name__ == "__main__":`.
 
+### Tasks
+
+Sinter splits a study into *tasks*. A task is one question: what is the
+logical error rate of this circuit, decoded this way? A threshold plot asks it
+for every distance and noise rate, so it is a list of tasks. A
+`sinter.Task` holds:
+
+- the `circuit`, with its detectors and observables (sinter derives the
+  detector error model from it);
+- `json_metadata`, anything JSON you want back with the result, such as the
+  distance and noise rate you used to build the circuit, so you can group the
+  results afterwards;
+- optionally a `decoder` name and `collection_options` of its own, for
+  example `sinter.CollectionOptions(max_shots=..., max_errors=...)`, which
+  override the limits you pass to `collect`.
+
+To make one, build the circuit and wrap it. A sweep is a list of them. This one
+has the distance-3 surface code at two noise rates:
+
+```python
+>>> def surface_code(d, p):
+...     return stim.Circuit.generated(
+...         "surface_code:rotated_memory_x",
+...         distance=d,
+...         rounds=d,
+...         after_clifford_depolarization=p,
+...     )
+...
+>>> tasks = [
+...     sinter.Task(circuit=surface_code(3, p), json_metadata={"d": 3, "p": p})
+...     for p in (0.001, 0.005)
+... ]
+>>> stats = sinter.collect(
+...     num_workers=2,
+...     tasks=tasks,
+...     decoders=["graphsim+pymatching"],
+...     custom_decoders=graphsim_decoders(["pymatching"]),
+...     max_shots=20_000,
+...     max_errors=50,
+... )
+>>> by_p = {s.json_metadata["p"]: s for s in stats}  # one TaskStats per task
+>>> by_p[0.001].shots >= 20_000  # rare errors: ran until max_shots
+True
+>>> by_p[0.005].errors >= 50 and by_p[0.005].shots < 20_000  # stopped at max_errors
+True
+```
+
+This is how a task speeds up the calculation:
+
+- **Tasks run in parallel.** Shots are independent, so `sinter.collect` gives
+  each of its `num_workers` processes a task, and each one takes batches of
+  shots until the task's limits are met. Four workers finish about four times
+  as fast as one, until there are fewer tasks than workers.
+- **A task stops when it is precise enough, not after a fixed number of
+  shots.** A logical error rate measured from $k$ errors is uncertain by about
+  $1/\sqrt{k}$ of itself, so `max_errors=100` gives a 10% error bar at any
+  rate. A noisy circuit reaches 100 errors in a few thousand shots. A quiet one
+  takes millions, and `max_shots` caps it. The shots go where the precision is
+  hardest to get.
+- **A task is compiled once.** A worker compiles the task's sampler the first
+  time (one noiseless reference shot, see [how they work](#how-they-work), and
+  the decoder from the detector error model) and reuses it for every batch, so
+  many short batches cost no more than a few long ones.
+- **Results add up.** The stats of a task are just shots and errors, so
+  more shots can be added later: `sinter.collect` with `save_resume_filepath`
+  continues where an earlier run stopped, and
+  [`adaptive_collect`](#adaptive-collection-with-progress-bars) does the same with
+  its `checkpoint_path`.
+
+The slowest tasks (large distances, low noise) decide how long the whole run
+takes, which is what `adaptive_collect` is for.
+
 ### Adaptive collection with progress bars
 
 `sinter.collect` gives each worker one task at a time. `adaptive_collect`
