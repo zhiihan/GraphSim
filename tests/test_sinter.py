@@ -308,7 +308,7 @@ def test_adaptive_collect_progress_bars():
         assert max(len(line) for line in lines) <= width
         header = lines[0].split()
         assert header == [
-            "Task",
+            "task",
             "d",
             "progress",
             "errors",
@@ -323,7 +323,7 @@ def test_adaptive_collect_progress_bars():
         assert lines[-1].split()[0] == "Total"
         # d=3, p=0.004 is task 1: 7 errors, 400 shots, 3 workers.
         row = lines[1].split()
-        assert row[0] == "1" and row[4:7] == ["x3", "7", "400"]
+        assert row[0] == "1/4" and row[4:7] == ["x3", "7", "400"]
         assert row[-1] == "p=0.004"
 
 

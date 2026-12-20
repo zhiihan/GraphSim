@@ -221,13 +221,13 @@ then plots the threshold.
 While it runs, it shows a live table, with column colours from btop's
 panels. Tasks run in order: for each set of parameters, one task per
 distance, smallest distance first. At most `num_workers` tasks are on screen,
-and only those run. Each row has the task's number (`Task`), `d` from its
+and only those run. Each row has the task's place in run order (`task`, as `i/N`), `d` from its
 `json_metadata` (blank if it has none), a bar, `x3` when three workers share
 the task, logical errors, shots taken (`total`), the task's elapsed time, time
 left, and the rest of its `json_metadata`, plus the decoder when there is more
 than one. A finished task shows a green check for 250 ms, then leaves, and the
 next task in order takes its place. The last row, `Total`, shows the whole
-run's shots, its elapsed time, and its time left.
+run's shots, its elapsed time, its time left, and how many tasks are done.
 
 The time left for the run assumes a task takes as long as the finished tasks
 with the same `d` did on average. Before any task with that `d` has finished,

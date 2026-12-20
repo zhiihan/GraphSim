@@ -590,7 +590,7 @@ class _Bars:
             header_style=_THEME["header"],
             expand=True,
         )
-        table.add_column("Task", justify="right", no_wrap=True, style=_THEME["label"])
+        table.add_column("task", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("d", justify="right", no_wrap=True, style=_THEME["label"])
         table.add_column("", width=1, no_wrap=True)
         table.add_column("progress", ratio=1, min_width=8, no_wrap=True)
@@ -599,7 +599,9 @@ class _Bars:
             "errors", justify="right", no_wrap=True, style=_THEME["errors"]
         )
         table.add_column("total", justify="right", no_wrap=True, style=_THEME["shots"])
-        table.add_column("elapsed", justify="right", no_wrap=True, style=_THEME["eta"])
+        table.add_column(
+            "elapsed", justify="right", no_wrap=True, style=_THEME["speed"]
+        )
         table.add_column("eta", justify="right", no_wrap=True, style=_THEME["eta"])
         table.add_column(
             "metadata",
@@ -620,7 +622,7 @@ class _Bars:
             else:
                 elapsed = (s.finished_at or now) - s.started_at
             table.add_row(
-                str(self.window.number[i]),
+                f"{self.window.number[i]}/{len(self.states)}",
                 self.ds[i],
                 mark(s.completed, self.spinners[i].render(now)),
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
@@ -638,6 +640,7 @@ class _Bars:
         all_done = all(s.completed for s in self.states)
         if self.window.rows:
             table.add_section()
+        finished = sum(s.completed for s in self.states)
         table.add_row(
             "Total",
             "",
@@ -648,7 +651,8 @@ class _Bars:
             f"{done:,}",
             _hms(now - self.start),
             _hms(0.0 if all_done else self._eta()),
-            "",
+            f"{finished} / {len(self.states)} tasks done",
+            style="bold",
         )
         # Columns only grow, so numbers don't jump left and right.
         for column in table.columns:
