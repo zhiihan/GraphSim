@@ -26,8 +26,7 @@ VOPS = range(24)
 def z_image(op):
     """Name of the Pauli C^dag Z C, without sign, for VOP C."""
     lco = graphsim.LocCliffOp(op)
-    z = graphsim.LocCliffOp(3)
-    z.conjugate(lco.herm_adjoint())
+    z, _sign = graphsim.LocCliffOp(3).conjugate(lco.herm_adjoint())
     return "IXYZ"[z.op]
 
 

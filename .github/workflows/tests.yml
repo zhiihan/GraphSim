@@ -30,3 +30,10 @@ jobs:
       # Builds the extension from source with the pinned dependencies in uv.lock.
       - name: Run pytest
         run: uv run --group dev pytest
+
+      # src/graphsim/_core.pyi is generated: regenerate it with `invoke stubs`
+      # after changing the bindings.
+      - name: Check the type stubs are current
+        run: |
+          uv run --group dev pybind11-stubgen graphsim._core -o "$RUNNER_TEMP/stubs"
+          diff -u src/graphsim/_core.pyi "$RUNNER_TEMP/stubs/graphsim/_core.pyi"

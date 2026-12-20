@@ -214,6 +214,13 @@ void bind_circuit(py::module_ &m) {
             return py::isinstance<Instruction>(b) && a == b.cast<const Instruction &>();
         });
 
+    // Registered before its methods are bound, so signatures that mention
+    // Circuit (CircuitRepeatBlock's) name the Python type, not the C++ one.
+    py::class_<Circuit> circuit_class(m, "Circuit",
+                                      "A circuit in a subset of Stim's circuit language, run on a GraphRegister.\n\n"
+                                      "Every circuit GraphSim accepts is also a valid stim.Circuit: stim.Circuit(str(c)) "
+                                      "round-trips.");
+
     py::class_<RepeatBlock>(m, "CircuitRepeatBlock", "A REPEAT block of a circuit.")
         .def(py::init([](uint64_t count, const Circuit &body, const std::string &tag) {
                  if (count == 0) throw py::value_error("REPEAT count must be at least 1.");
@@ -314,10 +321,7 @@ void bind_circuit(py::module_ &m) {
              "returned separately if asked. With bit_packed, each row is packed 8 bits per byte, first "
              "in the lowest bit, as in Stim.");
 
-    py::class_<Circuit>(m, "Circuit",
-                        "A circuit in a subset of Stim's circuit language, run on a GraphRegister.\n\n"
-                        "Every circuit GraphSim accepts is also a valid stim.Circuit: stim.Circuit(str(c)) "
-                        "round-trips.")
+    circuit_class
         .def(py::init([](const std::string &text) { return Circuit(text); }), py::arg("stim_program_text") = "")
         .def("append_from_stim_program_text", &Circuit::append_from_text, py::arg("stim_program_text"))
         .def("append", &append_object, py::arg("name"), py::arg("targets") = py::tuple(), py::arg("arg") = py::none(),

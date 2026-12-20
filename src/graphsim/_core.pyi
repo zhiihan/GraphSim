@@ -1,1 +1,1039 @@
-# def hello_from_bin() -> str: ...
+"""
+Pybind11 bindings for GraphSim
+"""
+from __future__ import annotations
+import collections.abc
+import numpy
+import numpy.typing
+import typing
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+class LocCliffOp:
+    """
+    Class representing a Local Clifford Operator.
+    """
+    @staticmethod
+    def mult_phase(op1: LocCliffOp, op2: LocCliffOp) -> str:
+        """
+                    The phase of the product of two Paulis: ``op1 * op2 = phase * (op1 * op2 as a LocCliffOp)``.
+        
+                    Returns ``"+"``, ``" i"``, ``"-"`` or ``"-i"``. Both operators must be Paulis.
+        """
+    @typing.overload
+    def __init__(self, op: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Construct by its assigned integer, in range(24).
+        """
+    @typing.overload
+    def __init__(self, signsymb: typing.SupportsInt | typing.SupportsIndex, permsymb: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+                    Construct from Pauli and permutation integers.
+        
+                    Args:
+                        signsymb (int): A Pauli integer representing "I", "X", "Y" or "Z" in the range [0, 3].
+                        permsymb (int): A permutation integer in the range [0, 5].
+        """
+    @typing.overload
+    def __init__(self, s: str) -> None:
+        """
+        Construct from string representation (e.g. 'IA').
+        """
+    def __repr__(self) -> str:
+        ...
+    def conjugate(self, other: LocCliffOp) -> tuple[LocCliffOp, str]:
+        """
+                    Conjugate this Pauli by a local Clifford: ``other * self * other^dagger``.
+        
+                    Returns ``(image, sign)``: the Pauli it becomes, and ``"+"`` or ``"-"``.
+                    ``self`` must be a Pauli and is not changed.
+        """
+    def get_matrix(self) -> numpy.typing.NDArray[numpy.complex64]:
+        """
+        Get the matrix representation of the operator.
+        """
+    def get_name(self) -> str:
+        """
+        Get the string representation of the operator.
+        """
+    def herm_adjoint(self) -> LocCliffOp:
+        """
+        Get the Hermitian adjoint of the operator.
+        """
+    def isXY(self) -> bool:
+        """
+        Check if the operator is X or Y type.
+        """
+    def is_diagonal(self) -> bool:
+        """
+        Check if the operator is diagonal.
+        """
+    @property
+    def op(self) -> int:
+        """
+        The operator's index, in range(24).
+        """
+    @op.setter
+    def op(self, arg1: typing.SupportsInt | typing.SupportsIndex) -> None:
+        ...
+class GraphRegister:
+    """
+    A quantum register representing a graph state and local Clifford operators.
+    """
+    def CX(self, control: typing.SupportsInt | typing.SupportsIndex, target: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Controlled-NOT (CX) gate between control and target vertices.
+        """
+    def CZ(self, v1: typing.SupportsInt | typing.SupportsIndex, v2: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Controlled-Phase (CZ) gate between two vertices.
+        """
+    def H(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Hadamard gate to a vertex.
+        """
+    def I(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).
+        """
+    def Id(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).
+        """
+    def S(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Phase rotation (S gate) to a vertex.
+        """
+    def VOP(self, arg0: typing.SupportsInt | typing.SupportsIndex, arg1: LocCliffOp) -> None:
+        """
+        Apply a local Clifford operation to a vertex.
+        """
+    def X(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Bit flip (X gate) to a vertex.
+        """
+    def Z(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Phase flip (Z gate) to a vertex.
+        """
+    def __add__(self, other: GraphRegister) -> GraphRegister:
+        """
+        Syntactic sugar for merge: reg1 + reg2.
+        """
+    def __copy__(self) -> GraphRegister:
+        ...
+    def __deepcopy__(self, memo: dict) -> GraphRegister:
+        ...
+    def __init__(self, num_qubits: typing.SupportsInt | typing.SupportsIndex = 0, randomize: typing.SupportsInt | typing.SupportsIndex = -1, *, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> None:
+        """
+                    Initialize a quantum register with 'num_qubits' qubits, all in :math:`|0\\rangle`.
+        
+                    Args:
+                        num_qubits (int): The number of qubits.
+                        randomize (int): Kept from the original release. If >= 0 and no seed is
+                            given, seed the generator with the current time plus this value.
+                        seed (int | None): Seed for random measurement outcomes, in range(2**64).
+                            The same seed gives the same outcomes on every run and platform.
+                            None seeds from the operating system.
+        """
+    def __len__(self) -> int:
+        """
+        Return the number of qubits in the register.
+        """
+    def __repr__(self) -> str:
+        ...
+    def add_edge(self, v1: typing.SupportsInt | typing.SupportsIndex, v2: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Add an edge between two vertices.
+        """
+    def adjacency_list(self) -> list[set[int]]:
+        """
+        Get the adjacency list of the graph.
+        """
+    def adjacency_matrix(self) -> numpy.typing.NDArray[numpy.uint8]:
+        """
+        Get the adjacency matrix of the graph as a NumPy array (entries are 0 or 1).
+        """
+    def canonical_form(self) -> GraphRegister:
+        """
+                    Return a copy of the register in canonical form. The state does not change.
+        
+                    Canonical form is reduced form in which every neighbor of a qubit
+                    whose :math:`c` is :math:`H` has a higher index (Definition III.2 of arXiv:2109.10210).
+                    It is unique: two registers hold the same state, up to global phase,
+                    exactly when their canonical forms have the same edges and VOPs.
+        """
+    def canonical_key(self) -> tuple[tuple, tuple]:
+        """
+                    A hashable key for the state: (VOP names, sorted edges) of the canonical form.
+        
+                    Two registers have the same key exactly when they hold the same state,
+                    up to global phase, so the key can be used to count states, e.g. with
+                    collections.Counter.
+        """
+    def canonical_stabilizers(self) -> list[str]:
+        """
+                    The stabilizer generators in Stim's canonical form.
+        
+                    Same format as stabilizer_list(), and the same generators that Stim's
+                    TableauSimulator.canonical_stabilizers() gives for the same state. The
+                    list is unique to the state, so it can be compared directly.
+        """
+    def copy(self) -> GraphRegister:
+        """
+        Return an independent copy of the register, generator state included.
+        """
+    def del_edge(self, v1: typing.SupportsInt | typing.SupportsIndex, v2: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Delete an edge between two vertices.
+        """
+    def identity(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).
+        """
+    def invert_neighborhood(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Invert the neighborhood of a vertex (Local Complementation). This rewrite rule does not change the state.
+        """
+    def is_canonical(self) -> bool:
+        """
+        Whether the register is in canonical form.
+        """
+    def is_reduced(self) -> bool:
+        """
+        Whether the register is in reduced form.
+        """
+    def lc_equivalent(self, other: GraphRegister) -> bool:
+        """
+        Whether the two states are related by local Cliffords on each qubit (labels kept). See lc_operation.
+        """
+    def lc_operation(self, other: GraphRegister) -> list[LocCliffOp] | None:
+        """
+                    Local Cliffords that turn this state into ``other``'s, or None.
+        
+                    Returns one LocCliffOp per qubit such that applying ``VOP(v, ops[v])``
+                    to every qubit gives the state of ``other`` (same ``canonical_key``,
+                    up to global phase). Returns None when no local Clifford does it, or
+                    when the registers have different sizes. Qubit labels are kept, so
+                    this does not look for relabellings (graph isomorphism).
+        
+                    Bouchet's test in the form of Van den Nest, Dehaene and De Moor,
+                    Phys. Rev. A 70, 034302 (2004): polynomial, O(n^4).
+        """
+    def local_complementation(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).
+        """
+    def measure(self, vertex: typing.SupportsInt | typing.SupportsIndex, force: typing.SupportsInt | typing.SupportsIndex = -1, basis: str = 'Z') -> int:
+        """
+        Measure a qubit in the specified basis (X, Y, or Z).
+        """
+    def merge(self, other: GraphRegister) -> GraphRegister:
+        """
+        Merge another GraphRegister with this one, returning a new combined register.
+        """
+    def num_qubits(self) -> int:
+        """
+        Get the number of qubits in the register.
+        """
+    def print_adjacency_list(self) -> str:
+        """
+        Return the adjacency list as a string.
+        """
+    def reduced_form(self) -> GraphRegister:
+        """
+                    Return a copy of the register in reduced form. The state does not change.
+        
+                    In reduced form every VOP is :math:`cz`, with :math:`c \\in \\{I, S, H\\}`
+                    and :math:`z \\in \\{I, Z\\}` (:math:`z` applied first), and no edge joins
+                    two qubits whose :math:`c` is :math:`H`
+                    (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
+        """
+    def stabilizer_list(self) -> list[str]:
+        """
+        Get the list of stabilizer generators.
+        """
+    def toggle_edge(self, v1: typing.SupportsInt | typing.SupportsIndex, v2: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Toggle an edge between two vertices.
+        """
+    def vop_list(self) -> list[str]:
+        """
+        Get the list of local Clifford operators.
+        """
+    @property
+    def fast_cphase(self) -> bool:
+        """
+                    Use the :math:`O(d)` CZ update rules of Hu and Khesin (arXiv:2109.10210).
+        
+                    If True, CZ (and CX) use the paper's rules whenever one operand's
+                    vertex operator maps :math:`Z` to :math:`\\pm Z`, with :math:`d` the operands' degree. In the
+                    other cases they use the original algorithm. The state is the same
+                    either way, but the graph and vertex operators can differ. A new
+                    register starts with graphsim.default_fast_cphase() (False unless
+                    changed). Copies and merged registers keep their setting.
+        """
+    @fast_cphase.setter
+    def fast_cphase(self, arg0: bool) -> None:
+        ...
+class GateTarget:
+    """
+    A target of a circuit instruction: a qubit, an inverted qubit, a Pauli on a qubit, a measurement record lookback such as rec[-1], or the '*' combiner.
+    """
+    def __eq__(self, arg0: typing.Any) -> bool:
+        ...
+    def __hash__(self) -> int:
+        ...
+    def __init__(self, value: typing.Any) -> None:
+        """
+        Make a target from a qubit index, a GateTarget, or target text such as '!3', 'X2' or 'rec[-1]'.
+        """
+    def __repr__(self) -> str:
+        ...
+    def __str__(self) -> str:
+        ...
+    @property
+    def is_combiner(self) -> bool:
+        ...
+    @property
+    def is_inverted_result_target(self) -> bool:
+        ...
+    @property
+    def is_measurement_record_target(self) -> bool:
+        ...
+    @property
+    def is_qubit_target(self) -> bool:
+        ...
+    @property
+    def is_x_target(self) -> bool:
+        ...
+    @property
+    def is_y_target(self) -> bool:
+        ...
+    @property
+    def is_z_target(self) -> bool:
+        ...
+    @property
+    def pauli_type(self) -> str:
+        ...
+    @property
+    def qubit_value(self) -> int | None:
+        ...
+    @property
+    def value(self) -> int:
+        """
+        The qubit index, or the (negative) record lookback.
+        """
+class CircuitInstruction:
+    """
+    One instruction of a circuit.
+    """
+    __hash__: typing.ClassVar[None] = None
+    def __eq__(self, arg0: typing.Any) -> bool:
+        ...
+    def __init__(self, name: str, targets: typing.Any = (), gate_args: typing.Any = (), *, tag: str = '') -> None:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def __str__(self) -> str:
+        ...
+    def gate_args_copy(self) -> list[float]:
+        ...
+    def targets_copy(self) -> list[GateTarget]:
+        ...
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def tag(self) -> str:
+        ...
+class Circuit:
+    """
+    A circuit in a subset of Stim's circuit language, run on a GraphRegister.
+    
+    Every circuit GraphSim accepts is also a valid stim.Circuit: stim.Circuit(str(c)) round-trips.
+    """
+    __hash__: typing.ClassVar[None] = None
+    def __add__(self, arg0: Circuit) -> Circuit:
+        ...
+    def __eq__(self, arg0: typing.Any) -> bool:
+        ...
+    def __getitem__(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> typing.Any:
+        ...
+    def __iadd__(self, arg0: Circuit) -> Circuit:
+        ...
+    def __init__(self, stim_program_text: str = '') -> None:
+        ...
+    def __iter__(self) -> collections.abc.Iterator:
+        ...
+    def __len__(self) -> int:
+        ...
+    def __mul__(self, repetitions: typing.SupportsInt | typing.SupportsIndex) -> Circuit:
+        ...
+    def __ne__(self, arg0: typing.Any) -> bool:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def __rmul__(self, repetitions: typing.SupportsInt | typing.SupportsIndex) -> Circuit:
+        ...
+    def __str__(self) -> str:
+        ...
+    def append(self, name: typing.Any, targets: typing.Any = (), arg: typing.Any = None, *, tag: str = '') -> None:
+        """
+        Append an instruction by name, targets and parens arguments, or append a CircuitInstruction, CircuitRepeatBlock or Circuit.
+        """
+    def append_from_stim_program_text(self, stim_program_text: str) -> None:
+        ...
+    def clear(self) -> None:
+        ...
+    def compile_detector_sampler(self, *, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> CompiledDetectorSampler:
+        """
+        Return a Pauli-frame sampler of detection events and observable flips.
+        """
+    def compile_sampler(self, *, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> CompiledMeasurementSampler:
+        """
+        Return a Pauli-frame sampler of measurement records. It follows the same distribution as simulate_shot, and a seed gives the same samples on every machine and for any batch size.
+        """
+    def copy(self) -> Circuit:
+        ...
+    def simulate_shot(self, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> ShotResult:
+        """
+        Run one noisy shot on a GraphRegister. Returns the measurement record, detection events, observable flips and the final register. The same seed gives the same shot.
+        """
+    def transmission(self) -> list[float]:
+        """
+                    The probability that each qubit is still there at the end of the circuit, one per qubit.
+        
+                    The product of (1 - p) over the HERALDED_ERASE(p) applied to the qubit since it was last
+                    reset (R, RX, RY, MR, MRX, MRY), following SWAPs, with REPEAT blocks unrolled. For a code
+                    prepared by GraphCode.encoder_circuit() followed by erasures, pass the entries of the code
+                    qubits to LossDecoder as its transmission.
+        """
+    @property
+    def num_detectors(self) -> int:
+        ...
+    @property
+    def num_measurements(self) -> int:
+        ...
+    @property
+    def num_observables(self) -> int:
+        ...
+    @property
+    def num_qubits(self) -> int:
+        ...
+class CircuitRepeatBlock:
+    """
+    A REPEAT block of a circuit.
+    """
+    def __init__(self, repeat_count: typing.SupportsInt | typing.SupportsIndex, body: Circuit, *, tag: str = '') -> None:
+        ...
+    def body_copy(self) -> Circuit:
+        ...
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def repeat_count(self) -> int:
+        ...
+    @property
+    def tag(self) -> str:
+        ...
+class NoiseEvent:
+    """
+    One noise event that fired in a shot.
+    """
+    __hash__: typing.ClassVar[None] = None
+    def __eq__(self, arg0: NoiseEvent) -> bool:
+        ...
+    def __repr__(self) -> str:
+        ...
+    @property
+    def gate(self) -> str:
+        """
+        The instruction's name, e.g. 'Z_ERROR'.
+        """
+    @property
+    def instruction(self) -> int:
+        """
+        Index of the instruction among those executed, REPEAT blocks unrolled.
+        """
+    @property
+    def measurement(self) -> int | None:
+        """
+        The record entry it wrote (a herald bit) or flipped (a noisy measurement), or None for Pauli noise.
+        """
+    @property
+    def paulis(self) -> str:
+        """
+        One Pauli per qubit, e.g. 'XZ'. Empty for a flipped measurement result.
+        """
+    @property
+    def qubits(self) -> list[int]:
+        """
+        The qubits it acted on.
+        """
+class ShotResult:
+    """
+    The outcome of Circuit.simulate_shot.
+    """
+    @property
+    def detectors(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        Detection events: each detector's parity XOR its noiseless value.
+        """
+    @property
+    def erased(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        One flag per measurement record entry: True where a qubit of that measurement was lost (a HERALDED_ERASE fired on it) since it was last reset.
+        """
+    @property
+    def errors(self) -> list[NoiseEvent]:
+        """
+        The noise events that fired, in order, as NoiseEvent objects.
+        """
+    @property
+    def flipped(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        One flag per measurement record entry: True where noise flipped the result (a measurement flip, or Pauli noise that anticommutes with what was measured).
+        """
+    @property
+    def frame(self) -> str:
+        """
+        The Pauli frame at the end of the shot: one of I, X, Y, Z per qubit, the Pauli noise the state carries relative to a noiseless shot.
+        """
+    @property
+    def lost(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        One flag per qubit: True where the qubit was lost (a HERALDED_ERASE fired on it) and has not been reset since. Pass it to LossDecoder.run with the register.
+        """
+    @property
+    def measurements(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        The measurement record, herald bits included.
+        """
+    @property
+    def observables(self) -> numpy.typing.NDArray[numpy.bool]:
+        """
+        Observable flips: each observable's parity XOR its noiseless value.
+        """
+    @property
+    def register(self) -> GraphRegister:
+        """
+        A copy of the GraphRegister after the shot.
+        """
+class CompiledMeasurementSampler:
+    """
+    Samples measurement records from a circuit.
+    """
+    def sample(self, shots: typing.SupportsInt | typing.SupportsIndex, *, bit_packed: bool = False) -> typing.Any:
+        """
+        Return a bool array of shape (shots, num_measurements). With bit_packed, a uint8 array of shape (shots, ceil(num_measurements / 8)) instead, 8 results per byte, first in the lowest bit, as in Stim.
+        """
+class CompiledDetectorSampler:
+    """
+    Samples detection events and observable flips.
+    """
+    def sample(self, shots: typing.SupportsInt | typing.SupportsIndex, *, append_observables: bool = False, separate_observables: bool = False, bit_packed: bool = False) -> typing.Any:
+        """
+        Return detection events of shape (shots, num_detectors), with observables appended or returned separately if asked. With bit_packed, each row is packed 8 bits per byte, first in the lowest bit, as in Stim.
+        """
+class GraphCode:
+    """
+            A quantum error-correcting code defined by a register and its input vertices.
+    
+            The register holds a stabilizer state on n + k qubits, k of which are
+            inputs. Its state is (H ⊗ E)|Φ+>, where E encodes k logical qubits into
+            the other n (code) qubits: each input is like a |+> joined to the code
+            qubits by CZs. For a graph state this is the graph code of Schlingemann
+            and Werner, and the logical Z of an input is Z on its neighbors (Hwang
+            and Heo, arXiv:1511.05647); with VOPs, any stabilizer code can be
+            written this way. The register is copied, so later changes to it don't change
+            the code.
+    
+            Pauli strings are over the code qubits in the order of ``qubits``, with
+            a sign, in the format of ``GraphRegister.stabilizer_list()``.
+        
+    """
+    @staticmethod
+    def from_circuit(circuit: Circuit, input: typing.SupportsInt | typing.SupportsIndex, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> GraphCode:
+        """
+                    The code of the state a Circuit prepares from |0...0>.
+        
+                    ``input`` is the progenitor qubit. Only one progenitor qubit is supported
+                    for now, so the result is an [[n, 1, d]] code on the other qubits. The
+                    circuit may use any gate the simulator supports, not only H and CZ.
+        
+                    The circuit is run once without noise, so noise channels and
+                    HERALDED_ERASE are ignored. Measurements are allowed (their random
+                    outcomes come from ``seed``), but the state afterwards must still have
+                    the input maximally entangled with the other qubits.
+        
+                    Raises ValueError if the circuit has fewer than 2 qubits or the input
+                    is out of range or not maximally entangled with the other qubits.
+        """
+    @staticmethod
+    def from_edges(edges: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]], input: typing.SupportsInt | typing.SupportsIndex, num_vertices: typing.SupportsInt | typing.SupportsIndex | None = None) -> GraphCode:
+        """
+                    The code of the graph state with the given edges ``[(i, j), ...]``.
+        
+                    ``input`` is the progenitor qubit, a vertex of the graph. Only one
+                    progenitor qubit is supported for now, so the result is an [[n, 1, d]]
+                    code on the other n vertices. The graph has ``num_vertices`` vertices
+                    (default: one more than the largest vertex given), so isolated
+                    vertices can be included.
+        
+                    Raises ValueError for a self-loop, a repeated edge, a vertex outside
+                    ``num_vertices``, or an input that is not maximally entangled with the
+                    other vertices.
+        """
+    def __init__(self, register: GraphRegister, inputs: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> None:
+        """
+                    The code of a register with the given input vertices.
+        
+                    Raises ValueError if there are no inputs, an input is repeated or
+                    out of range, every vertex is an input, or the inputs are not
+                    maximally entangled with the other qubits (then no code exists).
+        """
+    def __repr__(self) -> str:
+        ...
+    def canonical_logicals(self) -> tuple[list[str], list[str]]:
+        """
+                    The logical X and Z operators in canonical form, as a pair (logical_x, logical_z).
+        
+                    Each is reduced by the stabilizers (in their canonical form), so it
+                    depends only on the code and its logical operators, not on the graph:
+                    two registers that define the same code give the same strings, even
+                    when logical_x() and logical_z() differ by stabilizers. These are the
+                    same logical operators as logical_x() and logical_z(), but usually
+                    not as light.
+        """
+    def distance(self, max_weight: typing.SupportsInt | typing.SupportsIndex | None = None) -> int | None:
+        """
+                    The code distance: the least weight of a logical operator that is not a stabilizer.
+        
+                    Exact. It searches Paulis by weight, or walks all 2^(n+k) elements of
+                    the stabilizer group when that is cheaper, so it suits codes up to a
+                    few dozen qubits, or larger codes of small distance. With max_weight,
+                    returns None as soon as it knows the distance is larger.
+        """
+    def encoder_circuit(self) -> Circuit:
+        """
+                    A circuit that encodes the k logical qubits.
+        
+                    Logical qubit i starts on qubit inputs[i] and every code qubit starts
+                    in any state (they are reset to |+>). The circuit applies H to the
+                    inputs, the CZs of the graph, measures the inputs in X and fixes the outcomes with
+                    classical feedback (``CZ rec[-1] 3``), then applies the code qubits'
+                    VOPs. Afterwards X_i and Z_i of the input state are logical_x()[i] and
+                    logical_z()[i] on the code qubits. Valid Stim.
+        """
+    def logical_x(self) -> list[str]:
+        """
+        The logical X operator of each logical qubit: the code part of the stabilizer element that is Z on its input.
+        """
+    def logical_z(self) -> list[str]:
+        """
+        The logical Z operator of each logical qubit: the code part of the stabilizer element that is X on its input
+        (for a graph state, Z on the input's neighbors).
+        """
+    def min_weight_logical(self, max_weight: typing.SupportsInt | typing.SupportsIndex | None = None) -> str | None:
+        """
+        A nontrivial logical operator of least weight (its sign is +), or None if it weighs more than max_weight.
+        """
+    def stabilizers(self) -> list[str]:
+        """
+        The n - k stabilizer generators, in canonical (reduced row echelon) form.
+        """
+    @property
+    def inputs(self) -> list[int]:
+        """
+        The input vertices, one per logical qubit.
+        """
+    @property
+    def k(self) -> int:
+        """
+        Number of logical qubits (input vertices).
+        """
+    @property
+    def n(self) -> int:
+        """
+        Number of code qubits.
+        """
+    @property
+    def qubits(self) -> list[int]:
+        """
+        The code qubits: every vertex that is not an input, in increasing order.
+        """
+    @property
+    def register(self) -> GraphRegister:
+        """
+        A copy of the register the code was made from.
+        """
+class LossDecoder:
+    """
+            Loss-tolerant measurement of a logical qubit of a graph code.
+    
+            A qubit may be lost, and is only found out to be lost when measured. The decoder measures
+            code qubits one at a time and chooses the next from which earlier attempts succeeded
+            (Bell, Pettersson and Paesani, PRX Quantum 4, 020328, Sec. II). Its choices depend only
+            on the earlier outcomes, so the decision tree can be walked exactly.
+    
+            ``basis`` is 'X', 'Y' or 'Z' to measure that logical Pauli (Algorithm 1), or 'arbitrary'
+            for a measurement in an arbitrary basis of a code with one logical qubit, by stabilizer
+            pathfinding (Algorithm 2). With the default method, 'enumerate', building the decoder
+            takes time and memory exponential in the number of code qubits: milliseconds at 7,
+            doubling (or worse) with each qubit added. method='register' needs no enumeration and
+            method='optimal' is the best possible policy for small codes. Walking the decision tree
+            is exponential for every method. The hard limit is 63 code qubits.
+    
+            Once the code is prepared, the decoder only measures its qubits: ``decode`` replays a
+            decoding step by step, and ``run`` performs it on a register, such as the register of a
+            Circuit shot whose qubits HERALDED_ERASE may have lost.
+        
+    """
+    class Attempt:
+        """
+        A single-qubit measurement the decoder asks for: a vertex of the register and a basis.
+        """
+        def __eq__(self, arg0: LossDecoder.Attempt) -> bool:
+            ...
+        def __hash__(self) -> int:
+            ...
+        def __repr__(self) -> str:
+            ...
+        def instruction(self) -> CircuitInstruction | None:
+            """
+            The measurement as a CircuitInstruction (MX, MY or M), or None for an arbitrary-basis target.
+            """
+        @property
+        def basis(self) -> str:
+            """
+            'X', 'Y' or 'Z' for a Pauli measurement, 'arbitrary' for the target qubit of an
+            arbitrary-basis logical measurement.
+            """
+        @property
+        def qubit(self) -> int:
+            """
+            The vertex of the register to measure.
+            """
+    class Strategy:
+        """
+                A way to teleport the logical qubit onto ``target`` by Pauli measurements (arbitrary-basis decoding).
+        
+                ``pattern`` maps each qubit to measure to 'X', 'Y' or 'Z'; it never includes the target.
+                ``checks`` are the two stabilizers (Pauli strings over the code qubits, identity on the
+                target) whose union is the pattern.
+            
+        """
+        def __repr__(self) -> str:
+            ...
+        def pauli_string(self, qubits: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> str:
+            """
+            The pattern as a Pauli string over `qubits` (identity at the target).
+            """
+        @property
+        def checks(self) -> tuple[str, str]:
+            ...
+        @property
+        def pattern(self) -> dict:
+            ...
+        @property
+        def target(self) -> int:
+            ...
+        @property
+        def weight(self) -> int:
+            ...
+    class Decoding:
+        """
+        Where a LossDecoder has got to, given the outcomes so far.
+        """
+        def __repr__(self) -> str:
+            ...
+        def logical_outcome(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> int:
+            """
+            Pauli bases, after success: the value of the logical Pauli as a bit (0 for +1), from the outcome
+            bit of each successful measurement in `measured`, in order.
+            """
+        @property
+        def finished(self) -> bool:
+            """
+            Whether decoding has ended.
+            """
+        @property
+        def logical_operator(self) -> typing.Any:
+            """
+            Pauli bases, on success: the logical operator read out, as a signed Pauli string over the code qubits.
+            """
+        @property
+        def lost(self) -> list[int]:
+            """
+            The qubits found lost, in order.
+            """
+        @property
+        def measured(self) -> list[LossDecoder.Attempt]:
+            """
+            The successful attempts, in order.
+            """
+        @property
+        def next(self) -> LossDecoder.Attempt | None:
+            """
+            The Attempt to make next, or None once finished.
+            """
+        @property
+        def strategy(self) -> LossDecoder.Strategy | None:
+            """
+            Arbitrary basis, on success: the strategy that was completed.
+            """
+        @property
+        def success(self) -> typing.Any:
+            """
+            None until finished, then whether the logical measurement was achieved.
+            """
+    class Run:
+        """
+                A decoding performed on a register by LossDecoder.run or LossDecoder.step.
+        
+                Pass it back to run or step as ``resume`` to carry on from where it stopped.
+            
+        """
+        def __repr__(self) -> str:
+            ...
+        @property
+        def circuit(self) -> Circuit:
+            """
+            The measurements performed, in order, as a Circuit.
+            """
+        @property
+        def decoding(self) -> LossDecoder.Decoding:
+            """
+            Where the decoding has got to.
+            """
+        @property
+        def finished(self) -> bool:
+            ...
+        @property
+        def logical_outcome(self) -> int | None:
+            """
+            Pauli bases, on success: the logical measurement as a bit (0 for +1); else None.
+            """
+        @property
+        def next(self) -> LossDecoder.Attempt | None:
+            """
+            The Attempt the next step makes, or None once finished.
+            """
+        @property
+        def outcomes(self) -> list[bool]:
+            """
+            One per attempt: True if its qubit was there.
+            """
+        @property
+        def results(self) -> list[int]:
+            """
+            One per successful attempt: the measurement result (0 for +1), or -1 for an
+            arbitrary-basis target, which is left unmeasured.
+            """
+        @property
+        def success(self) -> typing.Any:
+            """
+            None until finished, then whether the logical measurement was achieved.
+            """
+    @staticmethod
+    def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
+        """
+        The seed that sample_shots(..., seed=seed) uses for shot number `shot`.
+        """
+    def __init__(self, code: GraphCode, basis: str, logical: typing.SupportsInt | typing.SupportsIndex = 0, *, transmission: typing.Any = None, method: str = 'enumerate') -> None:
+        """
+                    A decoder for a logical measurement of logical qubit `logical` of the code, in `basis`.
+        
+                    `transmission`, a float or one probability per code qubit (in the order of
+                    code.qubits), lets the decoder rank its choices by it: prefer the operator (or
+                    strategy) whose remaining qubits are most likely all there, and for a Pauli,
+                    optionally try the least reliable qubit first. These rankings are greedy and
+                    not always better, so the decoder keeps whichever policy, the paper's included,
+                    succeeds most often at this transmission (see ``policy``); a uniform transmission
+                    keeps the paper's. Circuit.transmission() gives the transmission of a circuit.
+        
+                    `method` chooses how the decoder decides:
+        
+                    - 'enumerate' (the default) lists every logical operator or strategy and ranks
+                      them as the paper does. Building it costs 2^n, so it warns (RuntimeWarning)
+                      for codes of more than 9 code qubits.
+                    - 'register' lists nothing. Whether decoding has succeeded, and for a Pauli
+                      whether it still can, are linear systems over GF(2) in the stabilizer
+                      generators, solved in polynomial time; the operator to try next comes from a
+                      seeded heuristic search. It is for codes too large to enumerate (up to 63
+                      code qubits). In the arbitrary basis it gives up when its search finds no
+                      strategy, which can happen while one is left.
+                    - 'optimal' is the best adaptive policy at `transmission` (required), by
+                      dynamic programming over the measured and lost qubits. Its cost grows as 5^n
+                      (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
+                      reference to measure the other two against.
+        """
+    def __repr__(self) -> str:
+        ...
+    def break_even_loss(self) -> float | None:
+        """
+        The physical loss rate below which the logical loss rate is lower, or None if there is none.
+        """
+    def decode(self, outcomes: collections.abc.Sequence[bool] = []) -> LossDecoder.Decoding:
+        """
+                    Replay a decoding from the outcomes of its attempts so far.
+        
+                    outcomes[i] says whether the i-th measurement the decoder asked for succeeded (True)
+                    or its qubit was lost (False). The result says what to measure next, or that decoding
+                    has ended. Call it again with one more outcome after each attempt.
+        """
+    def logical_operators(self) -> list[str]:
+        """
+        Pauli bases: the logical operators that measure the Pauli, it times each stabilizer, as signed Pauli strings.
+        """
+    def loss_distance(self, max_losses: typing.SupportsInt | typing.SupportsIndex | None = None) -> int | None:
+        """
+                    The loss distance of this decoder: the fewest lost qubits that can make it fail.
+        
+                    Any ``loss_distance() - 1`` losses are always tolerated, whichever qubits they hit.
+                    It belongs to the decoder, so to its basis and its policy (its method), not to the
+                    code. It is not GraphCode.distance, the least weight of a logical operator (the d
+                    of [[n, k, d]]). A code can tolerate more losses when measuring one logical Pauli
+                    than its distance suggests, and a different number for X, Y, Z and the arbitrary
+                    basis.
+        
+                    With max_losses, returns None as soon as it knows the decoder survives every
+                    pattern of that many losses. It searches the decision tree with at most t losses
+                    for t = 0, 1, ..., about n^t decodings, so it is cheap when the answer is small.
+        """
+    def outcome_counts(self) -> dict[tuple[int, int], int]:
+        """
+        The successful leaves of the decision tree: {(successes, losses): number of leaves}.
+        """
+    def run(self, register: GraphRegister, lost: typing.Any, *, resume: LossDecoder.Run = None, max_attempts: typing.SupportsInt | typing.SupportsIndex | None = None) -> LossDecoder.Run:
+        """
+                    Perform the decoding on a register by measuring its code qubits, and return a Run.
+        
+                    ``lost[v]`` says whether vertex v was lost, as ``ShotResult.lost`` reports it; a lost
+                    qubit is not measured. The register is changed: the qubits the decoder measures are
+                    measured. With ``resume``, a Run returned earlier for the same register, it carries on
+                    from there; with ``max_attempts``, it stops after that many more attempts. An
+                    arbitrary-basis target is not measured: it succeeds when it is not lost, and is left
+                    for you to measure in the arbitrary basis.
+        
+                    Typically: ``shot = circuit.simulate_shot(seed)`` for a circuit of the encoder and
+                    HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``.
+        """
+    def sample(self, transmission: typing.Any, seed: typing.SupportsInt | typing.SupportsIndex) -> LossDecoder.Decoding:
+        """
+        Decode once, each attempt succeeding with probability `transmission` (a float or one per
+        code qubit). Reproducible from the seed.
+        """
+    def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.bool]:
+        """
+                    Monte Carlo: decode ``shots`` independent shots and return which succeeded, as a bool array.
+        
+                    Each shot costs one decoding, polynomial in the number of code qubits for
+                    method='register', so this estimates the success probability of a code whose
+                    decision tree is too large to walk. The standard error is sqrt(p (1 - p) / shots).
+        
+                    Shot i is ``sample(transmission, seed=LossDecoder.shot_seed(seed, first_shot + i))``,
+                    so splitting a run into batches with ``first_shot`` gives exactly the same shots, on
+                    every machine.
+        """
+    def step(self, register: GraphRegister, lost: typing.Any, *, resume: LossDecoder.Run = None) -> LossDecoder.Run:
+        """
+        One attempt of run: run(register, lost, resume=resume, max_attempts=1).
+        """
+    def strategies(self) -> list[LossDecoder.Strategy]:
+        """
+        Arbitrary basis: every strategy of the code, by target and then by weight.
+        """
+    def success_leaves(self) -> list[tuple[list[int], list[int]]]:
+        """
+        The successful leaves of the decision tree, as (succeeded, lost) lists of code-qubit vertices.
+        """
+    def success_polynomial(self) -> dict:
+        """
+                    The probability of success as a multilinear polynomial in the per-qubit transmissions.
+        
+                    Returns {monomial: coefficient}, where a monomial is a tuple of the code-qubit vertices
+                    whose transmissions it multiplies (the empty tuple is the constant term). Setting every
+                    transmission to eta gives success_probability(eta).
+        """
+    def success_probability(self, transmission: typing.Any = None) -> float:
+        """
+                    Exact probability of a successful logical measurement.
+        
+                    `transmission` is the probability that a qubit is there: a float for every code
+                    qubit, or one per code qubit (in the order of code.qubits). Default: the decoder's own.
+        """
+    @property
+    def basis(self) -> str:
+        ...
+    @property
+    def code(self) -> GraphCode:
+        ...
+    @property
+    def logical(self) -> int:
+        ...
+    @property
+    def method(self) -> str:
+        """
+        'enumerate', 'register' or 'optimal'.
+        """
+    @property
+    def policy(self) -> str:
+        """
+        How the decoder chooses: 'paper', 'ranked' or 'ranked, least reliable first' for
+        method 'enumerate', else the method.
+        """
+    @property
+    def transmission(self) -> typing.Any:
+        """
+        The per-qubit transmission the decoder was built for, or None.
+        """
+def default_fast_cphase() -> bool:
+    """
+    Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.
+    """
+def set_default_fast_cphase(on: bool) -> None:
+    """
+              Set whether new registers use the :math:`O(d)` CZ rules (GraphRegister.fast_cphase).
+    
+              Applies to every GraphRegister created afterwards, including the ones
+              Circuit simulates on. Existing registers and copies keep their own
+              setting. Default False.
+    """
+def supported_gates() -> list[str]:
+    """
+    Canonical names of every instruction graphsim.Circuit accepts.
+    """
+def target_combiner() -> GateTarget:
+    """
+    The '*' that joins Paulis into a product in MPP.
+    """
+def target_inv(qubit: typing.Any) -> GateTarget:
+    """
+    An inverted-result target, e.g. target_inv(3) for !3.
+    """
+def target_pauli(qubit_index: typing.SupportsInt | typing.SupportsIndex, pauli: str, invert: bool = False) -> GateTarget:
+    """
+    A Pauli target.
+    """
+def target_rec(lookback_index: typing.SupportsInt | typing.SupportsIndex) -> GateTarget:
+    """
+    A measurement record target, e.g. target_rec(-1) for rec[-1].
+    """
+def target_x(qubit: typing.SupportsInt | typing.SupportsIndex, invert: bool = False) -> GateTarget:
+    """
+    An X Pauli target, e.g. for MPP or E.
+    """
+def target_y(qubit: typing.SupportsInt | typing.SupportsIndex, invert: bool = False) -> GateTarget:
+    """
+    A Y Pauli target, e.g. for MPP or E.
+    """
+def target_z(qubit: typing.SupportsInt | typing.SupportsIndex, invert: bool = False) -> GateTarget:
+    """
+    A Z Pauli target, e.g. for MPP or E.
+    """
+lco_H: LocCliffOp
+lco_S: LocCliffOp
+lco_X: LocCliffOp
+lco_Y: LocCliffOp
+lco_Z: LocCliffOp

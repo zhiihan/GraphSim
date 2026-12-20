@@ -267,6 +267,14 @@ void bind_graphcode(py::module_ &m) {
                          tr = t.cast<std::vector<double>>();
                      }
                  }
+                 // Exponential method: warn before a build that may take minutes or run out of memory.
+                 if (method == "enumerate" && code.n() > 9 && code.n() <= LossDecoder::kMaxCodeQubits) {
+                     const std::string msg = "LossDecoder(method='enumerate') costs 2^n in time and memory, and this code has " +
+                                             std::to_string(code.n()) +
+                                             " code qubits. Building it may be slow or run out of memory; "
+                                             "method='register' scales polynomially.";
+                     if (PyErr_WarnEx(PyExc_RuntimeWarning, msg.c_str(), 1) != 0) throw py::error_already_set();
+                 }
                  return LossDecoder(code, basis, logical, tr, method);
              }),
              py::arg("code"), py::arg("basis"), py::arg("logical") = 0, py::kw_only(), py::arg("transmission") = py::none(),
@@ -285,7 +293,8 @@ void bind_graphcode(py::module_ &m) {
             `method` chooses how the decoder decides:
 
             - 'enumerate' (the default) lists every logical operator or strategy and ranks
-              them as the paper does. Building it costs 2^n.
+              them as the paper does. Building it costs 2^n, so it warns (RuntimeWarning)
+              for codes of more than 9 code qubits.
             - 'register' lists nothing. Whether decoding has succeeded, and for a Pauli
               whether it still can, are linear systems over GF(2) in the stabilizer
               generators, solved in polynomial time; the operator to try next comes from a
