@@ -333,19 +333,29 @@ operator of least weight (with sign +).
 
 ## How the encoder circuit is built
 
-{py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit` (valid Stim) that
-encodes $k$ qubits with the graph, as in measurement-based quantum computing:
+{py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a
+{py:class}`graphsim.Circuit` (valid Stim) that encodes $k$ qubits with the
+graph, as in measurement-based quantum computing. Here it is for one input and
+two code qubits $a$ and $b$ joined by an edge:
 
-1. Logical qubit $i$ starts on qubit `inputs[i]`. Apply $H$ to it, then, if
-   that vertex has a VOP $U$, $U^T$. (With no VOP, $H$, CZ and an $X$
-   measurement is Hwang and Heo's encoder: $H$, CZ, $H$, $Z$ measurement.)
-2. Reset the code qubits to $|+\rangle$ (`RX`).
-3. Apply `CZ` along every edge of the graph.
-4. Measure the inputs in $X$ (`MX`).
-5. Outcome 1 on input $i$ applied $Z_i$ to the data just before the CZs,
-   which afterwards is the logical $X$ of the bare graph's code. Undo it
-   with classical feedback (`CZ rec[-k] q`, `CX rec[-k] q`, `CY rec[-k] q`).
-6. Apply the code qubits' VOPs.
+![The encoder circuit: H and U^T on the input, CZ along every edge, an X measurement of the input, a Pauli correction P^m on each code qubit, then the VOPs](images/graphcode/encoder-circuit.png)
+
+The input starts in the state to encode, $|\phi\rangle$, and gets $H$ and then
+$U_\mathrm{in}^T$, the transpose of its vertex operator (the identity for a plain
+graph state). The code qubits start in $|+\rangle$. A CZ acts on every edge of
+the graph, and then the input is measured in $X$ with outcome $m$. The outcome
+applied a $Z$ to the data before the CZs, so each code qubit adjacent to the input
+gets a Pauli correction $P^m$ ($X$, $Y$ or $Z$, as classical feedback such as
+`CZ rec[-1] q`), and last each code qubit gets its vertex operator $U$. The
+LaTeX of the picture, with the quantikz package, is:
+
+```latex
+\begin{quantikz}
+\lstick{$|\phi\rangle$} & \gate{H} & \gate{U_\mathrm{in}^T} & \ctrl{1} & \ctrl{2} & \qw & \meter{X} & \cw & \cw \\
+\lstick{$|+\rangle$} & \qw & \qw & \control{} & \qw & \ctrl{1} & \qw & \gate{P_a^m} & \gate{U_a} \\
+\lstick{$|+\rangle$} & \qw & \qw & \qw & \control{} & \control{} & \qw & \gate{P_b^m} & \gate{U_b}
+\end{quantikz}
+```
 
 Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
 state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The

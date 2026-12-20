@@ -152,6 +152,113 @@ def code_figure():
     save(fig, "graphcode/codes.png")
 
 
+def circuit_diagram(rows, ax):
+    """Draw a small quantum circuit from rows of cells, like quantikz.
+
+    Each row is a list of cells, one per column: ``("lstick", text)``,
+    ``("gate", text)``, ``("ctrl", rows_down)`` (a dot joined to a control or
+    gate rows down), ``("control",)`` (a dot), ``("meter", text)``, ``"qw"``
+    (quantum wire) or ``"cw"`` (classical wire).
+    """
+    ncols = len(rows[0])
+    for y, row in enumerate(rows):
+        for x, cell in enumerate(row):
+            kind = cell if isinstance(cell, str) else cell[0]
+            if kind == "lstick":
+                ax.text(
+                    x + 0.9, y, cell[1], ha="right", va="center", size=12, color=INK
+                )
+            elif kind == "cw":
+                for dy in (-0.04, 0.04):
+                    ax.plot([x, x + 1], [y + dy] * 2, color=INK, lw=0.9, zorder=1)
+            else:
+                ax.plot([x, x + 1], [y, y], color=INK, lw=1.2, zorder=1)
+    for y, row in enumerate(rows):
+        for x, cell in enumerate(row):
+            if isinstance(cell, str):
+                continue
+            cx = x + 0.5
+            if cell[0] in ("gate", "meter"):
+                w = 0.64
+                ax.add_patch(
+                    plt.Rectangle(
+                        (cx - w / 2, y - 0.3),
+                        w,
+                        0.6,
+                        fc="white",
+                        ec=INK,
+                        lw=1.2,
+                        zorder=2,
+                    )
+                )
+                label = cell[1] if cell[0] == "gate" else f"$M_{cell[1]}$"
+                ax.text(
+                    cx, y, label, ha="center", va="center", size=11, color=INK, zorder=3
+                )
+            elif cell[0] in ("ctrl", "control"):
+                ax.scatter([cx], [y], s=38, color=INK, zorder=3)
+                if cell[0] == "ctrl":
+                    ax.plot([cx, cx], [y, y + cell[1]], color=INK, lw=1.2, zorder=2)
+    # the classical wire from the measurement to the corrections
+    for y, row in enumerate(rows):
+        for x, cell in enumerate(row):
+            if not isinstance(cell, str) and cell[0] == "meter":
+                ax.plot(
+                    [x + 0.5] * 2,
+                    [y + 0.3, len(rows) - 0.5],
+                    color=INK,
+                    lw=0.9,
+                    ls=(0, (2, 2)),
+                    zorder=0,
+                )
+    ax.set_xlim(-0.2, ncols + 0.1)
+    ax.set_ylim(len(rows) - 0.4, -0.6)
+    ax.axis("off")
+
+
+def encoder_figure():
+    """The encoder circuit of a graph code, for one input and two code qubits."""
+    qw, cw = "qw", "cw"
+    rows = [
+        [
+            ("lstick", r"$|\phi\rangle$"),
+            ("gate", "$H$"),
+            ("gate", r"$U_\mathrm{in}^T$"),
+            ("ctrl", 1),
+            ("ctrl", 2),
+            qw,
+            ("meter", "X"),
+            cw,
+            cw,
+        ],
+        [
+            ("lstick", r"$|+\rangle$"),
+            qw,
+            qw,
+            ("control",),
+            qw,
+            ("ctrl", 1),
+            qw,
+            ("gate", r"$P_a^m$"),
+            ("gate", r"$U_a$"),
+        ],
+        [
+            ("lstick", r"$|+\rangle$"),
+            qw,
+            qw,
+            qw,
+            ("control",),
+            ("control",),
+            qw,
+            ("gate", r"$P_b^m$"),
+            ("gate", r"$U_b$"),
+        ],
+    ]
+    fig, ax = plt.subplots(figsize=(8.6, 2.3))
+    circuit_diagram(rows, ax)
+    save(fig, "graphcode/encoder-circuit.png")
+
+
 def loss_figure():
     """Probability of a logical measurement against the loss of each qubit."""
     reg = graphsim.GraphRegister(5)
@@ -277,6 +384,7 @@ if __name__ == "__main__":
     local_complementation_figure()
     canonical_figure()
     code_figure()
+    encoder_figure()
     loss_figure()
     methods_figure()
     noise_figure()
