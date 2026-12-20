@@ -76,7 +76,7 @@ the record of `simulate_shot(seed=k)`.
 logical error rates, samples with Stim by default. The
 `graphsim_sinter` package samples with GraphSim instead and decodes with any
 sinter decoder. It is installed with graphsim, together with sinter, Stim and rich.
-The `extra` extra adds pymatching, sinter's usual decoder:
+The `extra` extra adds pymatching, sinter's usual decoder (and matplotlib, for `graphsim.draw`):
 
 ```bash
 pip install "graphstatesim[extra]"
