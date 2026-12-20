@@ -12,7 +12,7 @@ used here.
 :::{admonition} In this tutorial
 :class: note
 1. [Build a decoder](#step-1-the-pentagon-code) for the pentagon code and read its success probability.
-2. [Decode as qubits are measured](#step-2-decode-as-qubits-are-measured), one attempt at a time.
+2. Tell the [code distance from the loss distance](#two-distances-code-distance-and-loss-distance), then [decode as qubits are measured](#step-2-decode-as-qubits-are-measured), one attempt at a time.
 3. Give each qubit [its own loss rate](#step-3-loss-that-differs-per-qubit).
 4. [Decode a lossy circuit shot](#step-4-decode-a-lossy-circuit-shot).
 5. [Check a Pauli decoder against the state](#step-5-check-a-pauli-decoder-against-the-state).
@@ -91,6 +91,50 @@ Plotting the logical loss against the physical loss shows where each curve
 crosses the dashed line of a bare qubit:
 
 ![Logical loss against physical loss for the pentagon code, Pauli and arbitrary-basis decoders, with their break-even points](images/loss-decoding/pentagon-break-even.png)
+
+## Two distances: code distance and loss distance
+
+Two different numbers describe how well a code survives loss, and they are easy
+to mix up.
+
+- The **code distance** $d$ is the least weight of any logical operator, the $d$
+  in $[[n, k, d]]$. It is a property of the code alone, and
+  {py:obj}`GraphCode.distance() <graphsim.GraphCode.distance>` reports it. It
+  tells how many erased qubits the whole encoded state survives: $d - 1$ erasures
+  can always be corrected.
+- The **loss distance** of a measurement is the largest number of lost qubits
+  after which the decoder is still guaranteed to measure one particular logical
+  operator, whichever qubits are lost. It belongs to the code and the `basis`,
+  because the decoder only needs one representative of that Pauli to land on
+  qubits that survived, and it adapts as qubits are lost. It can be larger than
+  $d$, and it can differ between $X$, $Y$, $Z$ and `"arbitrary"`.
+
+For the pentagon code both are 2 in every basis: the code has $d = 2$, and any one
+lost qubit still leaves a way to measure. The check below gives each qubit a transmission of 0 (lost) or 1 (there). Two losses can already defeat it:
+
+```python
+>>> pentagon.distance()
+2
+>>> import itertools
+>>> def always_succeeds(decoder, losses):
+...     """True if the decoder wins whichever `losses` qubits are lost."""
+...     for lost in itertools.combinations(pentagon.qubits, losses):
+...         eta = [0.0 if q in lost else 1.0 for q in pentagon.qubits]
+...         if decoder.success_probability(eta) < 1:
+...             return False
+...     return True
+...
+>>> [always_succeeds(pauli, k) for k in (1, 2)]
+[True, False]
+>>> [always_succeeds(arbitrary, k) for k in (1, 2)]
+[True, False]
+```
+
+The agreement is a feature of this small code, not a rule. Use the code distance
+to compare codes, and the loss distance, or better the success probability
+polynomial of [step 3](#step-3-loss-that-differs-per-qubit), to compare decoders.
+A `loss_distance(basis)` method on the decoder is planned, so this check will not
+need to be written by hand.
 
 ## Step 2: decode as qubits are measured
 

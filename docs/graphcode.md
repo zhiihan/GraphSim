@@ -175,6 +175,10 @@ None
 None
 ```
 
+This is the *code* distance, the same for every logical operator. How many lost qubits a
+*measurement* of one logical qubit tolerates is a different number, the loss distance:
+see [Two distances](loss-decoding.md#two-distances-code-distance-and-loss-distance).
+
 The distance is exact ([Reference: distance](#reference-distance) says how it is found).
 It is fast for codes up to a few dozen qubits, and for larger codes when the
 distance is small. On a large code, `max_weight` bounds the search: the call
