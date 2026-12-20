@@ -1,6 +1,7 @@
 """Tests for graphsim_sinter: GraphSim's frame sampler in sinter."""
 
 import pathlib
+import time
 
 import numpy as np
 import pytest
@@ -278,36 +279,69 @@ def test_adaptive_collect_custom_decoders(start_method):
 def test_adaptive_collect_progress_bars():
     from rich.console import Console
 
-    from graphsim_sinter._adaptive import _Bars, _prepare_states, _resolve_samplers
+    from graphsim_sinter._adaptive import (
+        _Bars,
+        _prepare_states,
+        _resolve_samplers,
+        _run_order,
+    )
 
     samplers = _resolve_samplers(["pymatching"], {}, {})
     states = _prepare_states(surface_tasks(), ["pymatching"], samplers, 1000, None)
     states[0].shots, states[0].errors = 400, 7
     states[0].inflight_batches = 3
+    states[0].started_at = time.monotonic() - 150
     states[1].shots, states[1].completed = 1000, True
+    # Run order: one of each distance per parameter, smallest distance first.
+    order = _run_order(states)
+    assert [states[i].task.json_metadata for i in order] == [
+        {"d": 3, "p": 0.004},
+        {"d": 5, "p": 0.004},
+        {"d": 3, "p": 0.008},
+        {"d": 5, "p": 0.008},
+    ]
     for width in (150, 70):  # the table fits the terminal
         console = Console(width=width, record=True, force_terminal=False)
-        with _Bars(states, console=console):
+        with _Bars(states, num_workers=3, console=console):
             pass
         lines = console.export_text().splitlines()
         assert max(len(line) for line in lines) <= width
         header = lines[0].split()
         assert header == [
+            "Task",
             "d",
             "progress",
             "errors",
             "total",
+            "elapsed",
             "eta",
-            "shots/s",
             "metadata",
         ]
-        assert lines[1].split()[-2:] == ["all", "tasks"]
-        assert lines[1].split()[2:4] == ["x3", "7"]  # workers, errors
-        assert lines[1].split()[4] == "1,400"
-        # d=3, p=0.004: d 3, 7 errors, 400 shots, 3 workers.
-        row = lines[2].split()
-        assert row[0] == "3" and row[3:6] == ["x3", "7", "400"]
-        assert lines[2].split()[-1] == "p=0.004"
-        # The finished task (d=3, p=0.008) has no row.
-        assert len(lines) == 5
-        assert not any(line.split()[0] == "3" and "0.008" in line for line in lines)
+        assert "shots/s" not in lines[0]
+        # The completed task (states[1]) has no row.
+        assert len(lines) == 5  # header, three tasks on screen, Total
+        assert lines[-1].split()[0] == "Total"
+        # d=3, p=0.004 is task 1: 7 errors, 400 shots, 3 workers.
+        row = lines[1].split()
+        assert row[0] == "1" and row[4:7] == ["x3", "7", "400"]
+        assert row[-1] == "p=0.004"
+
+
+def test_adaptive_window_holds_finished_rows():
+    from graphsim_sinter._adaptive import _prepare_states, _resolve_samplers, _Window
+
+    samplers = _resolve_samplers(["pymatching"], {}, {})
+    states = _prepare_states(surface_tasks(), ["pymatching"], samplers, 1000, None)
+    window = _Window(states, num_workers=2)
+    assert len(window.rows) == 2
+    first, second = window.rows
+    states[first].completed = True
+    now = 100.0
+    window.advance(now)
+    assert window.rows == [first, second]  # the check mark is held
+    window.advance(now + 0.1)
+    assert window.rows == [first, second]
+    window.advance(now + 0.3)  # held for 250 ms: now the next task comes in
+    assert second in window.rows and first not in window.rows
+    assert len(window.rows) == 2
+    assert len(window.rows) <= window.size
