@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 
 #include "graphcode.h"
+#include "pauli_decoder.h"
 
 namespace py = pybind11;
 using namespace graphsim;
@@ -83,5 +84,72 @@ void bind_graphcode(py::module_ &m) {
             for (size_t i = 0; i < c.inputs().size(); i++) ins += (i ? ", " : "") + std::to_string(c.inputs()[i]);
             return "graphsim.GraphCode(n=" + std::to_string(c.n()) + ", k=" + std::to_string(c.k()) + ", inputs=[" +
                    ins + "])";
+        });
+
+    py::class_<PauliMeasurement>(m, "PauliMeasurement", "A single-qubit Pauli measurement to attempt: a vertex of the register and a basis.")
+        .def_readonly("qubit", &PauliMeasurement::qubit, "The vertex of the register to measure.")
+        .def_property_readonly("basis", [](const PauliMeasurement &p) { return std::string(1, p.basis); },
+                               "'X', 'Y' or 'Z'.")
+        .def("__eq__", [](const PauliMeasurement &a, const PauliMeasurement &b) { return a == b; })
+        .def("__hash__", [](const PauliMeasurement &p) { return std::hash<size_t>()(p.qubit * 4 + (p.basis & 3)); })
+        .def("__repr__", [](const PauliMeasurement &p) {
+            return "PauliMeasurement(qubit=" + std::to_string(p.qubit) + ", basis='" + std::string(1, p.basis) + "')";
+        });
+
+    py::class_<PauliDecoding>(m, "PauliDecoding", "Where a PauliDecoder has got to, given the outcomes so far.")
+        .def_readonly("finished", &PauliDecoding::finished, "Whether decoding has ended.")
+        .def_readonly("success", &PauliDecoding::success, "Whether the logical Pauli was measured (once finished).")
+        .def_property_readonly("next", [](const PauliDecoding &d) { return d.next; },
+                               "The measurement to attempt next, or None once finished.")
+        .def_readonly("measured", &PauliDecoding::measured, "The successful measurements, in order.")
+        .def_readonly("lost", &PauliDecoding::lost, "The qubits found lost, in order.")
+        .def_readonly("logical_operator", &PauliDecoding::logical_operator,
+                      "On success, the logical operator that was read out, as a signed Pauli string over the code qubits.")
+        .def("logical_outcome", &PauliDecoding::logical_outcome, py::arg("results"),
+             "The measured value of the logical Pauli as a bit (0 for +1), from the outcome bit of each\n"
+             "successful measurement in `measured`, in order. Only after success.")
+        .def("__repr__", [](const PauliDecoding &d) {
+            std::string s = "PauliDecoding(finished=" + std::string(d.finished ? "True" : "False");
+            if (d.finished) s += std::string(", success=") + (d.success ? "True" : "False");
+            if (d.next) {
+                s += ", next=(" + std::to_string(d.next->qubit) + ", '" + std::string(1, d.next->basis) + "')";
+            }
+            return s + ")";
+        });
+
+    py::class_<PauliDecoder>(m, "PauliDecoder", R"doc(
+        Loss-tolerant measurement of a logical Pauli of a graph code.
+
+        Measures logical X, Y or Z of one logical qubit by measuring code qubits one at a time
+        in Pauli bases, when a qubit may be lost and is only found out to be lost when measured
+        (Bell, Pettersson and Paesani, PRX Quantum 4, 020328, Sec. II A and Algorithm 1).
+        The next measurement comes from the lightest logical operator still compatible with the
+        measurements made and the qubits lost. It is a function of the outcomes so far, so the
+        decision tree can be walked exactly. Limited to 7 code qubits.
+    )doc")
+        .def(py::init<const GraphCode &, char, size_t>(), py::arg("code"), py::arg("pauli"), py::arg("logical") = 0,
+             "A decoder for the logical Pauli 'X', 'Y' or 'Z' of logical qubit `logical` of the code.")
+        .def_property_readonly("pauli", [](const PauliDecoder &d) { return std::string(1, d.pauli()); })
+        .def_property_readonly("logical", &PauliDecoder::logical)
+        .def("logical_operators", &PauliDecoder::logical_operators,
+             "The logical operators that measure the Pauli: it times each stabilizer, as signed Pauli strings.")
+        .def("decode", &PauliDecoder::decode, py::arg("outcomes") = std::vector<bool>{}, R"doc(
+            Replay a decoding from the outcomes of its attempts so far.
+
+            outcomes[i] says whether the i-th measurement the decoder asked for succeeded (True)
+            or its qubit was lost (False). The result says what to measure next, or that decoding
+            has ended.
+        )doc")
+        .def("sample", &PauliDecoder::sample, py::arg("transmission"), py::arg("seed"),
+             "Decode once, each attempt succeeding with probability `transmission`. Reproducible from the seed.")
+        .def("outcome_counts", &PauliDecoder::outcome_counts,
+             "The successful leaves of the decision tree: {(successes, losses): number of leaves}.")
+        .def("success_probability", &PauliDecoder::success_probability, py::arg("transmission"),
+             "Exact probability of a successful logical measurement when each qubit is transmitted with this probability.")
+        .def("break_even_loss", &PauliDecoder::break_even_loss,
+             "The physical loss rate below which the logical loss rate is lower, or None if there is none.")
+        .def("__repr__", [](const PauliDecoder &d) {
+            return "graphsim.PauliDecoder(pauli='" + std::string(1, d.pauli()) + "', logical=" +
+                   std::to_string(d.logical()) + ")";
         });
 }

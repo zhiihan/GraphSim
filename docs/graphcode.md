@@ -298,7 +298,96 @@ Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
 state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The
 tests check this in both Stim and GraphSim by encoding halves of Bell pairs.
 
-## Loss-tolerant decoding
+## Loss-tolerant logical measurements
+
+Photon loss erases a qubit and says which one, but only when you try to measure
+it. {py:class}`graphsim.PauliDecoder` measures logical $X$, $Y$ or $Z$ of one
+logical qubit with that kind of loss, following Sec. II A and Algorithm 1 of
+{cite:t}`bell2023`. It is written in C++ and limited to 7 code qubits.
+
+The decoder measures code qubits one at a time in Pauli bases. Of the logical
+operators that measure the Pauli ($\bar A$ times each of the $2^{n-k}$
+stabilizers), those that are still possible are the identity on every lost qubit
+and, on every measured qubit, the identity or the Pauli that was measured. The
+logical Pauli is measured as soon as one of them lies entirely on measured qubits
+(its eigenvalue is the product of the outcomes); it fails when none is left.
+Until then the next qubit to measure comes from the lightest operator that is
+left, in the basis that operator has there. This is the paper's rule, with ties
+going to the operator with the fewest qubits still to measure.
+
+The pentagon code of Fig. 4 is the 5-cycle with one vertex as the input. Each of
+$\bar X$, $\bar Y$ and $\bar Z$ is measured with probability
+$\bar\eta = 2\eta^2 - \eta^4$, where $\eta$ is the probability that a qubit is
+not lost:
+
+```python
+>>> reg = graphsim.GraphRegister(5)
+>>> for v in range(5):
+...     reg.H(v)
+...
+>>> for v in range(5):
+...     reg.CZ(v, (v + 1) % 5)
+...
+>>> pentagon = graphsim.GraphCode(reg, inputs=[0])
+>>> decoder = graphsim.PauliDecoder(pentagon, "Z")
+>>> decoder.outcome_counts()  # {(measurements, losses): leaves that succeed}
+{(2, 0): 1, (2, 1): 1, (3, 1): 1}
+>>> eta = 0.8
+>>> round(decoder.success_probability(eta), 6), round(2 * eta**2 - eta**4, 6)
+(0.8704, 0.8704)
+>>> round(decoder.break_even_loss(), 4)  # the 38% of the paper
+0.382
+```
+
+The break-even loss is where the logical loss rate equals the physical one,
+$\ell = (3 - \sqrt 5) / 2$ here. Below it the code does better than a bare qubit,
+and the logical loss goes as $4\ell^2$.
+
+{py:obj}`decode(outcomes) <graphsim.PauliDecoder.decode>` says what to measure
+next, given whether each earlier measurement succeeded (`True`) or its qubit was
+lost (`False`):
+
+```python
+>>> decoder.decode([]).next
+PauliMeasurement(qubit=1, basis='Z')
+>>> d = decoder.decode([False])  # qubit 1 was lost
+>>> d.lost, d.next
+([1], PauliMeasurement(qubit=2, basis='Y'))
+>>> d = decoder.decode([False, True, True])
+>>> d.finished, d.success, d.logical_operator
+(True, True, '+IYYI')
+```
+
+On success, `logical_operator` is the operator that was read out and
+{py:obj}`logical_outcome(results) <graphsim.PauliDecoding.logical_outcome>` turns
+the outcome bits of the successful measurements into the value of the logical
+Pauli, signs included. {py:obj}`sample(transmission, seed) <graphsim.PauliDecoder.sample>`
+runs a whole decoding in which each attempt succeeds with the given probability.
+
+### Checking it against the state
+
+The decoder never looks at the state, so the tests run it against one. They
+build the progenitor register, measure the qubits it asks for in the bases it
+chooses (skipping the ones the channel loses), and compare. After a successful
+decoding the input vertex is in an eigenstate of $Z$ for logical $X$, $X$ for
+logical $Z$ and $Y$ for logical $Y$, with the eigenvalue that `logical_outcome`
+read off the outcomes. This catches wrong operators and wrong signs, which the
+success probability alone would not.
+
+Notes:
+
+- Enumerating the logical operators is the cheap part for these sizes (64 for
+  7 code qubits). It is the only part that grows exponentially, and the
+  decision tree is walked once and cached, so `success_probability` is a
+  polynomial evaluation. For larger codes the register can answer the same
+  question without enumerating anything, as the success test "the input is in an
+  eigenstate of the Pauli after measuring the measured qubits" (the C++
+  `GraphRegister::measure` reports whether an outcome was determined).
+- It uses only integer arithmetic for the tree and plain multiplication for the
+  powers, and `sample` draws from a fixed generator, so results are the same on
+  every machine.
+
+## Loss-tolerant teleportation
 
 Photon loss erases a qubit and says which one. A code can still do a logical
 operation after losses if it has another measurement pattern that avoids the

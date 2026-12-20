@@ -152,6 +152,9 @@ $X$ and fixes the outcomes with classical feedback (`CZ rec[-1] 3`). The
 WebAssembly module has the same class, with `n()`, `k()`, `inputs()` and
 `qubits()` as methods. See the documentation for how it works.
 
+`graphsim.PauliDecoder(code, "Z")` measures a logical Pauli X, Y or Z with photon loss, in C++: it
+chooses the next code qubit to measure from which earlier ones were lost, and
+`success_probability(eta)` is exact (the pentagon code breaks even at 38% loss).
 `graphsim.LossDecoder(code)` decodes a one-qubit code under photon loss: it
 finds the measurement patterns that teleport the logical qubit onto another
 code qubit, and `decode(outcomes)` says which qubit to measure next given which
