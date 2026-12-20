@@ -109,6 +109,9 @@ struct ShotResult {
     //! The Pauli frame at the end of the shot, one of 'I', 'X', 'Y', 'Z' per
     //! qubit: the Pauli noise the state carries relative to a noiseless shot.
     std::string frame;
+    //! One flag per qubit: the qubit was lost (a HERALDED_ERASE fired on it)
+    //! and has not been reset since. A lost qubit stays lost when measured.
+    std::vector<uint8_t> lost;
 };
 
 //! Return the canonical name for an instruction name or alias, or throw.
@@ -142,6 +145,12 @@ class Circuit {
     uint64_t num_measurements() const;
     uint64_t num_detectors() const;
     uint64_t num_observables() const;
+
+    /*! The probability that each qubit is still there at the end of the
+    circuit: the product of (1 - p) over the HERALDED_ERASE(p) applied to it
+    since it was last reset (R, RX, RY, MR, MRX, MRY), following SWAPs, with
+    REPEAT blocks unrolled. One entry per qubit. */
+    std::vector<double> transmission() const;
 
     //! Run one noisy shot on a GraphRegister.
     ShotResult simulate_shot(uint64_t seed) const;
@@ -207,6 +216,12 @@ class DetectorSampler {
                 std::vector<uint8_t> &observables);
     uint64_t num_detectors() const;
     uint64_t num_observables() const;
+
+    /*! The probability that each qubit is still there at the end of the
+    circuit: the product of (1 - p) over the HERALDED_ERASE(p) applied to it
+    since it was last reset (R, RX, RY, MR, MRX, MRY), following SWAPs, with
+    REPEAT blocks unrolled. One entry per qubit. */
+    std::vector<double> transmission() const;
 
   private:
     std::shared_ptr<const detail::FrameProgram> program_;

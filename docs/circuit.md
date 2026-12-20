@@ -181,6 +181,7 @@ register, with every qubit starting in $|0\rangle$. It returns a
 | {py:obj}`errors <graphsim.ShotResult.errors>` | list of {class}`~graphsim.NoiseEvent`: the noise that fired, in order |
 | {py:obj}`flipped <graphsim.ShotResult.flipped>` | bool array, one flag per record entry: noise flipped the result |
 | {py:obj}`frame <graphsim.ShotResult.frame>` | the Pauli frame at the end, one of `I X Y Z` per qubit |
+| {py:obj}`lost <graphsim.ShotResult.lost>` | bool array, one flag per qubit: lost by a `HERALDED_ERASE` and not reset since |
 
 The seed decides everything random in the shot: noise, heralds and random
 measurement outcomes. The same seed always gives the same shot, on every
@@ -324,6 +325,20 @@ call this **unheralded loss**. GraphSim models it like this:
 
 Set loss per photon by putting one `HERALDED_ERASE` on each photon's qubit.
 The per-fusion loss rate $1 - (1-\ell_1)(1-\ell_2)$ then follows on its own.
+
+{py:obj}`transmission() <graphsim.Circuit.transmission>` gives the probability
+that each qubit is still there at the end: the product of $1 - p$ over its
+erasures since its last reset, following `SWAP`s. {py:obj}`lost <graphsim.ShotResult.lost>`
+says which qubits a shot actually lost. Together they feed
+{py:class}`~graphsim.LossDecoder` (see {ref}`loss-shots`):
+
+```python
+>>> lossy = graphsim.Circuit("HERALDED_ERASE(0.1) 0 1\nHERALDED_ERASE(0.5) 1\nSWAP 1 2")
+>>> [round(t, 6) for t in lossy.transmission()]
+[0.9, 1.0, 0.45]
+>>> graphsim.Circuit("HERALDED_ERASE(1) 0\nH 1").simulate_shot(seed=0).lost
+array([ True, False])
+```
 
 (fusion-example)=
 

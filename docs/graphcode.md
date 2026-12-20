@@ -380,30 +380,119 @@ outcome after each attempt:
 
 ```python
 >>> pauli.decode([]).next
-Measurement(qubit=1, basis='Z')
+Attempt(qubit=1, basis='Z')
 >>> d = pauli.decode([False])  # qubit 1 was lost
 >>> d.lost, d.next
-([1], Measurement(qubit=2, basis='Y'))
+([1], Attempt(qubit=2, basis='Y'))
 >>> d = pauli.decode([False, True, True])
 >>> d.finished, d.success, d.logical_operator
 (True, True, '+IYYI')
 >>> arbitrary.decode([]).next  # the target comes first
-Measurement(qubit=4, basis='arbitrary')
+Attempt(qubit=4, basis='arbitrary')
 >>> arbitrary.decode([True, True, True]).strategy
 Strategy(target=4, pattern={1: 'Z', 3: 'Z'}, checks=('ZIII', 'ZIZI'))
 ```
 
 For a Pauli, `logical_operator` is the operator that was read out and
-{py:obj}`logical_outcome(results) <graphsim.Decoding.logical_outcome>` turns the
+{py:obj}`logical_outcome(results) <graphsim.LossDecoder.Decoding.logical_outcome>` turns the
 outcome bits of the successful measurements into the value of the logical Pauli,
 signs included. For an arbitrary basis, `strategy` is the completed strategy
 (signs and Pauli corrections are not tracked: the decoder decides what to
 measure, not what to apply afterwards). {py:obj}`sample(transmission, seed) <graphsim.LossDecoder.sample>`
 runs a whole decoding in which each attempt succeeds with the given probability.
 
+`d.next` is a {py:class}`LossDecoder.Attempt <graphsim.LossDecoder.Attempt>`;
+{py:obj}`instruction() <graphsim.LossDecoder.Attempt.instruction>` gives it as a
+circuit instruction (`MX`, `MY` or `M`), or `None` for an arbitrary-basis target.
+The decoder's result types live under {py:class}`~graphsim.LossDecoder`:
+`LossDecoder.Attempt`, `LossDecoder.Strategy`, `LossDecoder.Decoding` and
+`LossDecoder.Run`.
+
+### Per-qubit loss
+
+Every attempt is on a different qubit, so each successful leaf of the decision
+tree is a set of qubits that were there and a set that were lost, and the
+probability of success is a multilinear polynomial in the transmissions
+$\eta_v$ of the code qubits:
+$P = \sum_\text{leaves} \prod_{v\,\text{there}} \eta_v \prod_{v\,\text{lost}} (1 - \eta_v)$.
+{py:obj}`success_leaves() <graphsim.LossDecoder.success_leaves>` lists the
+leaves, {py:obj}`success_polynomial() <graphsim.LossDecoder.success_polynomial>`
+expands the sum into monomials, and `success_probability` takes one
+transmission per code qubit as well as a single one. With every $\eta_v = \eta$
+it is the polynomial above:
+
+```python
+>>> pauli.success_polynomial()  # 2 eta^2 - eta^4, qubit by qubit
+{(1, 2, 3, 4): -1, (1, 4): 1, (2, 3): 1}
+>>> round(pauli.success_probability([0.9, 0.5, 0.5, 0.9]), 6)  # qubits 1, 2, 3, 4
+0.8575
+```
+
+Given a transmission, the decoder may also choose by it. Its rankings prefer
+the operator (or strategy) whose remaining qubits are most likely all there,
+and for a Pauli, optionally try the least reliable qubit first. They are greedy
+and not always better than the paper's choices, so the decoder walks the tree of
+each policy at that transmission and keeps the best, the paper's on a tie (as
+for a uniform transmission). {py:obj}`policy <graphsim.LossDecoder.policy>` says
+which it kept, and `success_probability()` with no argument evaluates it at its
+own transmission:
+
+```python
+>>> five = graphsim.GraphRegister(6)  # the [[5, 1, 3]] code again
+>>> for v in range(6):
+...     five.H(v)
+...
+>>> for i in range(5):
+...     five.CZ(i, (i + 1) % 5)
+...     five.CZ(5, i)
+...
+>>> five = graphsim.GraphCode(five, inputs=[5])
+>>> eta = [0.5, 0.95, 0.6, 0.95, 0.7]
+>>> aware = graphsim.LossDecoder(five, "Z", transmission=eta)
+>>> aware.policy
+'ranked, least reliable first'
+>>> round(graphsim.LossDecoder(five, "Z").success_probability(eta), 4), round(aware.success_probability(), 4)
+(0.6812, 0.8688)
+```
+
+(loss-shots)=
+
+### Decoding a lossy Circuit shot
+
+Once the code is prepared, only measurements follow; the decoder decides
+their bases and their order. So a shot is a circuit of the encoder and
+`HERALDED_ERASE`s (see {ref}`photon-loss`), and
+{py:obj}`run(register, lost) <graphsim.LossDecoder.run>` measures the shot's
+register as the decoder asks, skipping the qubits the shot lost. It returns a
+{py:class}`LossDecoder.Run <graphsim.LossDecoder.Run>` with the decoding, the
+measurement results, the logical value and the measurements made, as a
+{py:class}`~graphsim.Circuit`:
+
+```python
+>>> c = graphsim.Circuit()                            # logical |0> on input 0
+>>> c += pentagon.encoder_circuit()
+>>> c.append("HERALDED_ERASE", [1], 1.0)              # qubit 1 is lost
+>>> eta = [c.transmission()[q] for q in pentagon.qubits]
+>>> z = graphsim.LossDecoder(pentagon, "Z", transmission=eta)
+>>> shot = c.simulate_shot(seed=0)
+>>> r = z.run(shot.register, shot.lost)
+>>> r.success, r.logical_outcome, r.decoding.lost
+(True, 0, [1])
+>>> print(r.circuit)
+MY 2
+MY 3
+```
+
+Qubit 1 was lost, so it was not measured, and the decoder read $\bar Z$
+from $Y_2 Y_3$ instead. To go one
+attempt at a time, call {py:obj}`step <graphsim.LossDecoder.step>` and pass the
+last `Run` back as `resume`. An arbitrary-basis target is not measured: `run`
+records it as there unless lost and leaves the measurement in the arbitrary
+basis to you.
+
 ### Checking a Pauli decoder against the state
 
-The decoder never looks at the state, so the tests run it against one. They
+The tests also run the decoder against the state by hand. They
 build the progenitor register, measure the qubits it asks for in the bases it
 chooses (skipping the ones the channel loses), and compare. After a successful
 decoding the input vertex is in an eigenstate of $Z$ for logical $X$, $X$ for

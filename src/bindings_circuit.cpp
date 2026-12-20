@@ -272,7 +272,10 @@ void bind_circuit(py::module_ &m) {
                                "(a measurement flip, or Pauli noise that anticommutes with what was measured).")
         .def_property_readonly("frame", [](const ShotResult &s) { return s.frame; },
                                "The Pauli frame at the end of the shot: one of I, X, Y, Z per qubit, the "
-                               "Pauli noise the state carries relative to a noiseless shot.");
+                               "Pauli noise the state carries relative to a noiseless shot.")
+        .def_property_readonly("lost", [](const ShotResult &s) { return bool_array(s.lost); },
+                               "One flag per qubit: True where the qubit was lost (a HERALDED_ERASE fired on it) "
+                               "and has not been reset since. Pass it to LossDecoder.run with the register.");
 
     py::class_<MeasurementSampler>(m, "CompiledMeasurementSampler", "Samples measurement records from a circuit.")
         .def("sample", [](MeasurementSampler &s, uint64_t shots, bool bit_packed) {
@@ -327,6 +330,14 @@ void bind_circuit(py::module_ &m) {
         .def_property_readonly("num_measurements", &Circuit::num_measurements)
         .def_property_readonly("num_detectors", &Circuit::num_detectors)
         .def_property_readonly("num_observables", &Circuit::num_observables)
+        .def("transmission", &Circuit::transmission, R"doc(
+            The probability that each qubit is still there at the end of the circuit, one per qubit.
+
+            The product of (1 - p) over the HERALDED_ERASE(p) applied to the qubit since it was last
+            reset (R, RX, RY, MR, MRX, MRY), following SWAPs, with REPEAT blocks unrolled. For a code
+            prepared by GraphCode.encoder_circuit() followed by erasures, pass the entries of the code
+            qubits to LossDecoder as its transmission.
+        )doc")
         .def("__len__", [](const Circuit &c) { return c.instructions.size(); })
         .def("__getitem__", [](const Circuit &c, long long i) {
             long long n = (long long)c.instructions.size();
