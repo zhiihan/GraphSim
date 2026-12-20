@@ -64,6 +64,41 @@ True
 False
 ```
 
+## A sequence of local complementations
+
+Two graph states are LC equivalent exactly when one graph can be reached from
+the other by local complementations.
+{py:obj}`lc_sequence() <graphsim.GraphRegister.lc_sequence>` finds such a
+sequence, compares only the graphs (VOPs are ignored), and returns `None` when
+there is none. It is built from the solutions of Bouchet's test, so it takes
+O(n^4) and at most 2n steps. It is short but not always the shortest:
+
+```python
+>>> star.lc_sequence(triangle)
+[0]
+>>> line = graph(4, [(0, 1), (1, 2), (2, 3)])
+>>> other = line.copy()
+>>> for v in [1, 2, 1]:
+...     other.local_complementation(v)
+>>> other.adjacency_list()  # a pivot on the edge 1-2: the line becomes a square
+[{2, 3}, {2, 3}, {0, 1}, {0, 1}]
+>>> seq = line.lc_sequence(other)
+>>> seq
+[1, 2, 1]
+>>> for v in seq:
+...     line.invert_neighborhood(v)  # keeps the state
+>>> line.adjacency_list() == other.adjacency_list()
+True
+>>> [op.get_name() for op in line.lc_operation(other)]  # what is left
+['ZA', 'IC', 'IC', 'ZA']
+```
+
+{py:obj}`invert_neighborhood() <graphsim.GraphRegister.invert_neighborhood>`
+is the local complementation that keeps the state (it updates the vertex
+operators), so after the sequence the graphs agree and
+{py:obj}`lc_operation() <graphsim.GraphRegister.lc_operation>` gives the local
+Cliffords that are left.
+
 ## Why it matters
 
 Properties of a state that come from its entanglement are the same across a

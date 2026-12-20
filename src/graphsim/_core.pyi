@@ -218,6 +218,21 @@ class GraphRegister:
                     Bouchet's test in the form of Van den Nest, Dehaene and De Moor,
                     Phys. Rev. A 70, 034302 (2004): polynomial, O(n^4).
         """
+    def lc_sequence(self, other: GraphRegister) -> list[int] | None:
+        """
+                    Local complementations that turn this register's graph into ``other``'s, or None.
+        
+                    Returns vertices ``v1, v2, ...`` such that ``local_complementation``
+                    about each in turn gives ``other``'s edges. Use ``invert_neighborhood``
+                    instead to keep the state (it updates the VOPs); ``lc_operation``
+                    then gives the local Cliffords that are left. Only the graphs are
+                    compared, VOPs are ignored. Returns None when the graphs are not LC
+                    equivalent or have different sizes. Labels are kept.
+        
+                    Built from the solution of Bouchet's test (see ``lc_operation``): at
+                    most 2n local complementations (short, but not always the shortest),
+                    found in O(n^4).
+        """
     def local_complementation(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
         """
         Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).

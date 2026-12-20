@@ -59,9 +59,10 @@ std::vector<Bits> null_space(std::vector<Bits> rows, size_t cols) {
 of vs for a local Clifford Q = [[A, B], [C, D]] (acting on (x; z)) that maps the
 generators [I; t] into the span of [I; u]: u A + u B t + C + D t = 0 (Eq. 4 of
 Van den Nest et al., in our notation), with a d + b c = 1 on every qubit. */
-std::optional<std::vector<std::array<bool, 4>>> solve_connected(const std::vector<std::vector<bool>> &t,
-                                                                const std::vector<std::vector<bool>> &u,
-                                                                const std::vector<size_t> &vs) {
+using Solution = std::vector<std::array<bool, 4>>;
+
+std::vector<Solution> solve_connected(const std::vector<std::vector<bool>> &t, const std::vector<std::vector<bool>> &u,
+                                      const std::vector<size_t> &vs, size_t limit = 1) {
     const size_t m = vs.size(), cols = 4 * m, words = (cols + 63) / 64;
     // Unknowns: a_k, b_k, c_k, d_k in columns k, m + k, 2m + k, 3m + k.
     std::vector<Bits> rows;
@@ -89,29 +90,37 @@ std::optional<std::vector<std::array<bool, 4>>> solve_connected(const std::vecto
     // Lemma 1 of Van den Nest et al. (from Bouchet): with at most 4 basis
     // vectors, try the whole space; with more, a solution exists exactly when a
     // sum of two basis vectors is one. (The basis vectors are tried as well.)
-    std::optional<Bits> found;
+    // Up to `limit` solutions (different ones give different, equally valid
+    // local Cliffords: lc_sequence picks the one with the fewest steps).
+    std::vector<Bits> found;
+    auto consider = [&](const Bits &v) {
+        if (found.size() < limit && valid(v)) found.push_back(v);
+    };
     if (basis.size() <= 4) {
-        for (uint32_t mask = 1; mask < (uint32_t(1) << basis.size()) && !found; mask++) {
+        for (uint32_t mask = 1; mask < (uint32_t(1) << basis.size()) && found.size() < limit; mask++) {
             Bits v(words, 0);
             for (size_t i = 0; i < basis.size(); i++) {
                 if (mask >> i & 1) xor_into(v, basis[i]);
             }
-            if (valid(v)) found = v;
+            consider(v);
         }
     } else {
-        for (size_t i = 0; i < basis.size() && !found; i++) {
-            if (valid(basis[i])) found = basis[i];
-            for (size_t j = i + 1; j < basis.size() && !found; j++) {
+        for (size_t i = 0; i < basis.size() && found.size() < limit; i++) {
+            consider(basis[i]);
+            for (size_t j = i + 1; j < basis.size() && found.size() < limit; j++) {
                 Bits v = basis[i];
                 xor_into(v, basis[j]);
-                if (valid(v)) found = v;
+                consider(v);
             }
         }
     }
-    if (!found) return std::nullopt;
-    std::vector<std::array<bool, 4>> out(m);
-    for (size_t i = 0; i < m; i++) {
-        out[i] = {get_bit(*found, i), get_bit(*found, m + i), get_bit(*found, 2 * m + i), get_bit(*found, 3 * m + i)};
+    std::vector<Solution> out;
+    for (const Bits &f : found) {
+        Solution sol(m);
+        for (size_t i = 0; i < m; i++) {
+            sol[i] = {get_bit(f, i), get_bit(f, m + i), get_bit(f, 2 * m + i), get_bit(f, 3 * m + i)};
+        }
+        out.push_back(sol);
     }
     return out;
 }
@@ -182,23 +191,28 @@ SignedRows signed_rows(const GraphRegister &gr) {
     return out;
 }
 
-}  // namespace
+using Adjacency = std::vector<std::vector<bool>>;
 
-std::optional<vector<LocCliffOp>> GraphRegister::lc_operation(const GraphRegister &other) const {
-    const size_t n = num_qubits();
-    if (other.num_qubits() != n) return std::nullopt;
-    if (n == 0) return vector<LocCliffOp>();
+Adjacency adjacency(const GraphRegister &gr) {
+    const size_t n = gr.num_qubits();
+    Adjacency m(n, std::vector<bool>(n, false));
+    for (size_t i = 0; i < n; i++) {
+        for (VertexIndex j : gr.vertices[i].neighbors) m[i][j] = true;
+    }
+    return m;
+}
 
-    // Adjacency matrices: t of this register's graph, u of the other's.
-    auto adjacency = [n](const GraphRegister &gr) {
-        std::vector<std::vector<bool>> m(n, std::vector<bool>(n, false));
-        for (size_t i = 0; i < n; i++) {
-            for (VertexIndex j : gr.vertices[i].neighbors) m[i][j] = true;
-        }
-        return m;
-    };
-    const auto t = adjacency(*this), u = adjacency(other);
+/* Bouchet's test per connected component: for each, its vertices and up to
+`limit` solutions (a, b, c, d per vertex) of a local Clifford that maps the
+graph state of t to that of u there (up to Paulis). Nothing when there is
+none. */
+struct Component {
+    std::vector<size_t> vs;
+    std::vector<Solution> solutions;
+};
 
+std::optional<std::vector<Component>> bouchet_components(const Adjacency &t, const Adjacency &u, size_t limit) {
+    const size_t n = t.size();
     // Local complementation keeps the connected components, so equivalent
     // graphs have the same ones, and the equations below split over them.
     // Bouchet's lemma is about connected graphs, so solve each on its own.
@@ -227,18 +241,43 @@ std::optional<vector<LocCliffOp>> GraphRegister::lc_operation(const GraphRegiste
     // Same partition: the first vertex of each component gives the same labels.
     if (ct != cu) return std::nullopt;
 
-    // Per qubit: the symplectic map (a, b, c, d) found for it.
-    std::vector<std::array<bool, 4>> q(n);
+    std::vector<Component> out;
     const int num_components = n ? *std::max_element(ct.begin(), ct.end()) + 1 : 0;
     for (int comp = 0; comp < num_components; comp++) {
         std::vector<size_t> vs;
         for (size_t v = 0; v < n; v++) {
             if (ct[v] == comp) vs.push_back(v);
         }
-        const auto sol = solve_connected(t, u, vs);
-        if (!sol) return std::nullopt;
-        for (size_t i = 0; i < vs.size(); i++) q[vs[i]] = (*sol)[i];
+        auto sols = solve_connected(t, u, vs, limit);
+        if (sols.empty()) return std::nullopt;
+        out.push_back({vs, std::move(sols)});
     }
+    return out;
+}
+
+/* Per vertex, the symplectic map (a, b, c, d) of a local Clifford that maps
+the graph state of t to that of u (up to Paulis), or nothing. */
+std::optional<Solution> bouchet(const Adjacency &t, const Adjacency &u) {
+    const auto comps = bouchet_components(t, u, 1);
+    if (!comps) return std::nullopt;
+    Solution q(t.size());
+    for (const Component &c : *comps) {
+        for (size_t i = 0; i < c.vs.size(); i++) q[c.vs[i]] = c.solutions[0][i];
+    }
+    return q;
+}
+
+}  // namespace
+
+std::optional<vector<LocCliffOp>> GraphRegister::lc_operation(const GraphRegister &other) const {
+    const size_t n = num_qubits();
+    if (other.num_qubits() != n) return std::nullopt;
+    if (n == 0) return vector<LocCliffOp>();
+
+    const auto t = adjacency(*this), u = adjacency(other);
+    const auto sol = bouchet(t, u);
+    if (!sol) return std::nullopt;
+    const std::vector<std::array<bool, 4>> &q = *sol;
 
     // Undo this register's VOPs, apply Q, apply the other's VOPs. The result is
     // the other state up to a Pauli, which comes from the signs.
@@ -295,3 +334,109 @@ std::optional<vector<LocCliffOp>> GraphRegister::lc_operation(const GraphRegiste
 }
 
 bool GraphRegister::lc_equivalent(const GraphRegister &other) const { return lc_operation(other).has_value(); }
+
+/* Local complementations from Bouchet's solution. Q (per vertex (a, b, c, d),
+acting on (x; z)) maps the stabilizer [I; t] of this graph into the span of
+[I; u]. Local complementation at v is, up to Paulis, the local Clifford with
+symplectic map [[1, 1], [0, 1]] on v and [[1, 0], [1, 1]] on its neighbours;
+both are their own inverses, so after it Q * L maps the new graph to u. On
+the vertices that changes b_v to a_v + b_v at v and a_w to a_w + b_w at each
+neighbour w, and nothing else.
+
+Once every b is 0, Q is the identity and the graphs are equal: the x part of
+Q [I; t] is then A, which must be invertible (A = I, so D = I), and the z part
+C + t must equal u, whose diagonal is zero (C = 0, t = u). So:
+
+- a vertex v with b_v = a_v = 1: complement at v, which clears b_v;
+- otherwise every vertex S with b = 1 has a = 0. The x part A + B t is
+  invertible, so t restricted to S is too, and a vertex v in S has a
+  neighbour in S. Complementing at v sets a = 1 on those neighbours (and
+  keeps b_v), so the first case comes next.
+
+Each b is cleared within two steps: at most 2n local complementations. */
+namespace {
+
+/* The steps above for one solution q, on a copy of t (which they update). */
+vector<VertexIndex> greedy_sequence(Adjacency &t, Solution q) {
+    const size_t n = t.size();
+    vector<VertexIndex> seq;
+    auto complement = [&](size_t v) {
+        std::vector<size_t> nbrs;
+        for (size_t w = 0; w < n; w++) {
+            if (t[v][w]) nbrs.push_back(w);
+        }
+        for (size_t i = 0; i < nbrs.size(); i++) {
+            for (size_t j = i + 1; j < nbrs.size(); j++) {
+                t[nbrs[i]][nbrs[j]] = t[nbrs[j]][nbrs[i]] = !t[nbrs[i]][nbrs[j]];
+            }
+        }
+        // Q * L: v's second column gains its first; each neighbour's first column gains its second.
+        q[v][1] = q[v][1] ^ q[v][0];
+        q[v][3] = q[v][3] ^ q[v][2];
+        for (size_t w : nbrs) {
+            q[w][0] = q[w][0] ^ q[w][1];
+            q[w][2] = q[w][2] ^ q[w][3];
+        }
+        seq.push_back(v);
+    };
+    for (size_t steps = 0;; steps++) {
+        if (steps > 2 * n + 1) throw std::logic_error("lc_sequence: no progress.");
+        size_t ready = n, waiting = n;
+        for (size_t v = 0; v < n; v++) {
+            if (!q[v][1]) continue;
+            if (q[v][0]) {
+                ready = v;
+                break;
+            }
+            if (waiting == n) waiting = v;
+        }
+        if (ready < n) {
+            complement(ready);
+        } else if (waiting < n) {
+            complement(waiting);
+        } else {
+            break;
+        }
+    }
+    return seq;
+}
+
+}  // namespace
+
+std::optional<vector<VertexIndex>> GraphRegister::lc_sequence(const GraphRegister &other) const {
+    const size_t n = num_qubits();
+    if (other.num_qubits() != n) return std::nullopt;
+    Adjacency t = adjacency(*this);
+    const Adjacency u = adjacency(other);
+    // Bouchet's solution is not unique, and each gives its own sequence: try
+    // up to 32 per connected component and keep the shortest. Components do
+    // not interact, so each is done on its own (the rest set to the identity).
+    const auto comps = bouchet_components(t, u, 32);
+    if (!comps) return std::nullopt;
+    vector<VertexIndex> seq;
+    for (const Component &c : *comps) {
+        // Already equal here: nothing to do (a solution found may still be a
+        // nontrivial symmetry of the graph, which would take steps).
+        bool equal = true;
+        for (size_t i : c.vs) {
+            for (size_t j : c.vs) equal = equal && t[i][j] == u[i][j];
+        }
+        if (equal) continue;
+        std::optional<vector<VertexIndex>> best;
+        Adjacency best_t;
+        for (const Solution &sol : c.solutions) {
+            Solution q(n, {true, false, false, true});
+            for (size_t i = 0; i < c.vs.size(); i++) q[c.vs[i]] = sol[i];
+            Adjacency work = t;
+            vector<VertexIndex> s = greedy_sequence(work, q);
+            if (!best || s.size() < best->size()) {
+                best = std::move(s);
+                best_t = std::move(work);
+            }
+        }
+        seq.insert(seq.end(), best->begin(), best->end());
+        t = std::move(best_t);
+    }
+    if (t != u) throw std::logic_error("lc_sequence: the graphs do not match at the end.");
+    return seq;
+}

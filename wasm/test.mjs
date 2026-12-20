@@ -542,6 +542,13 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   for (let v = 0; v < 5; v++) line.H(v);
   for (let v = 0; v < 4; v++) line.CZ(v, v + 1);
   check(!a.lc_equivalent(line) && a.lc_operation(line) === null, "LC: cycle and line differ");
+  check(a.lc_sequence(line) === null, "lc_sequence: cycle and line differ");
+  const seq = a.lc_sequence(c);
+  check(Array.isArray(seq) && seq.length <= 10, `lc_sequence ${seq}`);
+  const e = a.copy();
+  for (const v of seq) e.local_complementation(v);
+  check(JSON.stringify(e.adjacency_list()) === JSON.stringify(c.adjacency_list()), "lc_sequence gives the other graph");
+  e.delete();
   for (const r of [a, c, d, line]) r.delete();
 }
 

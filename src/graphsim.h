@@ -150,6 +150,13 @@ class GraphRegister {
     std::optional<vector<LocCliffOp>> lc_operation(const GraphRegister &other) const;
     //! Whether lc_operation(other) finds local Cliffords.
     bool lc_equivalent(const GraphRegister &other) const;
+    /*! Vertices v1, v2, ... such that local complementation about each in
+    turn (local_complementation, or invert_neighborhood to keep the state)
+    turns this register's graph into other's. Only the graphs are compared:
+    VOPs are ignored. Empty when the graphs are not LC equivalent. At most 2n
+    steps (short, not always the shortest), found from Bouchet's solutions in
+    O(n^4). */
+    std::optional<vector<VertexIndex>> lc_sequence(const GraphRegister &other) const;
 
   private:
     int graph_Z_measure(VertexIndex v, int force = -1);

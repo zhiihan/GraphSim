@@ -22,7 +22,8 @@
 //
 // GraphRegister.lc_equivalent(other) and lc_operation(other) test local
 // Clifford equivalence (labels kept); lc_operation returns one VOP name per
-// qubit, to apply with VOP(v, name), or null.
+// qubit, to apply with VOP(v, name), or null. lc_sequence(other) returns the
+// vertices of local complementations that turn this graph into other's, or null.
 //
 // LossDecoder mirrors graphsim.LossDecoder with method "register" only (the
 // tree-walking methods and calls, enumerate, optimal, success_probability,
@@ -191,6 +192,13 @@ struct Register {
         if (!ops) return val::null();
         val out = val::array();
         for (size_t i = 0; i < ops->size(); i++) out.set(i, (*ops)[i].get_name());
+        return out;
+    }
+    val lc_sequence(const Register &other) const {
+        auto seq = gr.lc_sequence(other.gr);
+        if (!seq) return val::null();
+        val out = val::array();
+        for (size_t i = 0; i < seq->size(); i++) out.set(i, unsigned((*seq)[i]));
         return out;
     }
 };
@@ -638,7 +646,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("reduced_form", &Register::reduced_form, emscripten::allow_raw_pointers())
         .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers())
         .function("lc_equivalent", &Register::lc_equivalent)
-        .function("lc_operation", &Register::lc_operation);
+        .function("lc_operation", &Register::lc_operation)
+        .function("lc_sequence", &Register::lc_sequence);
 
     emscripten::function("supported_gates", &supported_gates_js);
     emscripten::function("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase);
