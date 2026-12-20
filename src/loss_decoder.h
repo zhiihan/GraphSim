@@ -228,6 +228,16 @@ class LossDecoder {
     //! The same with one transmission per code qubit (in the order of code.qubits()).
     double success_probability(const std::vector<double> &transmission) const;
 
+    /*! The loss distance of this decoder: the fewest lost qubits that can make
+    it fail, whichever qubits they are. Any loss_distance() - 1 losses are
+    always tolerated. It belongs to the decoder (its basis and its policy), not
+    to the code: GraphCode::distance is the least weight of a logical
+    operator, and the two differ in general. With `max_losses`, nothing is
+    returned as soon as the decoder is known to survive every pattern of that
+    many losses. The search follows the decision tree with at most t losses,
+    for t = 0, 1, ..., so it costs about n^t decodings. */
+    std::optional<size_t> loss_distance(std::optional<size_t> max_losses = std::nullopt) const;
+
     /*! The break-even loss: the physical loss rate below which the logical
     loss rate is lower than the physical one, or nothing if the code never
     does better than a bare qubit. */

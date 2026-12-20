@@ -753,6 +753,31 @@ void LossDecoder::walk_tree() const {
     counts_ = std::move(counts);
 }
 
+std::optional<size_t> LossDecoder::loss_distance(std::optional<size_t> max_losses) const {
+    const size_t limit = std::min(max_losses.value_or(code_.n()), code_.n());
+    for (size_t budget = 0; budget <= limit; budget++) {
+        // Every path of the decision tree with at most `budget` losses: does one end in failure?
+        std::vector<std::pair<std::vector<bool>, size_t>> stack = {{{}, 0}};
+        while (!stack.empty()) {
+            auto [outcomes, losses] = std::move(stack.back());
+            stack.pop_back();
+            const LossDecoding d = decode(outcomes);
+            if (d.finished) {
+                if (!d.success) return losses;
+                continue;
+            }
+            if (losses < budget) {
+                std::vector<bool> lost = outcomes;
+                lost.push_back(false);
+                stack.push_back({std::move(lost), losses + 1});
+            }
+            outcomes.push_back(true);
+            stack.push_back({std::move(outcomes), losses});
+        }
+    }
+    return std::nullopt;
+}
+
 const std::map<std::pair<size_t, size_t>, uint64_t> &LossDecoder::outcome_counts() const {
     walk_tree();
     return *counts_;

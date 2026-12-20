@@ -376,6 +376,20 @@ void bind_graphcode(py::module_ &m) {
             `transmission` is the probability that a qubit is there: a float for every code
             qubit, or one per code qubit (in the order of code.qubits). Default: the decoder's own.
         )doc")
+        .def("loss_distance", &LossDecoder::loss_distance, py::arg("max_losses") = py::none(), R"doc(
+            The loss distance of this decoder: the fewest lost qubits that can make it fail.
+
+            Any ``loss_distance() - 1`` losses are always tolerated, whichever qubits they hit.
+            It belongs to the decoder, so to its basis and its policy (its method), not to the
+            code. It is not GraphCode.distance, the least weight of a logical operator (the d
+            of [[n, k, d]]). A code can tolerate more losses when measuring one logical Pauli
+            than its distance suggests, and a different number for X, Y, Z and the arbitrary
+            basis.
+
+            With max_losses, returns None as soon as it knows the decoder survives every
+            pattern of that many losses. It searches the decision tree with at most t losses
+            for t = 0, 1, ..., about n^t decodings, so it is cheap when the answer is small.
+        )doc")
         .def("break_even_loss", &LossDecoder::break_even_loss,
              "The physical loss rate below which the logical loss rate is lower, or None if there is none.")
         .def("__repr__", [](const LossDecoder &d) {

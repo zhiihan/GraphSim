@@ -562,6 +562,48 @@ tolerance does not change under local complementation (App. D of {cite:t}`bell20
 which the tests check. Neither heuristic is invariant, because their tie-breaks
 are not.
 
+(loss-distance)=
+
+### Loss distance is not the code distance
+
+Two numbers count how many qubits a code can lose, and they answer different
+questions:
+
+- The **code distance** $d$, from {py:obj}`GraphCode.distance() <graphsim.GraphCode.distance>`,
+  is the least weight of a logical operator: the $d$ of $[[n, k, d]]$. Any
+  $d - 1$ erasures can be corrected, with any recovery operation you like.
+- The **loss distance**, from {py:obj}`LossDecoder.loss_distance() <graphsim.LossDecoder.loss_distance>`,
+  is the fewest losses that can make one decoder fail. That decoder measures
+  one logical (a Pauli, or the arbitrary basis) with single-qubit measurements,
+  chosen adaptively. Any `loss_distance() - 1` losses are tolerated, whichever
+  qubits they hit. It depends on the basis and on the decoder's policy, not only
+  on the code.
+
+Neither bounds the other. A star graph has code distance 1, yet its logical $X$
+survives the loss of all but one qubit. The $[[5, 1, 3]]$ code has distance 3,
+yet every one of its logical measurements can fail after two losses:
+
+```python
+>>> star = graphsim.GraphRegister(5)
+>>> for v in range(5):
+...     star.H(v)
+...
+>>> for v in range(1, 5):
+...     star.CZ(0, v)
+...
+>>> star = graphsim.GraphCode(star, inputs=[0])
+>>> star.distance(), [graphsim.LossDecoder(star, b).loss_distance() for b in "XYZ"]
+(1, [4, 1, 1])
+>>> five.distance(), [graphsim.LossDecoder(five, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
+(3, [2, 2, 2, 2])
+```
+
+`loss_distance` follows the decision tree along every path with at most $t$
+losses, for $t = 0, 1, \ldots$, so it costs about $n^t$ decodings. That is cheap
+when the answer is small, even for a large code with `method="register"`.
+`max_losses` stops the search early: the call returns `None` once it knows the
+decoder survives every pattern of that many losses.
+
 (loss-shots)=
 
 ### Decoding a lossy Circuit shot

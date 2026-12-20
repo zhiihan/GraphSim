@@ -264,3 +264,49 @@ def test_methods_errors():
     huge = code_of(65, [(i, i + 1) for i in range(64)])
     with pytest.raises(ValueError, match="at most 63 code qubits"):
         graphsim.LossDecoder(huge, "X", method="register")
+
+
+def test_loss_distance_is_not_the_code_distance():
+    """The fewest losses that can make a decoder fail, against GraphCode.distance."""
+    pentagon = code_of(5, PENTAGON)
+    assert pentagon.distance() == 2
+    for basis in ("X", "Y", "Z", "arbitrary"):
+        for method in ("enumerate", "register", "optimal"):
+            kw = {"transmission": 0.8} if method == "optimal" else {}
+            assert graphsim.LossDecoder(pentagon, basis, method=method, **kw).loss_distance() == 2
+    # A star graph: distance 1, but X survives all losses but one.
+    star = code_of(5, [(0, i) for i in range(1, 5)])
+    assert star.distance() == 1
+    x = graphsim.LossDecoder(star, "X")
+    assert x.loss_distance() == 4
+    assert x.loss_distance(max_losses=3) is None
+    assert x.loss_distance(max_losses=4) == 4
+    assert graphsim.LossDecoder(star, "Z", method="register").loss_distance() == 1
+    # The [[5, 1, 3]] code: distance 3, but two losses can stop each logical measurement.
+    five = graphsim.GraphRegister(6)
+    for v in range(6):
+        five.H(v)
+    for i in range(5):
+        five.CZ(i, (i + 1) % 5)
+        five.CZ(5, i)
+    five = graphsim.GraphCode(five, [5])
+    assert five.distance() == 3
+    assert [graphsim.LossDecoder(five, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")] == [2, 2, 2, 2]
+
+
+def test_loss_distance_agrees_with_the_tree():
+    """It is the fewest losses on a failing path, as a full tree walk finds it."""
+    for nv, edges in GRAPHS[:6]:
+        code = code_of(nv, edges)
+        for basis in ("Z", "arbitrary"):
+            d = graphsim.LossDecoder(code, basis, method="register")
+            fewest = None
+            stack = [[]]
+            while stack:
+                outcomes = stack.pop()
+                r = d.decode(outcomes)
+                if not r.finished:
+                    stack += [outcomes + [True], outcomes + [False]]
+                elif not r.success and (fewest is None or len(r.lost) < fewest):
+                    fewest = len(r.lost)
+            assert d.loss_distance() == fewest
