@@ -378,7 +378,7 @@ def _metadata_d(metadata: Any) -> str:
 
 
 class _Bars:
-    """A live table: a row for all tasks, then one per unfinished task.
+    """A live table with one row per unfinished task.
 
     Columns: d from the task's json_metadata (blank without one), a
     spinner, a bar, "xN" when N workers share the task, logical errors, shots
@@ -400,7 +400,6 @@ class _Bars:
 
         self.states = states
         self.num_workers = num_workers
-        self.start = time.monotonic()
         show_decoder = len({s.decoder for s in states}) > 1
         self.labels = [
             ", ".join(
@@ -415,9 +414,7 @@ class _Bars:
             for s in states
         ]
         self.ds = [_metadata_d(s.task.json_metadata) for s in states]
-        self.spinners = [
-            Spinner("dots", style=_THEME["spinner"]) for _ in range(len(states) + 1)
-        ]
+        self.spinners = [Spinner("dots", style=_THEME["spinner"]) for _ in states]
         self.finished = False
         self.widths: dict[Any, int] = {}
         self.live = Live(
@@ -457,13 +454,11 @@ class _Bars:
             "errors": s.errors,
             "rate": rate,
             "eta": eta,
-            "work_left": None if rate is None else left / rate,
             "workers": s.inflight_batches,
         }
 
     def render(self):
         from rich.table import Table
-        from rich.text import Text
 
         now = time.monotonic()
         table = Table(
@@ -495,40 +490,16 @@ class _Bars:
         )
 
         rows = [(i, s, self._row_values(s)) for i, s in enumerate(self.states)]
-        done = sum(v["shots"] for _, _, v in rows)
-        total = sum(v["total"] for _, _, v in rows)
-        run_shots = sum(s.run_shots for s in self.states)
-        elapsed = now - self.start
-        work = [v["work_left"] for _, s, v in rows if not s.completed]
-        eta = None if None in work else sum(work) / self.num_workers
-        busy = sum(s.inflight_batches for s in self.states)
-        all_done = all(s.completed for s in self.states)
 
-        def spinner(i: int, finished: bool):
-            return (
-                Text("✓", style=_THEME["done"])
-                if finished
-                else self.spinners[i].render(now)
-            )
+        def spinner(i: int):
+            return self.spinners[i].render(now)
 
-        table.add_row(
-            "",
-            spinner(0, all_done),
-            _bar(done / total if total else 1.0),
-            f"x{busy}" if busy > 1 else "",
-            f"{sum(s.errors for s in self.states):,}",
-            f"{done:,}",
-            _hms(0.0 if all_done else eta),
-            f"{run_shots / elapsed:,.0f}" if run_shots and elapsed > 0 else "?",
-            Text("all tasks", style=_THEME["header"]),
-            end_section=True,
-        )
         for i, s, v in rows:
             if s.completed:
                 continue
             table.add_row(
                 self.ds[i],
-                spinner(i + 1, False),
+                spinner(i),
                 _bar(v["shots"] / v["total"] if v["total"] else 1.0),
                 f"x{v['workers']}" if v["workers"] > 1 else "",
                 f"{v['errors']:,}",
