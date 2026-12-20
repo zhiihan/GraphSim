@@ -152,6 +152,13 @@ $X$ and fixes the outcomes with classical feedback (`CZ rec[-1] 3`). The
 WebAssembly module has the same class, with `n()`, `k()`, `inputs()` and
 `qubits()` as methods. See the documentation for how it works.
 
+`graphsim.LossDecoder(code, basis)` measures a logical qubit under photon loss, in C++:
+`basis` is `"X"`, `"Y"` or `"Z"` for a logical Pauli, or `"arbitrary"` for any basis of a one-qubit code.
+It chooses the next code qubit to measure from which earlier ones were lost, and
+`success_probability(eta)` is exact. The pentagon code breaks even at 38% loss for a Pauli and
+23% for an arbitrary basis, as in Bell, Pettersson and Paesani,
+[PRX Quantum 4, 020328](https://doi.org/10.1103/PRXQuantum.4.020328).
+
 ### Same results on every platform
 
 Every build (Linux, macOS, Windows, WebAssembly) produces the identical graph

@@ -19,6 +19,7 @@ set(SOURCES
     src/graphcode.cpp
     src/graphsim.cpp
     src/loccliff.cpp
+    src/loss_decoder.cpp
     src/stabilizer.cpp
 )
 
