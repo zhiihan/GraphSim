@@ -5,14 +5,17 @@
 ```{toctree}
 :maxdepth: 2
 :hidden:
-:caption: Contents
+:caption: Guides
 
-graphregister.md
-canonical.md
-circuit.md
-frame-sampler.md
-graphcode.md
-loss-sampling.md
+beginners.md
+advanced.md
+```
+
+```{toctree}
+:maxdepth: 2
+:hidden:
+:caption: Reference
+
 settings.md
 background.md
 ```

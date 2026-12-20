@@ -141,7 +141,11 @@ def test_copies_and_idempotent(case):
     before = (canon.vop_list(), edges(canon))
     for r in (canon.reduced_form(), canon.canonical_form(), reduced.canonical_form()):
         assert (r.vop_list(), edges(r)) == before
-    assert canon.canonical_key() == key == (tuple(canon.vop_list()), tuple(sorted(edges(canon))))
+    assert (
+        canon.canonical_key()
+        == key
+        == (tuple(canon.vop_list()), tuple(sorted(edges(canon))))
+    )
 
 
 def all_states(n):

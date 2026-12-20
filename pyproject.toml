@@ -16,6 +16,10 @@ dependencies = [
 extra = [
     "pymatching>=2",
 ]
+# pip install "graphstatesim[plot]" adds matplotlib, for graphsim.draw.
+plot = [
+    "matplotlib>=3.8",
+]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
@@ -43,6 +47,7 @@ build-backend = "scikit_build_core.build"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.8",
     "cibuildwheel>=3.3.1",
     "hypothesis>=6.177.1",
     "invoke>=2.2.1",

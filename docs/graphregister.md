@@ -1,4 +1,4 @@
-# GraphRegister
+# The GraphRegister
 
 {class}`graphsim.GraphRegister` is GraphSim's simulator: a register of qubits
 in a stabilizer state, changed one gate or measurement at a time. Use it when
@@ -6,7 +6,10 @@ you want to work with the graph directly. To describe a whole circuit, with
 noise, use [Circuits](circuit.md), which runs on a {py:class}`GraphRegister <graphsim.GraphRegister>`
 underneath.
 
-## How the state is stored
+The examples need only `import graphsim`. A [table of the 24 local Cliffords](#local-clifford-operators)
+and the [JavaScript differences](#javascript) are at the end.
+
+## Look at a register
 
 A register stores its state as a graph plus one local Clifford operator per
 qubit, the vertex operator (VOP):
@@ -34,7 +37,7 @@ look at it are:
 A new register starts in $|0 \dots 0\rangle$: no edges, and a Hadamard as
 every vertex operator, since $H|+\rangle = |0\rangle$.
 
-## Gates
+## Apply gates
 
 ```python
 >>> gr = graphsim.GraphRegister(3)
@@ -64,7 +67,7 @@ Single-qubit gates only change the qubit's VOP, so they are cheap. {py:obj}`CZ <
 {py:obj}`CX <graphsim.GraphRegister.CX>` rewrite the graph near the two qubits. Two-qubit gates need two different
 qubits, and raise `ValueError` otherwise, as Stim does.
 
-### Faster CZ
+### Faster CZ (optional)
 
 {py:obj}`CZ <graphsim.GraphRegister.CZ>` and {py:obj}`CX <graphsim.GraphRegister.CX>` can use the $O(d)$ update rules of Hu and Khesin instead. Turn them
 on for one register with `gr.fast_cphase = True`, or for the whole library
@@ -83,7 +86,7 @@ that index:
 There is no `Y` or `S_DAG` method. Apply them with {py:obj}`VOP <graphsim.GraphRegister.VOP>`, or use a
 {class}`~graphsim.Circuit`, which supports all of Stim's single-qubit gates.
 
-## Measurements
+## Measure qubits
 
 {py:obj}`measure(vertex, force=-1, basis="Z") <graphsim.GraphRegister.measure>` measures one qubit in the $X$, $Y$ or $Z$
 basis and returns 0 for the $+1$ eigenvalue and 1 for $-1$. The qubit is left in
@@ -140,7 +143,18 @@ more, and no seed, it seeds with the current time plus that value.)
 ['-XIX', '-IXI', '+ZIZ']
 ```
 
-## Reading the state
+Measuring a qubit cuts it out of the graph, and the graph around it is
+rewired so that the other qubits keep the state they should have. Here is a
+five-qubit cluster state, and what measuring its middle qubit in each basis
+does to it. The vertex operator of every qubit is written under its node.
+
+![A five-qubit cluster state and the graph after measuring the middle qubit in Z, Y and X](images/graphregister/measurement.png)
+
+A $Z$ measurement removes the qubit's edges. A $Y$ or $X$ measurement joins its
+former neighbors to each other first (that is a local complementation, see
+[editing the graph](#edit-the-graph)), so the state of the others is not lost.
+
+## Read the state
 
 | Method | Returns |
 | --- | --- |
@@ -161,7 +175,34 @@ The stored graph is the same on every platform for the same operations. When
 GraphSim has to pick a neighbor (in $X$ measurements and CZ gates), it picks the
 lowest-numbered one.
 
-## Changing the graph directly
+## Draw the graph
+
+{py:func}`graphsim.draw` draws a register (or a [graph code](graphcode.md), with
+its inputs ringed) with matplotlib, in the colors and layouts of the
+[graphsim-wasm app](https://github.com/zhiihan/graphsim-wasm). It needs
+`pip install "graphstatesim[plot]"`.
+
+```python
+>>> ax = graphsim.draw(gr, labels="both")  # a matplotlib Axes; draw on your own with ax=...
+>>> ax = graphsim.draw(gr, mode="zx", layout="circle")
+```
+
+There are three modes. `"vop"` (the default) fills each node with the color of
+its vertex operator and writes its name. `"stabilizer"` draws the stabilizer
+graph of Elliott, Eastin and Caves: a solid or hollow node, a loop for $S$ and a
+minus sign for $Z$. `"zx"` reads that graph as a ZX diagram, with green $Z$
+spiders, red $X$ spiders, blue Hadamard edges and the phases written out. One
+state in each:
+
+![The same six-qubit state drawn with mode vop, stabilizer and zx](images/graphregister/draw-modes.png)
+
+The stabilizer and ZX drawings of a state whose vertex operators cannot be
+drawn directly use another graph for the same state (found by local
+complementations), so their edges can differ from the stored graph's. `layout`
+is `"force"` (the default), `"circle"`, `"grid"`, `"tree"` or `"rings"`, or give
+`positions`.
+
+## Edit the graph
 
 These methods work on the stored representation rather than applying a gate:
 
@@ -173,8 +214,14 @@ These methods work on the stored representation rather than applying a gate:
 
 {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` gives another way to write the same state, which is how
 GraphSim simplifies VOPs before a CZ. The others are for building states from
-a graph you already have. With identity VOPs, adding an edge is the same as
-a CZ, so a graph state can be written down directly:
+a graph you already have.
+
+![A star graph and the same state after invert_neighborhood(0), drawn with its vertex operators](images/graphregister/local-complementation.png)
+
+The picture shows one state drawn as two graphs: the edges between the center's
+neighbors flip, and the neighbors' vertex operators compensate. With identity
+VOPs, adding an edge is the same as a CZ, so a graph state can be written down
+directly:
 
 ```python
 >>> star = graphsim.GraphRegister(4)
@@ -192,7 +239,7 @@ a CZ, so a graph state can be written down directly:
 [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 ```
 
-## Reduced and canonical forms
+### Reduced and canonical forms
 
 Many graphs and VOPs describe the same state. {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` rewrites a
 register into the one standard form of its state, so two registers hold the
@@ -213,7 +260,7 @@ same state exactly when their canonical forms are equal, and
 [Canonical forms](canonical.md) explains the forms, all the methods, how they
 are computed and how they are tested.
 
-## Combining registers
+## Combine registers
 
 {py:obj}`merge <graphsim.GraphRegister.merge>` (or `+`) returns a new register holding both states side by side. The
 second register's qubits come after the first's:
@@ -295,3 +342,9 @@ gr.measure(1, -1, "X");
 gr.stabilizer_list();
 gr.delete();
 ```
+
+## Where next
+
+- [Circuits](circuit.md) describe whole experiments, with noise, and run on a register.
+- [Graph codes](graphcode.md) turn a register into an error-correcting code.
+- [Canonical forms](canonical.md) compare and count states.
