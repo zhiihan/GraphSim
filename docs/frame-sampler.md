@@ -73,17 +73,17 @@ the record of `simulate_shot(seed=k)`.
 ## Decode with sinter
 
 [Sinter](https://pypi.org/project/sinter/), Stim's tool for collecting
-logical error rates, samples with Stim by default. The optional
+logical error rates, samples with Stim by default. The
 `graphsim_sinter` package samples with GraphSim instead and decodes with any
-sinter decoder. Install it with the `sinter` extra, which also brings sinter,
-Stim, pymatching and rich:
+sinter decoder. It is installed with graphsim, together with sinter, Stim and rich.
+The `extra` extra adds pymatching, sinter's usual decoder:
 
 ```bash
-pip install "graphstatesim[sinter]"
+pip install "graphstatesim[extra]"
 ```
 
 `graphsim_sinter` is a package next to `graphsim`, not inside it, so
-`import graphsim` never needs sinter. It has three pieces:
+`import graphsim` itself never imports sinter. It has three pieces:
 
 - `GraphSimSampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
   detection events with {meth}`~graphsim.Circuit.compile_detector_sampler`

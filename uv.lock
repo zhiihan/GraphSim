@@ -505,14 +505,14 @@ version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
-]
-
-[package.optional-dependencies]
-sinter = [
-    { name = "pymatching" },
     { name = "rich" },
     { name = "sinter" },
     { name = "stim" },
+]
+
+[package.optional-dependencies]
+extra = [
+    { name = "pymatching" },
 ]
 
 [package.dev-dependencies]
@@ -546,12 +546,12 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.4.2" },
-    { name = "pymatching", marker = "extra == 'sinter'", specifier = ">=2" },
-    { name = "rich", marker = "extra == 'sinter'", specifier = ">=13" },
-    { name = "sinter", marker = "extra == 'sinter'", specifier = ">=1.14" },
-    { name = "stim", marker = "extra == 'sinter'", specifier = ">=1.15.0" },
+    { name = "pymatching", marker = "extra == 'extra'", specifier = ">=2" },
+    { name = "rich", specifier = ">=13" },
+    { name = "sinter", specifier = ">=1.14" },
+    { name = "stim", specifier = ">=1.15.0" },
 ]
-provides-extras = ["sinter"]
+provides-extras = ["extra"]
 
 [package.metadata.requires-dev]
 dev = [

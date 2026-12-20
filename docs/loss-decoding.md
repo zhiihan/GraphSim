@@ -4,9 +4,12 @@ Photon loss erases a qubit and says which one, but only when you try to measure
 it. {py:class}`graphsim.LossDecoder` measures a logical qubit of a code with that
 kind of loss, following Sec. II of {cite:t}`bell2023` (the reference
 implementation is [LTdecode](https://github.com/tomjbell/LTdecode)). It is
-written in C++. Its cost is exponential in the number of code qubits (see
-[Notes and limits](#notes-and-limits)), so keep codes small: 7 code qubits take
-milliseconds. It continues [Graph codes](graphcode.md), which builds the codes
+written in C++. By default it enumerates every logical operator, which costs
+time exponential in the number of code qubits (see
+[Notes and limits](#notes-and-limits)): 7 code qubits take milliseconds.
+`method="register"` decodes larger codes without enumerating, and
+`method="optimal"` gives the best possible policy for small ones (see
+[Choosing a method](#choosing-a-method)). It continues [Graph codes](graphcode.md), which builds the codes
 used here.
 
 ## How it works
@@ -83,49 +86,62 @@ crosses the dashed line of a bare qubit:
 
 ![Logical loss against physical loss for the pentagon code, Pauli and arbitrary-basis decoders, with their break-even points](images/loss-decoding/pentagon-break-even.png)
 
-## Two distances: code distance and loss distance
+(loss-distance)=
 
-Two different numbers describe how well a code survives loss, and they are easy
-to mix up.
+## Code distance and loss distance
 
-- The **code distance** $d$ is the least weight of any logical operator, the $d$
-  in $[[n, k, d]]$. It is a property of the code alone, and
-  {py:obj}`GraphCode.distance() <graphsim.GraphCode.distance>` reports it. It
-  tells how many erased qubits the whole encoded state survives: $d - 1$ erasures
-  can always be corrected.
-- The **loss distance** of a measurement is the largest number of lost qubits
-  after which the decoder is still guaranteed to measure one particular logical
-  operator, whichever qubits are lost. It belongs to the code and the `basis`,
-  because the decoder only needs one representative of that Pauli to land on
-  qubits that survived, and it adapts as qubits are lost. It can be larger than
-  $d$, and it can differ between $X$, $Y$, $Z$ and `"arbitrary"`.
+Two numbers count how many qubits a code can lose, and they answer different
+questions:
 
-For the pentagon code both are 2 in every basis: the code has $d = 2$, and any one
-lost qubit still leaves a way to measure. The check below gives each qubit a transmission of 0 (lost) or 1 (there). Two losses can already defeat it:
+- The **code distance** $d$, from {py:obj}`GraphCode.distance() <graphsim.GraphCode.distance>`,
+  is the least weight of a logical operator: the $d$ of $[[n, k, d]]$. Any
+  $d - 1$ erasures can be corrected, with any recovery operation you like.
+- The **loss distance**, from {py:obj}`LossDecoder.loss_distance() <graphsim.LossDecoder.loss_distance>`,
+  is the fewest losses that can make one decoder fail. That decoder measures
+  one logical (a Pauli, or the arbitrary basis) with single-qubit measurements,
+  chosen adaptively. Any `loss_distance() - 1` losses are tolerated, whichever
+  qubits they hit. It depends on the basis and on the decoder's policy, not only
+  on the code.
+
+For the pentagon code the two agree: the code distance is 2, and so is the loss
+distance in every basis. One lost qubit never defeats the decoder, but two can:
 
 ```python
 >>> pentagon.distance()
 2
->>> import itertools
->>> def always_succeeds(decoder, losses):
-...     """True if the decoder wins whichever `losses` qubits are lost."""
-...     for lost in itertools.combinations(pentagon.qubits, losses):
-...         eta = [0.0 if q in lost else 1.0 for q in pentagon.qubits]
-...         if decoder.success_probability(eta) < 1:
-...             return False
-...     return True
-...
->>> [always_succeeds(pauli, k) for k in (1, 2)]
-[True, False]
->>> [always_succeeds(arbitrary, k) for k in (1, 2)]
-[True, False]
+>>> [graphsim.LossDecoder(pentagon, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
+[2, 2, 2, 2]
 ```
 
-The agreement is a feature of this small code, not a rule. Use the code distance
-to compare codes, and the loss distance, or better the success probability
-polynomial of [per-qubit loss](#loss-that-differs-per-qubit), to compare decoders.
-A `loss_distance(basis)` method on the decoder is planned, so this check will not
-need to be written by hand.
+That agreement is a feature of this small code. Neither number bounds the other. A
+star graph has code distance 1, yet its logical $X$ survives the loss of all but
+one qubit. The $[[5, 1, 3]]$ code has distance 3, yet every one of its logical
+measurements can fail after two losses:
+
+```python
+>>> star = graphsim.GraphRegister(5)
+>>> for v in range(5):
+...     star.H(v)
+...
+>>> for v in range(1, 5):
+...     star.CZ(0, v)
+...
+>>> star = graphsim.GraphCode(star, inputs=[0])
+>>> star.distance(), [graphsim.LossDecoder(star, b).loss_distance() for b in "XYZ"]
+(1, [4, 1, 1])
+
+>>> five = graphsim.GraphCode.from_edges(
+...     [(i, (i + 1) % 5) for i in range(5)] + [(5, i) for i in range(5)], input=5
+... )
+>>> five.distance(), [graphsim.LossDecoder(five, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
+(3, [2, 2, 2, 2])
+```
+
+`loss_distance` follows the decision tree along every path with at most $t$
+losses, for $t = 0, 1, \ldots$, so it costs about $n^t$ decodings. That is cheap
+when the answer is small, even for a large code with `method="register"`.
+`max_losses` stops the search early: the call returns `None` once it knows the
+decoder survives every pattern of that many losses.
 
 ## Decode as qubits are measured
 
@@ -213,6 +229,68 @@ own transmission:
 
 (loss-shots)=
 
+(loss-methods)=
+
+## Choosing a method
+
+`method` chooses how the decoder decides what to measure:
+
+| `method` | Decides by | Cost | Use it for |
+| --- | --- | --- | --- |
+| `"enumerate"` (default) | the paper's ranking of every logical operator or strategy | $2^n$ to build | reproducing the paper |
+| `"register"` | linear algebra on the stabilizer generators, plus a heuristic search | polynomial per shot | codes too large to enumerate (up to 63 qubits) |
+| `"optimal"` | dynamic programming over the measured and lost qubits | $5^n$ ($6^n$ arbitrary), at most 8 qubits | the best any adaptive policy can do |
+
+The register method never lists the stabilizer group. Write $M$ for the qubits
+measured so far, with their bases, and $L$ for those found lost. Whether some
+logical operator lies on $M$ in the measured bases (success), and whether one
+still avoids $L$ (still possible), are linear systems over GF(2) in the
+generators, solved by elimination. In the arbitrary basis it looks for two
+stabilizers of the register whose letters differ on the input and on the
+target. Once their supports are measured, the input and the target are an
+isolated Bell pair. Only the choice of the next operator is heuristic. The
+elimination runs with the unmeasured qubits in a few seeded orders, which gives
+operators whose unmeasured support cannot be shrunk. It keeps the one that the
+fewest single losses would ruin, then the one with the fewest qubits left to
+measure, and holds it until a loss hits it. The seeds come from $(M, L)$, so a
+decoding is the same on every machine. In the arbitrary basis the search can
+miss a strategy that exists, so it may give up early.
+
+The optimal method uses the fact that the probability of success depends only
+on $(M, L)$. It is the best over the next qubit $q$ and basis $b$ of
+
+$$P(M, L) = \max_{q, b}\; \eta_q\, P(M + q{:}b,\ L) + (1 - \eta_q)\, P(M,\ L + q).$$
+
+The policy depends on the transmission, so it needs one. Among equally good
+choices it takes the one with the fewest expected attempts. Since it is optimal,
+it is the yardstick for the other two. On a 5-qubit code the paper's ranking
+falls well short of it, while the register heuristic reaches it:
+
+```python
+>>> reg = graphsim.GraphRegister(6)
+>>> for v in range(6):
+...     reg.H(v)
+...
+>>> for a, b in [(0, 3), (0, 4), (0, 5), (1, 4), (1, 5), (2, 3), (2, 5), (3, 4), (3, 5)]:
+...     reg.CZ(a, b)
+...
+>>> code = graphsim.GraphCode(reg, inputs=[0])
+>>> [round(graphsim.LossDecoder(code, "X", method=m).success_probability(0.8), 4) for m in ("enumerate", "register")]
+[0.7168, 0.8192]
+>>> round(graphsim.LossDecoder(code, "X", method="optimal", transmission=0.8).success_probability(), 4)
+0.8192
+```
+
+The same code across a range of losses, for an $X$ measurement:
+
+![Logical loss against physical loss for the enumerate, register and optimal methods on a five-qubit code](images/loss-decoding/methods.png)
+
+On random codes of at most 7 qubits, both heuristics are usually optimal, and
+the register one is as close as the paper's or closer. The optimal arbitrary-basis
+tolerance does not change under local complementation (App. D of {cite:t}`bell2023`),
+which the tests check. Neither heuristic is invariant, because their tie-breaks
+are not.
+
 ## Decode a lossy circuit shot
 
 Once the code is prepared, only measurements follow; the decoder decides
@@ -258,16 +336,14 @@ success probability alone would not.
 
 ## Notes and limits
 
-- The arbitrary-basis decoder enumerates the $2^{n+1}$ elements of the register's
-  stabilizer group, and a Pauli decoder the $2^{n-k}$ logical operators, so each
-  extra qubit at least doubles the time and memory. The only hard limit is 63
-  code qubits (qubit sets are 64-bit masks); in practice the cost stops you well
-  before that. The decision tree is walked once and
-  cached, so `success_probability` is a polynomial evaluation. For larger Pauli
-  codes the register could answer the success question without enumerating
-  anything: the input is in an eigenstate of the Pauli after measuring the
-  measured qubits (the C++ `GraphRegister::measure` reports whether an outcome
-  was determined).
+- With `method="enumerate"` the arbitrary-basis decoder enumerates the $2^{n+1}$
+  elements of the register's stabilizer group, and a Pauli decoder the
+  $2^{n-k}$ logical operators, so each extra qubit at least doubles the time and
+  memory. `method="register"` avoids this (see [Choosing a method](#choosing-a-method)). The only
+  hard limit is 63 code qubits (qubit sets are 64-bit masks). The decision tree
+  is walked once and cached, so `success_probability` is a polynomial
+  evaluation. Walking it is exponential for every method, so for large codes
+  estimate the success probability with `sample`.
 - Strategies that factor into stabilizers on disjoint supports are skipped, as in
   LTdecode, and in the arbitrary basis ties between equally good strategies go to
   the last one in a fixed order. LTdecode's order depends on its dictionary

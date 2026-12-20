@@ -167,7 +167,7 @@ None
 
 This is the *code* distance, the same for every logical operator. How many lost qubits a
 *measurement* of one logical qubit tolerates is a different number, the loss distance:
-see [Two distances](loss-decoding.md#two-distances-code-distance-and-loss-distance).
+see [Code distance and loss distance](loss-decoding.md#code-distance-and-loss-distance).
 
 The distance is exact ([How the distance is found](#how-the-distance-is-found) says how).
 It is fast for codes up to a few dozen qubits, and for larger codes when the

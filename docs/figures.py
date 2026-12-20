@@ -215,6 +215,48 @@ def loss_figure():
     save(fig, "loss-decoding/pentagon-break-even.png")
 
 
+def methods_figure():
+    """The three decoding methods on a five-qubit code, Pauli X measurement."""
+    reg = graphsim.GraphRegister(6)
+    for v in range(6):
+        reg.H(v)
+    for a, b in [
+        (0, 3),
+        (0, 4),
+        (0, 5),
+        (1, 4),
+        (1, 5),
+        (2, 3),
+        (2, 5),
+        (3, 4),
+        (3, 5),
+    ]:
+        reg.CZ(a, b)
+    code = graphsim.GraphCode(reg, inputs=[0])
+    loss = np.linspace(0.0, 0.5, 26)
+    fig, ax = plt.subplots(figsize=(5.6, 3.8))
+    for method, color, ls, label in (
+        ("enumerate", BLUE, "-", "enumerate (the paper's ranking)"),
+        ("register", ORANGE, "--", "register"),
+        ("optimal", AQUA, ":", "optimal"),
+    ):
+        ys = []
+        for p in loss:
+            eta = float(1 - p)
+            dec = graphsim.LossDecoder(
+                code,
+                "X",
+                method=method,
+                **({"transmission": eta} if method == "optimal" else {}),
+            )
+            ys.append(100 * (1 - dec.success_probability(eta)))
+        ax.plot(100 * loss, ys, color=color, ls=ls, lw=2, label=label)
+    ax.set_xlabel("loss of each code qubit (%)")
+    ax.set_ylabel("loss of the logical X measurement (%)")
+    ax.legend(frameon=False, loc="upper left")
+    save(fig, "loss-decoding/methods.png")
+
+
 def noise_figure():
     """A Bell pair under X noise: detection rate against the error rate."""
     ps = np.linspace(0, 0.5, 26)
@@ -246,4 +288,5 @@ if __name__ == "__main__":
     canonical_figure()
     code_figure()
     loss_figure()
+    methods_figure()
     noise_figure()
