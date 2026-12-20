@@ -183,12 +183,12 @@ its inputs ringed) with matplotlib, in the colors and layouts of the
 `pip install "graphstatesim[plot]"`.
 
 ```python
->>> ax = graphsim.draw(gr, labels="both")  # a matplotlib Axes; draw on your own with ax=...
+>>> ax = graphsim.draw(gr)  # a matplotlib Axes; draw on your own with ax=...
 >>> ax = graphsim.draw(gr, mode="zx", layout="circle")
 ```
 
 There are three modes. `"vop"` (the default) fills each node with the color of
-its vertex operator and writes its name. `"stabilizer"` draws the stabilizer
+its vertex operator and writes its index and the operator's name (`labels="vop"`, `"index"` or `"none"` change that). `"stabilizer"` draws the stabilizer
 graph of Elliott, Eastin and Caves: a solid or hollow node, a loop for $S$ and a
 minus sign for $Z$. `"zx"` reads that graph as a ZX diagram, with green $Z$
 spiders, red $X$ spiders, blue Hadamard edges and the phases written out. One

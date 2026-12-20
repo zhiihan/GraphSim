@@ -81,7 +81,7 @@ def draw(
     mode: str = "vop",
     layout: str = "force",
     positions: Sequence[tuple[float, float]] | None = None,
-    labels: str = "vop",
+    labels: str = "both",
     theme: str = "structure",
     mark: Iterable[int] = (),
     phases: bool = False,
@@ -108,7 +108,8 @@ def draw(
             ``"rings"``. Ignored when ``positions`` is given.
         positions: one ``(x, y)`` per qubit, in cells (neighbors about 1 apart),
             with y pointing down.
-        labels: ``"vop"``, ``"index"``, ``"both"`` or ``"none"``. In the
+        labels: ``"both"`` (the default: index, then VOP), ``"vop"``,
+            ``"index"`` or ``"none"``. In the
             stabilizer and ZX modes the sign or phase is always shown.
         theme: ``"structure"`` (the logo's colors), ``"dark"`` or ``"mono"``.
         mark: qubits to ring in the selection color. A code's inputs are

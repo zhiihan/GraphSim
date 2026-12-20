@@ -27,10 +27,14 @@ def _texts(ax):
 
 
 def test_vop_mode_writes_the_vop_names():
-    ax = graphsim.draw(_cluster(4))
+    ax = graphsim.draw(_cluster(4), labels="vop")
     assert _texts(ax) == ["IA"] * 4
     # one patch per edge and per node
     assert len(ax.patches) == 3 + 4
+
+
+def test_labels_default_to_index_and_vop():
+    assert _texts(graphsim.draw(_cluster(2))) == ["0\nIA", "1\nIA"]
 
 
 def test_labels():
@@ -67,7 +71,7 @@ def test_zx_mode_writes_phases():
     reg.CZ(0, 1)
     reg.Z(0)
     reg.S(1)
-    assert _texts(graphsim.draw(reg, mode="zx")) == ["π", "π/2"]
+    assert _texts(graphsim.draw(reg, mode="zx")) == ["0\nπ", "1\nπ/2"]
 
 
 def test_every_vop_can_be_drawn_as_a_stabilizer_graph():
