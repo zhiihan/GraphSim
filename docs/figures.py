@@ -301,7 +301,7 @@ def encoder_figure():
     save(fig, "graphcode/encoder-circuit.png")
     print(quantikz(rows))
     fig, ax = plt.subplots(figsize=(3.6, 3.4))
-    graphsim.draw(code, ax)
+    graphsim.draw(code, ax, labels="both")
     save(fig, "graphcode/pentagon-draw.png")
 
 
