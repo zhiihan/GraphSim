@@ -72,6 +72,7 @@ graph, but most stabilizer graphs are not canonical.
 | {py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` | a hashable `(VOP names, sorted edges)` tuple of the canonical form |
 | {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` | the stabilizer group in Stim's canonical form |
 | {py:obj}`copy() <graphsim.GraphRegister.copy>` | an independent copy of the register |
+| {py:obj}`lc_equivalent(other) <graphsim.GraphRegister.lc_equivalent>`, {py:obj}`lc_operation(other) <graphsim.GraphRegister.lc_operation>` | whether local Cliffords turn the state into `other`'s, and which ones (or `None`) |
 
 A GHZ state, as GraphSim stores it after the gates, is reduced but not
 canonical: qubit 1 has an $H$ and a lower neighbor, qubit 0.
@@ -165,9 +166,46 @@ To compare with Stim:
 {py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` costs $O(n d^2)$ for maximum degree $d$, and
 {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` $O(n^3)$, so prefer the key for large registers.
 
+### Local Clifford equivalence
+
+Two states can differ and still be related by local Cliffords, one per
+qubit. {py:obj}`lc_equivalent() <graphsim.GraphRegister.lc_equivalent>` decides that, and
+{py:obj}`lc_operation() <graphsim.GraphRegister.lc_operation>` returns the operations: applying
+`VOP(v, ops[v])` to every qubit gives the other state, up to global phase. A
+star and a triangle are equivalent (local complementation at the center turns
+one into the other); a single edge with an isolated qubit is not:
+
+```python
+>>> def graph(n, edges):
+...     reg = graphsim.GraphRegister(n)
+...     for v in range(n):
+...         reg.H(v)
+...     for a, b in edges:
+...         reg.CZ(a, b)
+...     return reg
+>>> star = graph(3, [(0, 1), (0, 2)])
+>>> triangle = graph(3, [(0, 1), (0, 2), (1, 2)])
+>>> star.lc_equivalent(triangle)
+True
+>>> [op.get_name() for op in star.lc_operation(triangle)]
+['XD', 'IE', 'IE']
+>>> star.lc_equivalent(graph(3, [(1, 2)]))
+False
+```
+
+The test is Bouchet's, as written for graph states by Van den Nest, Dehaene and
+De Moor ([Phys. Rev. A 70, 034302](https://arxiv.org/abs/quant-ph/0405023)): a
+linear system over GF(2) in the $4n$ entries of the local Clifford, solved per
+connected component, then a check of at most $O(n^2)$ candidate solutions. It
+costs $O(n^4)$, about a millisecond at 40 qubits. Qubit labels are kept:
+graphs that are equivalent only after relabelling the qubits (isomorphism) are
+not recognized. `canonical_key()` cannot do this, since it identifies the
+exact state.
+
 ### JavaScript
 
-The WebAssembly module has the same methods except `canonical_key()`. To
+The WebAssembly module has the same methods except `canonical_key()`,
+`lc_equivalent()` and `lc_operation()`. To
 compare states there, compare `vop_list()` and `adjacency_list()` of the
 canonical forms, or `canonical_stabilizers()`. `reduced_form()` and
 `canonical_form()` return new registers to `delete()`.

@@ -281,6 +281,20 @@ PYBIND11_MODULE(_core, m) {
             It is unique: two registers hold the same state, up to global phase,
             exactly when their canonical forms have the same edges and VOPs.
             )doc")
+        .def("lc_operation", &GraphRegister::lc_operation, py::arg("other"), R"doc(
+            Local Cliffords that turn this state into ``other``'s, or None.
+
+            Returns one LocCliffOp per qubit such that applying ``VOP(v, ops[v])``
+            to every qubit gives the state of ``other`` (same ``canonical_key``,
+            up to global phase). Returns None when no local Clifford does it, or
+            when the registers have different sizes. Qubit labels are kept, so
+            this does not look for relabellings (graph isomorphism).
+
+            Bouchet's test in the form of Van den Nest, Dehaene and De Moor,
+            Phys. Rev. A 70, 034302 (2004): polynomial, O(n^4).
+            )doc")
+        .def("lc_equivalent", &GraphRegister::lc_equivalent, py::arg("other"),
+             "Whether the two states are related by local Cliffords on each qubit (labels kept). See lc_operation.")
         .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
         .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
         .def("canonical_key", [](const GraphRegister &gr) {
