@@ -76,7 +76,9 @@ def test_pentagon_is_exact_for_every_method(basis):
     assert register.method == "register" and register.policy == "register"
     for i in range(101):
         eta = i / 100
-        assert register.success_probability(eta) == pytest.approx(expected(eta), abs=1e-14)
+        assert register.success_probability(eta) == pytest.approx(
+            expected(eta), abs=1e-14
+        )
     for eta in (0.5, 0.7, 0.9):
         optimal = graphsim.LossDecoder(code, basis, method="optimal", transmission=eta)
         assert optimal.success_probability() == pytest.approx(expected(eta), abs=1e-14)
@@ -90,15 +92,15 @@ def test_star_and_complete_graphs(n):
         eta = 1 - loss
         for method in ("register", "optimal"):
             kw = {"transmission": eta} if method == "optimal" else {}
-            assert graphsim.LossDecoder(star, "X", method=method, **kw).success_probability(eta) == pytest.approx(
-                1 - loss**n
-            )
-            assert graphsim.LossDecoder(star, "Z", method=method, **kw).success_probability(eta) == pytest.approx(
-                eta**n
-            )
-            assert graphsim.LossDecoder(complete, "Y", method=method, **kw).success_probability(
-                eta
-            ) == pytest.approx(1 - loss**n)
+            assert graphsim.LossDecoder(
+                star, "X", method=method, **kw
+            ).success_probability(eta) == pytest.approx(1 - loss**n)
+            assert graphsim.LossDecoder(
+                star, "Z", method=method, **kw
+            ).success_probability(eta) == pytest.approx(eta**n)
+            assert graphsim.LossDecoder(
+                complete, "Y", method=method, **kw
+            ).success_probability(eta) == pytest.approx(1 - loss**n)
 
 
 @pytest.mark.parametrize("basis", ["X", "Y", "Z", "arbitrary"])
@@ -108,9 +110,13 @@ def test_optimal_is_never_beaten(basis):
     gaps = {"enumerate": [], "register": []}
     for nv, edges in GRAPHS:
         code = code_of(nv, edges)
-        best = graphsim.LossDecoder(code, basis, method="optimal", transmission=eta).success_probability()
+        best = graphsim.LossDecoder(
+            code, basis, method="optimal", transmission=eta
+        ).success_probability()
         for method, gap in gaps.items():
-            p = graphsim.LossDecoder(code, basis, method=method).success_probability(eta)
+            p = graphsim.LossDecoder(code, basis, method=method).success_probability(
+                eta
+            )
             assert p <= best + 1e-12
             gap.append(best - p)
     # Most codes are decoded optimally by both heuristics; neither is far off on average.
@@ -155,13 +161,19 @@ def test_optimal_arbitrary_basis_is_local_clifford_invariant():
     """
     eta = 0.8
     for nv, edges in GRAPHS[:4]:
-        p = graphsim.LossDecoder(code_of(nv, edges), "arbitrary", method="optimal", transmission=eta)
+        p = graphsim.LossDecoder(
+            code_of(nv, edges), "arbitrary", method="optimal", transmission=eta
+        )
         for v in range(1, nv):
             lc = local_complement(edges, v)
             if not connected(nv, lc):
                 continue
-            q = graphsim.LossDecoder(code_of(nv, lc), "arbitrary", method="optimal", transmission=eta)
-            assert q.success_probability() == pytest.approx(p.success_probability(), abs=1e-12)
+            q = graphsim.LossDecoder(
+                code_of(nv, lc), "arbitrary", method="optimal", transmission=eta
+            )
+            assert q.success_probability() == pytest.approx(
+                p.success_probability(), abs=1e-12
+            )
 
 
 @pytest.mark.parametrize("method", ["register", "optimal"])
@@ -221,13 +233,22 @@ def test_register_decodes_a_large_code_quickly():
     """No enumeration: a 30-qubit code builds at once and decodes reproducibly."""
     rng = random.Random(3)
     nv = 31
-    edges = sorted({tuple(sorted((v, w))) for v in range(nv) for w in rng.sample(range(nv), 2) if w != v})
+    edges = sorted(
+        {
+            tuple(sorted((v, w)))
+            for v in range(nv)
+            for w in rng.sample(range(nv), 2)
+            if w != v
+        }
+    )
     code = code_of(nv, edges)
     assert code.n == 30
     for basis in ("Z", "arbitrary"):
         d = graphsim.LossDecoder(code, basis, method="register")
         shots = [d.sample(0.85, seed) for seed in range(5)]
-        assert [s.success for s in shots] == [d.sample(0.85, seed).success for seed in range(5)]
+        assert [s.success for s in shots] == [
+            d.sample(0.85, seed).success for seed in range(5)
+        ]
         assert any(s.success for s in shots)
         assert d.sample(1.0, 0).success
 
@@ -273,7 +294,12 @@ def test_loss_distance_is_not_the_code_distance():
     for basis in ("X", "Y", "Z", "arbitrary"):
         for method in ("enumerate", "register", "optimal"):
             kw = {"transmission": 0.8} if method == "optimal" else {}
-            assert graphsim.LossDecoder(pentagon, basis, method=method, **kw).loss_distance() == 2
+            assert (
+                graphsim.LossDecoder(
+                    pentagon, basis, method=method, **kw
+                ).loss_distance()
+                == 2
+            )
     # A star graph: distance 1, but X survives all losses but one.
     star = code_of(5, [(0, i) for i in range(1, 5)])
     assert star.distance() == 1
@@ -291,7 +317,10 @@ def test_loss_distance_is_not_the_code_distance():
         five.CZ(5, i)
     five = graphsim.GraphCode(five, [5])
     assert five.distance() == 3
-    assert [graphsim.LossDecoder(five, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")] == [2, 2, 2, 2]
+    assert [
+        graphsim.LossDecoder(five, b).loss_distance()
+        for b in ("X", "Y", "Z", "arbitrary")
+    ] == [2, 2, 2, 2]
 
 
 def test_loss_distance_agrees_with_the_tree():
@@ -306,7 +335,7 @@ def test_loss_distance_agrees_with_the_tree():
                 outcomes = stack.pop()
                 r = d.decode(outcomes)
                 if not r.finished:
-                    stack += [outcomes + [True], outcomes + [False]]
+                    stack += [[*outcomes, True], [*outcomes, False]]
                 elif not r.success and (fewest is None or len(r.lost) < fewest):
                     fewest = len(r.lost)
             assert d.loss_distance() == fewest
