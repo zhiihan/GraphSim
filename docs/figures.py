@@ -297,10 +297,12 @@ def encoder_figure():
     rows = circuit_columns(code.encoder_circuit(), 5)
     fig, ax = plt.subplots(figsize=(8.6, 3.6))
     circuit_diagram(rows, ax)
+    ax.set_title("Equivalent encoder circuit", fontsize=10, color=INK)
     save(fig, "graphcode/encoder-circuit.png")
     print(quantikz(rows))
     fig, ax = plt.subplots(figsize=(3.6, 3.4))
     graphsim.draw(code, ax, labels="both")
+    ax.set_title("Graph of the pentagon code", fontsize=10, color=INK)
     save(fig, "graphcode/pentagon-draw.png")
 
 
