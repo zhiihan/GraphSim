@@ -301,11 +301,13 @@ def test_adaptive_collect_progress_bars():
             "shots/s",
             "metadata",
         ]
-        assert "all tasks" not in console.export_text()
-        assert len(lines) == 4  # header, then the three unfinished tasks
+        assert lines[1].split()[-2:] == ["all", "tasks"]
+        assert lines[1].split()[2:4] == ["x3", "7"]  # workers, errors
+        assert lines[1].split()[4] == "1,400"
         # d=3, p=0.004: d 3, 7 errors, 400 shots, 3 workers.
-        row = lines[1].split()
+        row = lines[2].split()
         assert row[0] == "3" and row[3:6] == ["x3", "7", "400"]
-        assert lines[1].split()[-1] == "p=0.004"
+        assert lines[2].split()[-1] == "p=0.004"
         # The finished task (d=3, p=0.008) has no row.
+        assert len(lines) == 5
         assert not any(line.split()[0] == "3" and "0.008" in line for line in lines)
