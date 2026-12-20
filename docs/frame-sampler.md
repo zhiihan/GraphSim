@@ -219,13 +219,14 @@ if __name__ == "__main__":  # worker processes import this file too
 then plots the threshold.
 
 While it runs, it shows a live table, with column colours from btop's
-panels: one row for each unfinished task. Each row has
+panels: a row for all tasks, then one for each unfinished task. Each row has
 `d` from the task's `json_metadata` (blank if it has none), a bar, `x3` when three workers share the task, logical errors,
 shots taken (`total`), time left, speed, and the rest of the task's `json_metadata`,
 plus the decoder when there is more than one. A task's row goes away when
 it finishes. The table follows the terminal's width, and its columns only
 grow, so numbers stay put. A task's speed is that of one worker on it, and
-its time left assumes the workers on it now. A bar counts shots against an estimated total, so a task that
+its time left assumes the workers on it now; the top row has the speed of
+the whole run. A bar counts shots against an estimated total, so a task that
 stops at `max_errors` fills its bar as it finishes.
 
 ![adaptive_collect progress bars](images/frame-sampler/adaptive-progress.svg)
