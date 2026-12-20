@@ -201,5 +201,11 @@ def test_lc_sequence_known_cases():
     triangle = register(3, [(0, 1), (0, 2), (1, 2)])
     assert star.lc_sequence(triangle) == [0]
     assert star.lc_sequence(star) == []
+    # Equal graphs need no steps, also with different VOPs and many qubits.
+    rng = random.Random(5)
+    n = 40
+    edges = [p for p in itertools.combinations(range(n), 2) if rng.random() < 0.3]
+    big = register(n, edges)
+    assert big.lc_sequence(register(n, edges, random_vops(rng, n))) == []
     assert star.lc_sequence(register(3, [(0, 1)])) is None
     assert star.lc_sequence(register(4, [(0, 1), (0, 2)])) is None

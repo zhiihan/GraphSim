@@ -415,6 +415,13 @@ std::optional<vector<VertexIndex>> GraphRegister::lc_sequence(const GraphRegiste
     if (!comps) return std::nullopt;
     vector<VertexIndex> seq;
     for (const Component &c : *comps) {
+        // Already equal here: nothing to do (a solution found may still be a
+        // nontrivial symmetry of the graph, which would take steps).
+        bool equal = true;
+        for (size_t i : c.vs) {
+            for (size_t j : c.vs) equal = equal && t[i][j] == u[i][j];
+        }
+        if (equal) continue;
         std::optional<vector<VertexIndex>> best;
         Adjacency best_t;
         for (const Solution &sol : c.solutions) {
