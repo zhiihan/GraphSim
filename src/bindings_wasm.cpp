@@ -155,18 +155,14 @@ struct Register {
     // Reduced and canonical forms (arXiv:2109.10210, Section III). The state
     // does not change; reduced_form() and canonical_form() return new
     // registers, to delete().
-    void reduce() { gr.reduce(); }
-    void canonicalize() { gr.canonicalize(); }
     bool is_reduced() const { return gr.is_reduced(); }
     bool is_canonical() const { return gr.is_canonical(); }
     Register *reduced_form() const {
-        Register *out = new Register(gr);
-        out->gr.reduce();
+        Register *out = new Register(gr.reduced_form());
         return out;
     }
     Register *canonical_form() const {
-        Register *out = new Register(gr);
-        out->gr.canonicalize();
+        Register *out = new Register(gr.canonical_form());
         return out;
     }
 };
@@ -423,8 +419,6 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("vop_list", &Register::vop_list)
         .function("stabilizer_list", &Register::stabilizer_list)
         .function("canonical_stabilizers", &Register::canonical_stabilizers)
-        .function("reduce", &Register::reduce)
-        .function("canonicalize", &Register::canonicalize)
         .function("is_reduced", &Register::is_reduced)
         .function("is_canonical", &Register::is_canonical)
         .function("reduced_form", &Register::reduced_form, emscripten::allow_raw_pointers())

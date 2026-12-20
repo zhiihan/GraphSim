@@ -232,15 +232,15 @@ function check(ok, msg) {
     for (let i = 0; i < 2 * c.n; i++) other.invert_neighborhood(Math.floor(random() * c.n));
     const reduced = gr.reduced_form();
     const canon = gr.canonical_form();
-    other.canonicalize();
+    const otherCanon = other.canonical_form();
     const tag = `seed ${seed}`;
     check(reduced.is_reduced() && reduced.vop_list().every((v) => REDUCED.has(v)), `${tag}: not reduced`);
-    check(canon.is_canonical() && other.is_canonical(), `${tag}: not canonical`);
-    for (const r of [other, reduced, canon]) {
+    check(canon.is_canonical() && otherCanon.is_canonical(), `${tag}: not canonical`);
+    for (const r of [other, otherCanon, reduced, canon]) {
       check(JSON.stringify(r.canonical_stabilizers()) === stabs, `${tag}: state changed`);
     }
-    check(snapshot(canon) === snapshot(other), `${tag}: canonical forms differ`);
-    for (const r of [gr, other, reduced, canon]) r.delete();
+    check(snapshot(canon) === snapshot(otherCanon), `${tag}: canonical forms differ`);
+    for (const r of [gr, other, otherCanon, reduced, canon]) r.delete();
   }
 }
 

@@ -265,37 +265,26 @@ PYBIND11_MODULE(_core, m) {
         }, "Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).")
 
         // Reduced and canonical forms (arXiv:2109.10210, Section III)
-        .def("reduce", &GraphRegister::reduce, R"doc(
-            Rewrite the register into reduced form. The state does not change.
+        .def("reduced_form", &GraphRegister::reduced_form, R"doc(
+            Return a copy of the register in reduced form. The state does not change.
 
             In reduced form every VOP is :math:`cz`, with :math:`c \in \{I, S, H\}`
             and :math:`z \in \{I, Z\}` (:math:`z` applied first), and no edge joins
             two qubits whose :math:`c` is :math:`H`
             (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
             )doc")
-        .def("canonicalize", &GraphRegister::canonicalize, R"doc(
-            Rewrite the register into canonical form. The state does not change.
+        .def("canonical_form", &GraphRegister::canonical_form, R"doc(
+            Return a copy of the register in canonical form. The state does not change.
 
             Canonical form is reduced form in which every neighbor of a qubit
             whose :math:`c` is :math:`H` has a higher index (Definition III.2 of arXiv:2109.10210).
             It is unique: two registers hold the same state, up to global phase,
             exactly when their canonical forms have the same edges and VOPs.
             )doc")
-        .def("reduced_form", [](const GraphRegister &gr) {
-            GraphRegister out(gr);
-            out.reduce();
-            return out;
-        }, "Return a copy of the register in reduced form (see reduce()).")
-        .def("canonical_form", [](const GraphRegister &gr) {
-            GraphRegister out(gr);
-            out.canonicalize();
-            return out;
-        }, "Return a copy of the register in canonical form (see canonicalize()).")
         .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
         .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
         .def("canonical_key", [](const GraphRegister &gr) {
-            GraphRegister c(gr);
-            c.canonicalize();
+            GraphRegister c = gr.canonical_form();
             py::list vops;
             for (const auto &name : c.vop_list()) vops.append(name);
             py::list edges;
