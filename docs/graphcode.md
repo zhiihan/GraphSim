@@ -301,24 +301,42 @@ tests check this in both Stim and GraphSim by encoding halves of Bell pairs.
 ## Loss-tolerant logical measurements
 
 Photon loss erases a qubit and says which one, but only when you try to measure
-it. {py:class}`graphsim.PauliDecoder` measures logical $X$, $Y$ or $Z$ of one
-logical qubit with that kind of loss, following Sec. II A and Algorithm 1 of
-{cite:t}`bell2023`. It is written in C++ and limited to 7 code qubits.
+it. {py:class}`graphsim.LossDecoder` measures a logical qubit of a code with that
+kind of loss, following Sec. II of {cite:t}`bell2023` (the reference
+implementation is [LTdecode](https://github.com/tomjbell/LTdecode)). It is
+written in C++ and limited to 7 code qubits.
 
-The decoder measures code qubits one at a time in Pauli bases. Of the logical
-operators that measure the Pauli ($\bar A$ times each of the $2^{n-k}$
-stabilizers), those that are still possible are the identity on every lost qubit
-and, on every measured qubit, the identity or the Pauli that was measured. The
-logical Pauli is measured as soon as one of them lies entirely on measured qubits
-(its eigenvalue is the product of the outcomes); it fails when none is left.
-Until then the next qubit to measure comes from the lightest operator that is
-left, in the basis that operator has there. This is the paper's rule, with ties
-going to the operator with the fewest qubits still to measure.
+The decoder measures code qubits one at a time and chooses the next from which
+earlier attempts succeeded. Its choices depend only on those outcomes, so the
+decision tree can be walked exactly and the success probability is a polynomial
+in the probability $\eta$ that a qubit is not lost. The `basis` says what is
+measured:
 
-The pentagon code of Fig. 4 is the 5-cycle with one vertex as the input. Each of
-$\bar X$, $\bar Y$ and $\bar Z$ is measured with probability
-$\bar\eta = 2\eta^2 - \eta^4$, where $\eta$ is the probability that a qubit is
-not lost:
+| `basis` | Measures | Strategies |
+| --- | --- | --- |
+| `"X"`, `"Y"`, `"Z"` | a logical Pauli of logical qubit `logical` (Algorithm 1) | the logical operators, $\bar A$ times each stabilizer |
+| `"arbitrary"` | the logical qubit in any basis, for $k = 1$ (Algorithm 2) | a target qubit and a Pauli pattern that teleports onto it |
+
+For a Pauli, a logical operator is still possible while it is the identity on
+every lost qubit and, on every measured qubit, the identity or the Pauli that
+was measured. The measurement succeeds as soon as one lies entirely on measured
+qubits (its eigenvalue is the product of the outcomes) and fails when none is
+left. The next qubit to measure comes from the lightest operator that is left,
+with ties going to the one with the fewest qubits still to measure.
+
+For an arbitrary basis the logical qubit is teleported onto a target code qubit,
+which is measured in that basis. A *strategy* is a pattern of Pauli measurements
+on the other code qubits: the product of two stabilizers of the register (the
+code with its input) that anticommute on the input and on the target and commute
+everywhere else. The target is measured first; if it is lost, the decoder
+switches target, and it switches strategy as other qubits are lost.
+
+### The pentagon code
+
+The pentagon code of Fig. 4 is the 5-cycle with one vertex as the input, a
+$[[4, 1]]$ code. A Pauli is measured with probability
+$\bar\eta = 2\eta^2 - \eta^4$ (the same for $X$, $Y$ and $Z$) and an arbitrary
+basis with $\bar\eta = 4\eta^3 - 3\eta^4$:
 
 ```python
 >>> reg = graphsim.GraphRegister(5)
@@ -329,42 +347,61 @@ not lost:
 ...     reg.CZ(v, (v + 1) % 5)
 ...
 >>> pentagon = graphsim.GraphCode(reg, inputs=[0])
->>> decoder = graphsim.PauliDecoder(pentagon, "Z")
->>> decoder.outcome_counts()  # {(measurements, losses): leaves that succeed}
+>>> pauli = graphsim.LossDecoder(pentagon, "Z")
+>>> pauli.outcome_counts()  # {(measurements, losses): leaves that succeed}
 {(2, 0): 1, (2, 1): 1, (3, 1): 1}
+>>> arbitrary = graphsim.LossDecoder(pentagon, "arbitrary")
+>>> arbitrary.outcome_counts()
+{(3, 0): 1, (3, 1): 3}
 >>> eta = 0.8
->>> round(decoder.success_probability(eta), 6), round(2 * eta**2 - eta**4, 6)
+>>> round(pauli.success_probability(eta), 6), round(2 * eta**2 - eta**4, 6)
 (0.8704, 0.8704)
->>> round(decoder.break_even_loss(), 4)  # the 38% of the paper
-0.382
+>>> round(arbitrary.success_probability(eta), 6), round(4 * eta**3 - 3 * eta**4, 6)
+(0.8192, 0.8192)
 ```
 
-The break-even loss is where the logical loss rate equals the physical one,
-$\ell = (3 - \sqrt 5) / 2$ here. Below it the code does better than a bare qubit,
-and the logical loss goes as $4\ell^2$.
-
-{py:obj}`decode(outcomes) <graphsim.PauliDecoder.decode>` says what to measure
-next, given whether each earlier measurement succeeded (`True`) or its qubit was
-lost (`False`):
+The break-even loss is where the logical loss rate equals the physical one;
+below it the code beats a bare qubit. The two decoders break even at different
+losses, 38% for a Pauli and 23% for an arbitrary basis, as in the paper:
 
 ```python
->>> decoder.decode([]).next
-PauliMeasurement(qubit=1, basis='Z')
->>> d = decoder.decode([False])  # qubit 1 was lost
->>> d.lost, d.next
-([1], PauliMeasurement(qubit=2, basis='Y'))
->>> d = decoder.decode([False, True, True])
->>> d.finished, d.success, d.logical_operator
-(True, True, '+IYYI')
+>>> round(pauli.break_even_loss(), 4)  # (3 - sqrt(5)) / 2
+0.382
+>>> round(arbitrary.break_even_loss(), 4)
+0.2324
 ```
 
-On success, `logical_operator` is the operator that was read out and
-{py:obj}`logical_outcome(results) <graphsim.PauliDecoding.logical_outcome>` turns
-the outcome bits of the successful measurements into the value of the logical
-Pauli, signs included. {py:obj}`sample(transmission, seed) <graphsim.PauliDecoder.sample>`
+### Decoding as qubits are measured
+
+{py:obj}`decode(outcomes) <graphsim.LossDecoder.decode>` says what to measure
+next, given whether each earlier measurement succeeded (`True`) or its qubit was
+lost (`False`), in the order they were asked for. Call it again with one more
+outcome after each attempt:
+
+```python
+>>> pauli.decode([]).next
+Measurement(qubit=1, basis='Z')
+>>> d = pauli.decode([False])  # qubit 1 was lost
+>>> d.lost, d.next
+([1], Measurement(qubit=2, basis='Y'))
+>>> d = pauli.decode([False, True, True])
+>>> d.finished, d.success, d.logical_operator
+(True, True, '+IYYI')
+>>> arbitrary.decode([]).next  # the target comes first
+Measurement(qubit=4, basis='arbitrary')
+>>> arbitrary.decode([True, True, True]).strategy
+Strategy(target=4, pattern={1: 'Z', 3: 'Z'}, checks=('ZIII', 'ZIZI'))
+```
+
+For a Pauli, `logical_operator` is the operator that was read out and
+{py:obj}`logical_outcome(results) <graphsim.Decoding.logical_outcome>` turns the
+outcome bits of the successful measurements into the value of the logical Pauli,
+signs included. For an arbitrary basis, `strategy` is the completed strategy
+(signs and Pauli corrections are not tracked: the decoder decides what to
+measure, not what to apply afterwards). {py:obj}`sample(transmission, seed) <graphsim.LossDecoder.sample>`
 runs a whole decoding in which each attempt succeeds with the given probability.
 
-### Checking it against the state
+### Checking a Pauli decoder against the state
 
 The decoder never looks at the state, so the tests run it against one. They
 build the progenitor register, measure the qubits it asks for in the bases it
@@ -376,92 +413,19 @@ success probability alone would not.
 
 Notes:
 
-- Enumerating the logical operators is the cheap part for these sizes (64 for
-  7 code qubits). It is the only part that grows exponentially, and the
-  decision tree is walked once and cached, so `success_probability` is a
-  polynomial evaluation. For larger codes the register can answer the same
-  question without enumerating anything, as the success test "the input is in an
-  eigenstate of the Pauli after measuring the measured qubits" (the C++
-  `GraphRegister::measure` reports whether an outcome was determined).
-- It uses only integer arithmetic for the tree and plain multiplication for the
+- The arbitrary-basis decoder enumerates the $2^{n+1}$ elements of the register's
+  stabilizer group, and a Pauli decoder the $2^{n-k}$ logical operators. That is
+  what limits both to 7 code qubits. The decision tree is walked once and
+  cached, so `success_probability` is a polynomial evaluation. For larger Pauli
+  codes the register could answer the success question without enumerating
+  anything: the input is in an eigenstate of the Pauli after measuring the
+  measured qubits (the C++ `GraphRegister::measure` reports whether an outcome
+  was determined).
+- Strategies that factor into stabilizers on disjoint supports are skipped, as in
+  LTdecode, and in the arbitrary basis ties between equally good strategies go to
+  the last one in a fixed order. LTdecode's order depends on its dictionary
+  insertion order, so on graphs with ties the success probability can differ
+  slightly from LTdecode's.
+- Only integer arithmetic is used for the tree and plain multiplication for the
   powers, and `sample` draws from a fixed generator, so results are the same on
   every machine.
-
-## Loss-tolerant teleportation
-
-Photon loss erases a qubit and says which one. A code can still do a logical
-operation after losses if it has another measurement pattern that avoids the
-lost qubits. {py:class}`graphsim.LossDecoder` finds those patterns for a code
-with one logical qubit ($k = 1$) and chooses, measurement by measurement, which
-qubit to try next. It follows {cite:t}`bell2023`; the reference implementation
-is [LTdecode](https://github.com/tomjbell/LTdecode).
-
-The logical qubit is teleported onto a code qubit $t$, which is then measured
-in an arbitrary basis, so the result is an effective logical measurement. A
-*strategy* is a Pauli pattern on the other code qubits that does this: the
-product of two stabilizers of the register (the code with its input) that
-anticommute on the input and on $t$ and commute everywhere else.
-
-```python
->>> reg = graphsim.GraphRegister(6)
->>> for v in range(6):
-...     reg.H(v)
-...
->>> for i in range(5):
-...     reg.CZ(i, (i + 1) % 5)
-...     reg.CZ(5, i)
-...
->>> decoder = graphsim.LossDecoder(graphsim.GraphCode(reg, inputs=[5]))
->>> len(decoder.strategies())
-150
->>> decoder.strategies()[0]
-Strategy(target=0, pattern={1: 'X', 2: 'Z', 3: 'Z'}, checks=('IXIZI', 'IIZZI'))
-```
-
-Qubits are labelled as in the register. {py:obj}`decode(outcomes) <graphsim.LossDecoder.decode>`
-says what to measure next, given whether each earlier measurement succeeded
-(`True`) or its qubit was lost (`False`), in the order they were asked for:
-
-```python
->>> decoder.decode([]).next
-Measurement(qubit=4, basis='arbitrary')
->>> d = decoder.decode([True, True, True])
->>> d.next
-Measurement(qubit=3, basis='X')
->>> d = decoder.decode([False])  # qubit 4 was lost: switch target
->>> d.lost, d.next
-((4,), Measurement(qubit=0, basis='arbitrary'))
->>> d = decoder.decode([True, True, True, True])
->>> d.finished, d.success
-(True, True)
-```
-
-For a run on hardware, call it again with one more outcome after each attempt.
-{py:obj}`sample(transmission, rng) <graphsim.LossDecoder.sample>` simulates a whole run in which every
-measurement succeeds with probability `transmission`.
-
-The decoder is deterministic, so its decision tree can be walked exactly.
-{py:obj}`success_probability(eta) <graphsim.LossDecoder.success_probability>` is the probability that the logical measurement
-succeeds when each qubit survives with probability $\eta$, and
-{py:obj}`outcome_counts() <graphsim.LossDecoder.outcome_counts>` gives the successful leaves of the tree as
-`{(successes, losses): leaves}`. For the $[[5, 1, 3]]$ code, four measurements
-suffice and one loss is tolerated:
-
-```python
->>> decoder.outcome_counts()
-{(4, 0): 1, (4, 1): 4}
->>> round(decoder.success_probability(0.9), 4)
-0.9185
-```
-
-Notes:
-
-- It works on the stabilizer group of the register, whose $2^{n+1}$ elements it
-  enumerates, so it suits codes up to about a dozen qubits.
-- Signs and Pauli corrections are not tracked: the decoder decides what to
-  measure, not what to apply afterwards.
-- Strategies that factor into stabilizers on disjoint supports are skipped, as
-  in LTdecode, and ties between equally good strategies go to the last one in
-  a fixed order. LTdecode's order depends on its dictionary insertion order, so
-  on graphs with ties the success probability can differ slightly from
-  LTdecode's.

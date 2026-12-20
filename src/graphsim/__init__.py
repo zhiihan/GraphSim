@@ -6,15 +6,16 @@ from graphsim._core import (
     CircuitRepeatBlock,
     CompiledDetectorSampler,
     CompiledMeasurementSampler,
+    Decoding,
     GateTarget,
     GraphCode,
     GraphRegister,
     LocCliffOp,
+    LossDecoder,
+    Measurement,
     NoiseEvent,
-    PauliDecoder,
-    PauliDecoding,
-    PauliMeasurement,
     ShotResult,
+    Strategy,
     __doc__,
     default_fast_cphase,
     set_default_fast_cphase,
@@ -27,7 +28,6 @@ from graphsim._core import (
     target_y,
     target_z,
 )
-from graphsim.decoding import Decoding, LossDecoder, Measurement, Strategy
 
 __all__ = [
     "Circuit",
@@ -43,9 +43,6 @@ __all__ = [
     "LossDecoder",
     "Measurement",
     "NoiseEvent",
-    "PauliDecoder",
-    "PauliDecoding",
-    "PauliMeasurement",
     "ShotResult",
     "Strategy",
     "__doc__",
