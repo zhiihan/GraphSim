@@ -55,6 +55,23 @@ class GraphCode {
     qubits (then the encoder would not be an isometry). */
     GraphCode(const GraphRegister &reg, const std::vector<VertexIndex> &inputs);
 
+    /*! The code of the graph state with the given edges, with one input
+    vertex. The register has num_vertices qubits (default: one more than the
+    largest vertex in the edges, or in input). Only one input (the progenitor
+    qubit) is supported, so the code is an [[n, 1, d]] code. Throws
+    std::invalid_argument for a self-loop, a repeated edge or a vertex out of
+    range, and for an input that is not maximally entangled with the rest. */
+    static GraphCode from_edges(const std::vector<std::pair<VertexIndex, VertexIndex>> &edges, VertexIndex input,
+                                std::optional<size_t> num_vertices = std::nullopt);
+
+    /*! The code of the state a circuit prepares from |0...0>, with one input
+    qubit (the progenitor qubit, see from_edges). The circuit is run once
+    without noise, so noise channels and heralded loss are ignored; any
+    random measurement outcomes come from the given seed. Throws
+    std::invalid_argument when the circuit has too few qubits or the input
+    is out of range or not maximally entangled with the others. */
+    static GraphCode from_circuit(const Circuit &circuit, VertexIndex input, uint64_t seed = 0);
+
     size_t n() const { return qubits_.size(); }
     size_t k() const { return inputs_.size(); }
     const std::vector<VertexIndex> &inputs() const { return inputs_; }

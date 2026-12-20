@@ -18,6 +18,7 @@ set(SOURCES
     src/circuit.cpp
     src/graphcode.cpp
     src/graphsim.cpp
+    src/lc_equivalence.cpp
     src/loccliff.cpp
     src/loss_decoder.cpp
     src/loss_linear.cpp

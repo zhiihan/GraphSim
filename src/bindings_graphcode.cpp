@@ -35,6 +35,38 @@ void bind_graphcode(py::module_ &m) {
             out of range, every vertex is an input, or the inputs are not
             maximally entangled with the other qubits (then no code exists).
         )doc")
+        .def_static(
+            "from_edges", &GraphCode::from_edges, py::arg("edges"), py::arg("input"),
+            py::arg("num_vertices") = py::none(), R"doc(
+            The code of the graph state with the given edges ``[(i, j), ...]``.
+
+            ``input`` is the progenitor qubit, a vertex of the graph. Only one
+            progenitor qubit is supported for now, so the result is an [[n, 1, d]]
+            code on the other n vertices. The graph has ``num_vertices`` vertices
+            (default: one more than the largest vertex given), so isolated
+            vertices can be included.
+
+            Raises ValueError for a self-loop, a repeated edge, a vertex outside
+            ``num_vertices``, or an input that is not maximally entangled with the
+            other vertices.
+        )doc")
+        .def_static(
+            "from_circuit", &GraphCode::from_circuit, py::arg("circuit"), py::arg("input"), py::arg("seed") = 0,
+            R"doc(
+            The code of the state a Circuit prepares from |0...0>.
+
+            ``input`` is the progenitor qubit. Only one progenitor qubit is supported
+            for now, so the result is an [[n, 1, d]] code on the other qubits. The
+            circuit may use any gate the simulator supports, not only H and CZ.
+
+            The circuit is run once without noise, so noise channels and
+            HERALDED_ERASE are ignored. Measurements are allowed (their random
+            outcomes come from ``seed``), but the state afterwards must still have
+            the input maximally entangled with the other qubits.
+
+            Raises ValueError if the circuit has fewer than 2 qubits or the input
+            is out of range or not maximally entangled with the other qubits.
+        )doc")
         .def_property_readonly("n", &GraphCode::n, "Number of code qubits.")
         .def_property_readonly("k", &GraphCode::k, "Number of logical qubits (input vertices).")
         .def_property_readonly("inputs", &GraphCode::inputs, "The input vertices, one per logical qubit.")
