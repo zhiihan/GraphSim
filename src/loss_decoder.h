@@ -33,11 +33,35 @@
 //    succeeded when the target and the whole pattern are measured. The
 //    target is chosen first; then strategies are switched as qubits are lost.
 //
-// Building a decoder enumerates the stabilizer group, so its time and memory
-// grow as 2^n: a few milliseconds at 7 code qubits, but every extra qubit
-// doubles it (and the arbitrary basis grows faster still). Qubit sets are
-// 64-bit masks over the input and the code qubits, hence at most 63 code
-// qubits; in practice the cost stops you long before that.
+// Three methods choose the measurements:
+//
+//  - "enumerate" (the default) lists every logical operator or strategy and
+//    ranks them as the paper does. Building it takes time and memory 2^n: a
+//    few milliseconds at 7 code qubits, doubling with every qubit (the
+//    arbitrary basis grows faster still).
+//
+//  - "register" lists nothing. Whether decoding has succeeded, and for a
+//    Pauli whether it still can, are linear systems over GF(2) in the
+//    stabilizer generators (of the code, or for the arbitrary basis of the
+//    register with its input), solved by elimination in O(n^2) word
+//    operations. Which operator to try next is a heuristic: the elimination,
+//    run with the unmeasured qubits in a few seeded orders, finds operators
+//    whose unmeasured support cannot be shrunk; the one the fewest single
+//    losses would ruin, then with the fewest qubits left, is kept until a
+//    loss hits it. A shot costs polynomial time, so codes of tens of
+//    qubits decode quickly; walking the whole decision tree is still 2^n.
+//
+//  - "optimal" is the best possible adaptive policy at the given
+//    transmission, by dynamic programming over the state of the decoding:
+//    the qubits measured so far (M, with their bases) and those found lost
+//    (L). The success probability depends only on (M, L), so P(M, L) is the
+//    best, over the next qubit q and basis b, of
+//    eta_q P(M + q:b, L) + (1 - eta_q) P(M, L + q). There are up to 5^n states
+//    (6^n for the arbitrary basis), so it is limited to kMaxOptimalQubits. It
+//    is the reference the other two are measured against.
+//
+// Qubit sets are 64-bit masks over the input and the code qubits, hence at
+// most 63 code qubits.
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
@@ -50,6 +74,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -121,6 +146,8 @@ class LossDecoder {
     /*! The most code qubits a decoder can hold (64-bit masks over the input and
     the code qubits). Not a practical size: the cost is exponential in n. */
     static constexpr size_t kMaxCodeQubits = 63;
+    //! The most code qubits for method "optimal" (its cost grows as 5^n, or 6^n for the arbitrary basis).
+    static constexpr size_t kMaxOptimalQubits = 8;
 
     /*! A decoder for the logical measurement `basis`: "X", "Y" or "Z" for a logical Pauli
     of logical qubit `logical`, or "arbitrary" for a measurement in an arbitrary basis,
@@ -136,9 +163,14 @@ class LossDecoder {
     are greedy and not always better, so the decoder walks the tree of each
     policy at this transmission and keeps the one that succeeds most often,
     the paper's when they tie (as they do for a uniform transmission). Without
-    a transmission the choices are the paper's. */
+    a transmission the choices are the paper's.
+
+    `method` is "enumerate" (above), "register" (no enumeration; the
+    transmission, if given, ranks its choices and the least reliable qubit of
+    an operator is tried first) or "optimal" (the best adaptive policy at
+    `transmission`, which it needs; at most kMaxOptimalQubits code qubits). */
     LossDecoder(const GraphCode &code, const std::string &basis, size_t logical = 0,
-                const std::vector<double> &transmission = {});
+                const std::vector<double> &transmission = {}, const std::string &method = "enumerate");
 
     const std::string &basis() const { return basis_; }
     size_t logical() const { return logical_; }
@@ -146,7 +178,9 @@ class LossDecoder {
     bool is_pauli() const { return basis_ != "arbitrary"; }
     //! The per-qubit transmission the decoder was built for, or empty.
     const std::vector<double> &transmission() const { return transmission_; }
-    //! The policy in use: "paper", "ranked" or "ranked, least reliable first".
+    //! "enumerate", "register" or "optimal".
+    std::string method() const;
+    //! The policy in use: "paper", "ranked" or "ranked, least reliable first" (enumerate), else the method.
     std::string policy() const;
 
     //! Pauli bases: the logical operators that measure the Pauli, A times each stabilizer.
@@ -242,7 +276,79 @@ class LossDecoder {
     size_t pick(const ArbState &s, int current) const;
     LossDecoding decode_arbitrary(const std::vector<bool> &outcomes) const;
 
+    // ----- Without enumeration: methods "register" and "optimal" (loss_linear.cpp) -----
+    struct Bits {
+        uint64_t x = 0, z = 0;
+    };
+    /* The Paulis base * prod(gens[i] for i in c) over `width` positions, for
+    a coefficient mask c. colx[q] and colz[q] say which generators have an X
+    (or Z) bit at position q, so a constraint on one position is one row. */
+    struct LinearSpace {
+        size_t width = 0;
+        Bits base;
+        std::vector<Bits> gens;
+        std::vector<PauliRow> rows;  //!< base then gens, to get the sign of a product
+        std::vector<uint64_t> colx, colz;
+        Bits at(uint64_t c) const;
+    };
+    //! Linear equations over GF(2) on the coefficients, in reduced row echelon form.
+    struct Affine {
+        struct Row {
+            uint64_t c, pivot;
+            bool rhs;
+        };
+        std::vector<Row> rows;
+        //! Add the equation c . coefficients = rhs. False, leaving it unchanged, if it contradicts the others.
+        bool add(uint64_t c, bool rhs);
+        //! One solution: the free coefficients set to 0.
+        uint64_t solution() const;
+    };
+    /* Constrain position q: 'I' identity, 'X'/'Y'/'Z' exactly that letter,
+    'x'/'y'/'z' the identity or that letter. False if no solution is left. */
+    static bool constrain(Affine &a, const LinearSpace &sp, size_t q, char what);
+    struct Key {
+        uint64_t a, b, c, d;
+        bool operator==(const Key &o) const { return a == o.a && b == o.b && c == o.c && d == o.d; }
+    };
+    struct KeyHash {
+        size_t operator()(const Key &k) const;
+    };
+    struct OptNode {
+        double p = 0, e = 0;  //!< success probability and expected attempts from here
+        int qubit = -1;       //!< code position to attempt next, or -1 when finished
+        char basis = 0;       //!< 'X', 'Y', 'Z' or 'A' (arbitrary)
+    };
+    void build_spaces();
+    // Pauli: the logical operator that has succeeded, or that can still succeed.
+    std::optional<Op> pauli_solution(const PauliState &s, bool unmeasured_identity) const;
+    Op pauli_op(uint64_t c) const;
+    Op plan_pauli(const PauliState &s) const;
+    const OptNode &optimal_pauli(const PauliState &s) const;
+    LossDecoding decode_pauli_linear(const std::vector<bool> &outcomes) const;
+    LossDecoding finish_pauli(LossDecoding d, const Op &op) const;
+    // Arbitrary basis.
+    struct ArbPlan {
+        bool found = false;
+        size_t target = 0;   //!< code position
+        Bits pattern;        //!< code positions, never the target
+        Bits c1, c2;         //!< the two checks, code positions
+        uint64_t pending = 0;  //!< qubits still to measure, target included
+        std::vector<double> score;
+    };
+    bool arb_check(Affine &a, const ArbState &s, size_t t, bool unmeasured_identity, int combo,
+                   const ArbState *virt) const;
+    std::optional<ArbPlan> arb_success(const ArbState &s) const;
+    bool arb_maybe_feasible(const ArbState &s) const;
+    ArbPlan plan_arbitrary(const ArbState &s, size_t t, size_t num_orders) const;
+    const OptNode &optimal_arbitrary(const ArbState &s) const;
+    LossDecoding decode_arbitrary_linear(const std::vector<bool> &outcomes) const;
+    LossStrategy export_plan(const ArbPlan &p) const;
+    // Shared by both.
+    std::vector<std::vector<size_t>> orders(uint64_t free, const Key &seed, size_t count) const;
+    uint64_t minimize(Affine &a, const LinearSpace &sp, const std::vector<size_t> &order, size_t shift) const;
+
     // ----- Shared -----
+    enum class Method { Enumerate, Register, Optimal };
     enum class Policy { Paper, Rank, RankLeastReliableFirst };
     void choose_policy();
     size_t position(VertexIndex v) const;  //!< index of a code qubit in code.qubits()
@@ -255,6 +361,9 @@ class LossDecoder {
     size_t logical_;
     std::vector<double> transmission_;  //!< empty: choices that ignore the transmission
     Policy policy_ = Policy::Paper;
+    Method method_ = Method::Enumerate;
+    LinearSpace space_;  //!< register and optimal: the code (Pauli) or the register with its input (arbitrary)
+    mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
     std::vector<Op> ops_;                  //!< Pauli bases
     std::vector<Strat> strategies_;        //!< arbitrary basis
     mutable std::map<ArbState, std::vector<size_t>> remaining_cache_;

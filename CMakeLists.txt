@@ -20,6 +20,7 @@ set(SOURCES
     src/graphsim.cpp
     src/loccliff.cpp
     src/loss_decoder.cpp
+    src/loss_linear.cpp
     src/stabilizer.cpp
 )
 

@@ -96,9 +96,11 @@ void bind_graphcode(py::module_ &m) {
 
         ``basis`` is 'X', 'Y' or 'Z' to measure that logical Pauli (Algorithm 1), or 'arbitrary'
         for a measurement in an arbitrary basis of a code with one logical qubit, by stabilizer
-        pathfinding (Algorithm 2). Building the decoder and walking its decision tree take time
-        and memory exponential in the number of code qubits: milliseconds at 7, doubling (or
-        worse) with each qubit added. The hard limit is 63 code qubits.
+        pathfinding (Algorithm 2). With the default method, 'enumerate', building the decoder
+        takes time and memory exponential in the number of code qubits: milliseconds at 7,
+        doubling (or worse) with each qubit added. method='register' needs no enumeration and
+        method='optimal' is the best possible policy for small codes. Walking the decision tree
+        is exponential for every method. The hard limit is 63 code qubits.
 
         Once the code is prepared, the decoder only measures its qubits: ``decode`` replays a
         decoding step by step, and ``run`` performs it on a register, such as the register of a
@@ -222,7 +224,8 @@ void bind_graphcode(py::module_ &m) {
     };
 
     decoder
-        .def(py::init([](const GraphCode &code, const std::string &basis, size_t logical, const py::object &t) {
+        .def(py::init([](const GraphCode &code, const std::string &basis, size_t logical, const py::object &t,
+                         const std::string &method) {
                  std::vector<double> tr;
                  if (!t.is_none()) {
                      if (py::isinstance<py::float_>(t) || py::isinstance<py::int_>(t)) {
@@ -231,9 +234,10 @@ void bind_graphcode(py::module_ &m) {
                          tr = t.cast<std::vector<double>>();
                      }
                  }
-                 return LossDecoder(code, basis, logical, tr);
+                 return LossDecoder(code, basis, logical, tr, method);
              }),
              py::arg("code"), py::arg("basis"), py::arg("logical") = 0, py::kw_only(), py::arg("transmission") = py::none(),
+             py::arg("method") = "enumerate",
              R"doc(
             A decoder for a logical measurement of logical qubit `logical` of the code, in `basis`.
 
@@ -244,7 +248,23 @@ void bind_graphcode(py::module_ &m) {
             not always better, so the decoder keeps whichever policy, the paper's included,
             succeeds most often at this transmission (see ``policy``); a uniform transmission
             keeps the paper's. Circuit.transmission() gives the transmission of a circuit.
+
+            `method` chooses how the decoder decides:
+
+            - 'enumerate' (the default) lists every logical operator or strategy and ranks
+              them as the paper does. Building it costs 2^n.
+            - 'register' lists nothing. Whether decoding has succeeded, and for a Pauli
+              whether it still can, are linear systems over GF(2) in the stabilizer
+              generators, solved in polynomial time; the operator to try next comes from a
+              seeded heuristic search. It is for codes too large to enumerate (up to 63
+              code qubits). In the arbitrary basis it gives up when its search finds no
+              strategy, which can happen while one is left.
+            - 'optimal' is the best adaptive policy at `transmission` (required), by
+              dynamic programming over the measured and lost qubits. Its cost grows as 5^n
+              (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
+              reference to measure the other two against.
         )doc")
+        .def_property_readonly("method", &LossDecoder::method, "'enumerate', 'register' or 'optimal'.")
         .def_property_readonly("basis", &LossDecoder::basis)
         .def_property_readonly("logical", &LossDecoder::logical)
         .def_property_readonly("code", &LossDecoder::code)
@@ -253,7 +273,8 @@ void bind_graphcode(py::module_ &m) {
             return py::cast(d.transmission());
         }, "The per-qubit transmission the decoder was built for, or None.")
         .def_property_readonly("policy", &LossDecoder::policy,
-                               "How the decoder chooses: 'paper', 'ranked' or 'ranked, least reliable first'.")
+                               "How the decoder chooses: 'paper', 'ranked' or 'ranked, least reliable first' for\n"
+                               "method 'enumerate', else the method.")
         .def("logical_operators", &LossDecoder::logical_operators,
              "Pauli bases: the logical operators that measure the Pauli, it times each stabilizer, as signed Pauli strings.")
         .def("strategies", &LossDecoder::strategies,
@@ -326,6 +347,8 @@ void bind_graphcode(py::module_ &m) {
         .def("break_even_loss", &LossDecoder::break_even_loss,
              "The physical loss rate below which the logical loss rate is lower, or None if there is none.")
         .def("__repr__", [](const LossDecoder &d) {
-            return "graphsim.LossDecoder(basis='" + d.basis() + "', logical=" + std::to_string(d.logical()) + ")";
+            std::string s = "graphsim.LossDecoder(basis='" + d.basis() + "', logical=" + std::to_string(d.logical());
+            if (d.method() != "enumerate") s += ", method='" + d.method() + "'";
+            return s + ")";
         });
 }

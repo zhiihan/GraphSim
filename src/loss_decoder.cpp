@@ -89,8 +89,17 @@ std::optional<Instruction> LossAttempt::instruction() const {
 }
 
 LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t logical,
-                         const std::vector<double> &transmission)
+                         const std::vector<double> &transmission, const std::string &method)
     : code_(code), basis_(basis), logical_(logical), transmission_(transmission) {
+    if (method == "enumerate") {
+        method_ = Method::Enumerate;
+    } else if (method == "register") {
+        method_ = Method::Register;
+    } else if (method == "optimal") {
+        method_ = Method::Optimal;
+    } else {
+        throw std::invalid_argument("The method must be 'enumerate', 'register' or 'optimal', not '" + method + "'.");
+    }
     if (basis != "X" && basis != "Y" && basis != "Z" && basis != "arbitrary") {
         throw std::invalid_argument("The basis must be 'X', 'Y', 'Z' or 'arbitrary', not '" + basis + "'.");
     }
@@ -101,6 +110,14 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
     if (code.n() > kMaxCodeQubits) {
         throw std::invalid_argument("LossDecoder holds at most " + std::to_string(kMaxCodeQubits) +
                                     " code qubits, the code has " + std::to_string(code.n()) + ".");
+    }
+    if (method_ == Method::Optimal && code.n() > kMaxOptimalQubits) {
+        throw std::invalid_argument("The optimal policy is limited to " + std::to_string(kMaxOptimalQubits) +
+                                    " code qubits (its cost grows as 5^n), the code has " + std::to_string(code.n()) +
+                                    ".");
+    }
+    if (method_ == Method::Optimal && transmission.empty()) {
+        throw std::invalid_argument("The optimal policy depends on the transmission: pass one.");
     }
     const size_t n = code.n();
     if (!transmission.empty()) {
@@ -118,6 +135,11 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                 "An arbitrary-basis measurement needs a code with one logical qubit, this one has " +
                 std::to_string(code.k()) + ".");
         }
+        if (method_ != Method::Enumerate) {
+            build_spaces();
+            if (method_ == Method::Optimal) optimal_arbitrary(ArbState{});
+            return;
+        }
         find_strategies();
         choose_policy();
         return;
@@ -131,6 +153,13 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         base.phase = (base.phase + 1) & 3;
     }
     if (base.phase & 1) throw std::logic_error("The logical Y operator came out anti-Hermitian.");
+    if (method_ != Method::Enumerate) {
+        space_.rows = {base};
+        for (const std::string &s : code.stabilizers()) space_.rows.push_back(parse_row(s, n));
+        build_spaces();
+        if (method_ == Method::Optimal) optimal_pauli(PauliState{});
+        return;
+    }
 
     std::vector<PauliRow> rows = {base};
     for (const std::string &s : code.stabilizers()) {
@@ -180,7 +209,17 @@ void LossDecoder::choose_policy() {
     pick_cache_.clear();
 }
 
+std::string LossDecoder::method() const {
+    switch (method_) {
+    case Method::Enumerate: return "enumerate";
+    case Method::Register: return "register";
+    case Method::Optimal: return "optimal";
+    }
+    return "";
+}
+
 std::string LossDecoder::policy() const {
+    if (method_ != Method::Enumerate) return method();
     switch (policy_) {
     case Policy::Paper: return "paper";
     case Policy::Rank: return "ranked";
@@ -191,6 +230,10 @@ std::string LossDecoder::policy() const {
 
 std::vector<std::string> LossDecoder::logical_operators() const {
     if (!is_pauli()) throw std::logic_error("Only a Pauli decoder has logical operators; use strategies().");
+    if (method_ != Method::Enumerate) {
+        throw std::logic_error("Only method 'enumerate' lists the logical operators; this decoder uses '" + method() +
+                               "'.");
+    }
     std::vector<std::string> out;
     for (const Op &op : ops_) out.push_back(op_string(op));
     return out;
@@ -198,6 +241,9 @@ std::vector<std::string> LossDecoder::logical_operators() const {
 
 std::vector<LossStrategy> LossDecoder::strategies() const {
     if (is_pauli()) throw std::logic_error("Only an arbitrary-basis decoder has strategies; use logical_operators().");
+    if (method_ != Method::Enumerate) {
+        throw std::logic_error("Only method 'enumerate' lists the strategies; this decoder uses '" + method() + "'.");
+    }
     std::vector<LossStrategy> out;
     for (const Strat &s : strategies_) out.push_back(export_strategy(s));
     return out;
@@ -602,6 +648,9 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
 // ----- Shared -----
 
 LossDecoding LossDecoder::decode(const std::vector<bool> &outcomes) const {
+    if (method_ != Method::Enumerate) {
+        return is_pauli() ? decode_pauli_linear(outcomes) : decode_arbitrary_linear(outcomes);
+    }
     return is_pauli() ? decode_pauli(outcomes) : decode_arbitrary(outcomes);
 }
 
