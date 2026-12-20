@@ -92,6 +92,8 @@ html_theme_options: dict[str, Any] = {
     "source_directory": "docs/",
 }
 
+myst_heading_anchors = 3
+
 myst_enable_extensions = [
     "amsmath",
     "colon_fence",

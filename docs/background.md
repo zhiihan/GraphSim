@@ -1,4 +1,4 @@
-# Background and references
+# Reference: background and references
 
 ## How GraphSim works
 

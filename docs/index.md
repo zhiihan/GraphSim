@@ -5,13 +5,22 @@
 ```{toctree}
 :maxdepth: 2
 :hidden:
-:caption: Contents
+:caption: Tutorials
 
+quickstart.md
 graphregister.md
-canonical.md
 circuit.md
 frame-sampler.md
 graphcode.md
+loss-decoding.md
+canonical.md
+```
+
+```{toctree}
+:maxdepth: 2
+:hidden:
+:caption: Reference
+
 settings.md
 background.md
 ```
