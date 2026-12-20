@@ -285,3 +285,28 @@ def test_wrong_mode_methods():
         arbitrary.logical_operators()
     assert arbitrary.decode([]).next.basis == "arbitrary"
     assert pauli.decode([]).next.basis in "XYZ"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [FIVE_RING] + [make_code(n, edges) for n, edges, _ in REFERENCE],
+    ids=["five-ring"] + [f"reference-{i}" for i in range(len(REFERENCE))],
+)
+def test_arbitrary_strategies_leave_a_bell_pair_on_the_register(code):
+    """Replay every arbitrary-basis strategy on a real GraphRegister.
+
+    Everything except the target is measured in X, Y or Z (Clifford), so the register can do
+    it. Qubits outside the pattern are lost. Afterwards the input and the target must be
+    joined to each other and to nothing else: a Bell pair up to local Cliffords, which
+    teleports the logical state onto the target for any measurement angle.
+    """
+    strategies = graphsim.LossDecoder(code, "arbitrary").strategies()
+    assert strategies
+    inp = code.inputs[0]
+    for strat in strategies:
+        reg = code.register.copy()
+        for q, basis in strat.pattern.items():
+            reg.measure(q, basis=basis)
+        adj = reg.adjacency_list()
+        assert set(adj[inp]) == {strat.target}
+        assert set(adj[strat.target]) == {inp}

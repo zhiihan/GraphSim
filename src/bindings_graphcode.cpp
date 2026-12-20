@@ -2,6 +2,7 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
+#include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -323,6 +324,27 @@ void bind_graphcode(py::module_ &m) {
              }, py::arg("transmission"), py::arg("seed"),
              "Decode once, each attempt succeeding with probability `transmission` (a float or one per\n"
              "code qubit). Reproducible from the seed.")
+        .def("sample_shots", [transmissions](const LossDecoder &d, const py::object &t, size_t shots, uint64_t seed,
+                                             uint64_t first_shot) {
+                 const std::vector<uint8_t> ok = d.sample_shots(transmissions(d, t), shots, seed, first_shot);
+                 py::array_t<bool> out(ok.size());
+                 bool *p = out.mutable_data();
+                 for (size_t i = 0; i < ok.size(); i++) p[i] = ok[i];
+                 return out;
+             }, py::arg("transmission"), py::arg("shots"), py::kw_only(), py::arg("seed") = 0, py::arg("first_shot") = 0,
+             R"doc(
+            Monte Carlo: decode ``shots`` independent shots and return which succeeded, as a bool array.
+
+            Each shot costs one decoding, polynomial in the number of code qubits for
+            method='register', so this estimates the success probability of a code whose
+            decision tree is too large to walk. The standard error is sqrt(p (1 - p) / shots).
+
+            Shot i is ``sample(transmission, seed=LossDecoder.shot_seed(seed, first_shot + i))``,
+            so splitting a run into batches with ``first_shot`` gives exactly the same shots, on
+            every machine.
+        )doc")
+        .def_static("shot_seed", &LossDecoder::shot_seed, py::arg("seed"), py::arg("shot"),
+                    "The seed that sample_shots(..., seed=seed) uses for shot number `shot`.")
         .def("run", [lost_flags](const LossDecoder &d, GraphRegister &reg, const py::object &lost,
                                  const LossRun *resume, std::optional<size_t> max_attempts) {
                  return d.run(reg, lost_flags(lost), resume, max_attempts ? *max_attempts : SIZE_MAX);

@@ -57,6 +57,9 @@ constexpr size_t kArbitraryOrders = 4;
 // Up to this many code qubits every target is searched with all the orders.
 constexpr size_t kFullScanQubits = 16;
 
+// The most states the register method remembers its answers for, per cache.
+constexpr size_t kCacheLimit = size_t(1) << 18;
+
 // Probabilities that differ by less than this are a tie.
 constexpr double kTie = 1e-12;
 
@@ -117,6 +120,11 @@ bool LossDecoder::constrain(Affine &a, const LinearSpace &sp, size_t q, char wha
     case 'y': return a.add(cx ^ cz, bx != bz);
     }
     throw std::logic_error("Unknown constraint.");
+}
+
+size_t LossDecoder::KeyHash::operator()(const PlanKey &k) const {
+    uint64_t state = (*this)(k.key) ^ k.extra;
+    return size_t(splitmix64(state));
 }
 
 size_t LossDecoder::KeyHash::operator()(const Key &k) const {
@@ -354,20 +362,12 @@ LossDecoding LossDecoder::finish_pauli(LossDecoding d, const Op &op) const {
     return d;
 }
 
-LossDecoding LossDecoder::decode_pauli_linear(const std::vector<bool> &outcomes) const {
+LossDecoding LossDecoder::decode_pauli_linear(const Oracle &oracle) const {
     PauliState s;
     LossDecoding d;
-    size_t used = 0;
     std::optional<Op> current;
-    auto check_used = [&]() {
-        if (used != outcomes.size()) {
-            throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
-                                        std::to_string(outcomes.size()) + " outcomes were given.");
-        }
-    };
     while (true) {
         if (const std::optional<Op> done = pauli_solution(s, true)) {
-            check_used();
             return finish_pauli(d, *done);
         }
         int q;
@@ -393,18 +393,18 @@ LossDecoding LossDecoder::decode_pauli_linear(const std::vector<bool> &outcomes)
             letter = letter_at(current->x, current->z, size_t(q));
         }
         if (q < 0) {
-            check_used();
             d.finished = true;
             d.success = false;
             return d;
         }
         const LossAttempt m{code_.qubits()[q], std::string(1, letter)};
-        if (used == outcomes.size()) {
+        const int there = oracle(m);
+        if (there < 0) {
             d.next = m;
             return d;
         }
         const uint64_t bit = uint64_t(1) << q;
-        if (outcomes[used++]) {
+        if (there) {
             s.measured |= bit;
             if (letter != 'Z') s.mx |= bit;
             if (letter != 'X') s.mz |= bit;
@@ -420,6 +420,13 @@ LossDecoding LossDecoder::decode_pauli_linear(const std::vector<bool> &outcomes)
 // ----- Arbitrary basis -----
 
 std::optional<LossDecoder::ArbPlan> LossDecoder::arb_success(const ArbState &s) const {
+    const Key key{s.lost, s.arb, s.px, s.pz};
+    if (auto it = success_cache_.find(key); it != success_cache_.end()) return it->second;
+    if (success_cache_.size() >= kCacheLimit) success_cache_.clear();
+    return success_cache_.emplace(key, arb_success_uncached(s)).first->second;
+}
+
+std::optional<LossDecoder::ArbPlan> LossDecoder::arb_success_uncached(const ArbState &s) const {
     for (uint64_t m = s.arb; m; m &= m - 1) {
         const size_t t = size_t(lowest_bit(m));
         std::array<std::optional<Bits>, 9> checks;
@@ -511,6 +518,15 @@ and on t, also minimal. The best over the letter combinations and the seeded
 orders: fewest qubits still to measure (with a transmission, likeliest to be all
 there), then the lightest pattern. */
 LossDecoder::ArbPlan LossDecoder::plan_arbitrary(const ArbState &s, size_t t, size_t num_orders) const {
+    // The plan is a function of the state, so shots that reach the same state share it.
+    // The target and the number of orders go in the high bits of a fifth word.
+    const PlanKey key{Key{s.lost, s.arb, s.px, s.pz}, (uint64_t(t) << 32) | num_orders};
+    if (auto it = plan_cache_.find(key); it != plan_cache_.end()) return it->second;
+    if (plan_cache_.size() >= kCacheLimit) plan_cache_.clear();
+    return plan_cache_.emplace(key, plan_arbitrary_uncached(s, t, num_orders)).first->second;
+}
+
+LossDecoder::ArbPlan LossDecoder::plan_arbitrary_uncached(const ArbState &s, size_t t, size_t num_orders) const {
     const uint64_t all = (uint64_t(1) << code_.n()) - 1;
     const uint64_t tbit = uint64_t(1) << t;
     const uint64_t free = all & ~(s.lost | s.arb | s.px | s.pz | tbit);
@@ -617,20 +633,20 @@ LossStrategy LossDecoder::export_plan(const ArbPlan &p) const {
     return out;
 }
 
-LossDecoding LossDecoder::decode_arbitrary_linear(const std::vector<bool> &outcomes) const {
+LossDecoding LossDecoder::decode_arbitrary_linear(const Oracle &oracle) const {
     LossDecoding d;
     ArbState s;
-    size_t used = 0;
     int current = -1;
     ArbPlan plan;
     const uint64_t all = (uint64_t(1) << code_.n()) - 1;
     auto attempt = [&](size_t pos, const std::string &basis) {
         const LossAttempt m{code_.qubits()[pos], basis};
-        if (used == outcomes.size()) {
+        const int answer = oracle(m);
+        if (answer < 0) {
             d.next = m;
             throw NeedOutcome();
         }
-        const bool there = outcomes[used++];
+        const bool there = answer;
         if (there) {
             d.measured.push_back(m);
         } else {
@@ -703,10 +719,6 @@ LossDecoding LossDecoder::decode_arbitrary_linear(const std::vector<bool> &outco
         }
     } catch (const NeedOutcome &) {
         return d;
-    }
-    if (used != outcomes.size()) {
-        throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
-                                    std::to_string(outcomes.size()) + " outcomes were given.");
     }
     d.finished = true;
     return d;

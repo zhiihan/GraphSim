@@ -302,17 +302,12 @@ LossDecoder::Choice LossDecoder::choose(const PauliState &s) const {
     return choice;
 }
 
-LossDecoding LossDecoder::decode_pauli(const std::vector<bool> &outcomes) const {
+LossDecoding LossDecoder::decode_pauli(const Oracle &oracle) const {
     PauliState s;
     LossDecoding d;
-    size_t used = 0;
     while (true) {
         const Choice c = choose(s);
         if (c.none || c.complete) {
-            if (used != outcomes.size()) {
-                throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
-                                            std::to_string(outcomes.size()) + " outcomes were given.");
-            }
             d.finished = true;
             d.success = c.complete;
             if (c.complete) {
@@ -336,11 +331,12 @@ LossDecoding LossDecoder::decode_pauli(const std::vector<bool> &outcomes) const 
             }
         }
         const LossAttempt m{code_.qubits()[q], std::string(1, letter_at(c.op.x, c.op.z, q))};
-        if (used == outcomes.size()) {
+        const int there = oracle(m);
+        if (there < 0) {
             d.next = m;
             return d;
         }
-        if (outcomes[used++]) {
+        if (there) {
             s.measured |= uint64_t(1) << q;
             if (c.op.x >> q & 1) s.mx |= uint64_t(1) << q;
             if (c.op.z >> q & 1) s.mz |= uint64_t(1) << q;
@@ -547,9 +543,8 @@ size_t LossDecoder::pick(const ArbState &s, int current) const {
     return best;
 }
 
-LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) const {
+LossDecoding LossDecoder::decode_arbitrary(const Oracle &oracle) const {
     LossDecoding d;
-    size_t used = 0;
     ArbState st;
     const std::vector<size_t> *rem = &remaining(st);
     if (rem->empty()) {
@@ -577,11 +572,12 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
     };
     auto attempt = [&](size_t pos, const std::string &basis) {
         const LossAttempt m{code_.qubits()[pos], basis};
-        if (used == outcomes.size()) {
+        const int there = oracle(m);
+        if (there < 0) {
             d.next = m;
             throw NeedOutcome();
         }
-        const bool succeeded = outcomes[used++];
+        const bool succeeded = there;
         if (succeeded) {
             d.measured.push_back(m);
         } else {
@@ -635,10 +631,6 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
     } catch (const NeedOutcome &) {
         return d;
     }
-    if (used != outcomes.size()) {
-        throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
-                                    std::to_string(outcomes.size()) + " outcomes were given.");
-    }
     d.finished = true;
     d.success = ok;
     if (ok) d.strategy = export_strategy(*strat);
@@ -647,11 +639,21 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
 
 // ----- Shared -----
 
-LossDecoding LossDecoder::decode(const std::vector<bool> &outcomes) const {
+LossDecoding LossDecoder::decode_with(const Oracle &oracle) const {
     if (method_ != Method::Enumerate) {
-        return is_pauli() ? decode_pauli_linear(outcomes) : decode_arbitrary_linear(outcomes);
+        return is_pauli() ? decode_pauli_linear(oracle) : decode_arbitrary_linear(oracle);
     }
-    return is_pauli() ? decode_pauli(outcomes) : decode_arbitrary(outcomes);
+    return is_pauli() ? decode_pauli(oracle) : decode_arbitrary(oracle);
+}
+
+LossDecoding LossDecoder::decode(const std::vector<bool> &outcomes) const {
+    size_t used = 0;
+    LossDecoding d = decode_with([&](const LossAttempt &) { return used < outcomes.size() ? int(outcomes[used++]) : -1; });
+    if (d.finished && used != outcomes.size()) {
+        throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
+                                    std::to_string(outcomes.size()) + " outcomes were given.");
+    }
+    return d;
 }
 
 size_t LossDecoder::position(VertexIndex v) const {
@@ -681,14 +683,30 @@ LossDecoding LossDecoder::sample(const std::vector<double> &transmission, uint64
         if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
     }
     uint64_t state = seed;
-    std::vector<bool> outcomes;
-    while (true) {
-        LossDecoding d = decode(outcomes);
-        if (d.finished) return d;
-        // 53 random bits scaled by 2^-53: exact, so the shots are the same on every platform.
+    // One draw per attempt: 53 random bits scaled by 2^-53, exact, so the shots are the same on every platform.
+    return decode_with([&](const LossAttempt &a) {
         const double u = double(splitmix64(state) >> 11) * (1.0 / 9007199254740992.0);
-        outcomes.push_back(u < transmission[position(d.next->qubit)]);
+        return int(u < transmission[position(a.qubit)]);
+    });
+}
+
+uint64_t LossDecoder::shot_seed(uint64_t seed, uint64_t shot) {
+    uint64_t state = seed ^ (0x632be59bd9b4e019ULL * (shot + 1));
+    return splitmix64(state);
+}
+
+std::vector<uint8_t> LossDecoder::sample_shots(const std::vector<double> &transmission, size_t shots, uint64_t seed,
+                                               uint64_t first_shot) const {
+    if (transmission.size() != code_.n()) {
+        throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(code_.n()) +
+                                    "), got " + std::to_string(transmission.size()) + ".");
     }
+    for (double t : transmission) {
+        if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
+    }
+    std::vector<uint8_t> out(shots);
+    for (size_t i = 0; i < shots; i++) out[i] = sample(transmission, shot_seed(seed, first_shot + i)).success;
+    return out;
 }
 
 LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, const LossRun *resume,
@@ -700,9 +718,12 @@ LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, c
         }
     }
     LossRun r = resume ? *resume : LossRun{};
-    r.decoding = decode(r.outcomes);
-    for (size_t attempts = 0; !r.decoding.finished && attempts < max_attempts; attempts++) {
-        const LossAttempt &a = *r.decoding.next;
+    // Replay the attempts of `resume`, then make up to max_attempts new ones on the register.
+    size_t replayed = 0, attempts = 0;
+    r.decoding = decode_with([&](const LossAttempt &a) {
+        if (replayed < r.outcomes.size()) return int(r.outcomes[replayed++]);
+        if (attempts == max_attempts) return -1;
+        attempts++;
         const bool there = !(a.qubit < lost.size() && lost[a.qubit]);
         if (there) {
             if (a.basis == "arbitrary") {
@@ -714,7 +735,11 @@ LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, c
             }
         }
         r.outcomes.push_back(there);
-        r.decoding = decode(r.outcomes);
+        replayed++;
+        return int(there);
+    });
+    if (r.decoding.finished && replayed != r.outcomes.size()) {
+        throw std::invalid_argument("The run to resume has more attempts than its decoding.");
     }
     r.logical_outcome.reset();
     if (r.decoding.finished && r.decoding.success && is_pauli()) {
