@@ -33,8 +33,11 @@
 //    succeeded when the target and the whole pattern are measured. The
 //    target is chosen first; then strategies are switched as qubits are lost.
 //
-// Enumerating strategies takes time and memory exponential in n, so the
-// decoder is limited to 7 code qubits.
+// Building a decoder enumerates the stabilizer group, so its time and memory
+// grow as 2^n: a few milliseconds at 7 code qubits, but every extra qubit
+// doubles it (and the arbitrary basis grows faster still). Qubit sets are
+// 64-bit masks over the input and the code qubits, hence at most 63 code
+// qubits; in practice the cost stops you long before that.
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
@@ -115,8 +118,9 @@ struct LossRun {
 
 class LossDecoder {
   public:
-    //! The most code qubits a decoder is built for.
-    static constexpr size_t kMaxCodeQubits = 7;
+    /*! The most code qubits a decoder can hold (64-bit masks over the input and
+    the code qubits). Not a practical size: the cost is exponential in n. */
+    static constexpr size_t kMaxCodeQubits = 63;
 
     /*! A decoder for the logical measurement `basis`: "X", "Y" or "Z" for a logical Pauli
     of logical qubit `logical`, or "arbitrary" for a measurement in an arbitrary basis,
@@ -198,12 +202,12 @@ class LossDecoder {
   private:
     // ----- Pauli bases -----
     struct Op {
-        uint32_t x, z;
+        uint64_t x, z;
         unsigned phase;  //!< power of i; 0 or 2 for a Hermitian operator
-        uint32_t support() const { return x | z; }
+        uint64_t support() const { return x | z; }
     };
     struct PauliState {
-        uint32_t lost = 0, measured = 0, mx = 0, mz = 0;
+        uint64_t lost = 0, measured = 0, mx = 0, mz = 0;
     };
     struct Choice {
         bool none = false;      //!< no operator is left: failure
@@ -219,21 +223,21 @@ class LossDecoder {
     // Bit j of every mask is code qubit j.
     struct Strat {
         size_t target;
-        uint32_t x, z, support;
+        uint64_t x, z, support;
         int weight;
-        uint32_t c1x, c1z, c2x, c2z;  //!< the two checks
+        uint64_t c1x, c1z, c2x, c2z;  //!< the two checks
     };
     struct ArbState {
-        uint32_t lost = 0, arb = 0, px = 0, pz = 0;
+        uint64_t lost = 0, arb = 0, px = 0, pz = 0;
         bool operator<(const ArbState &o) const {
             return std::tie(lost, arb, px, pz) < std::tie(o.lost, o.arb, o.px, o.pz);
         }
     };
     void find_strategies();
     LossStrategy export_strategy(const Strat &s) const;
-    std::vector<size_t> filter(const std::vector<size_t> &indices, uint32_t lost, uint32_t arb, uint32_t px,
-                               uint32_t pz) const;
-    bool any_left(const std::vector<size_t> &indices, uint32_t lost, uint32_t arb, uint32_t px, uint32_t pz) const;
+    std::vector<size_t> filter(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px,
+                               uint64_t pz) const;
+    bool any_left(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px, uint64_t pz) const;
     const std::vector<size_t> &remaining(const ArbState &s) const;
     size_t pick(const ArbState &s, int current) const;
     LossDecoding decode_arbitrary(const std::vector<bool> &outcomes) const;
@@ -244,7 +248,7 @@ class LossDecoder {
     size_t position(VertexIndex v) const;  //!< index of a code qubit in code.qubits()
     void walk_tree() const;
     // The product of the transmissions over a mask of code-qubit positions.
-    double completion(uint32_t mask) const;
+    double completion(uint64_t mask) const;
 
     GraphCode code_;
     std::string basis_;
@@ -256,7 +260,7 @@ class LossDecoder {
     mutable std::map<ArbState, std::vector<size_t>> remaining_cache_;
     mutable std::map<std::pair<ArbState, int>, size_t> pick_cache_;
     mutable std::optional<std::map<std::pair<size_t, size_t>, uint64_t>> counts_;
-    mutable std::vector<std::pair<uint32_t, uint32_t>> leaves_;  //!< successful leaves: (succeeded, lost) masks
+    mutable std::vector<std::pair<uint64_t, uint64_t>> leaves_;  //!< successful leaves: (succeeded, lost) masks
 };
 
 } // namespace graphsim

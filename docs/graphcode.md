@@ -349,7 +349,8 @@ Photon loss erases a qubit and says which one, but only when you try to measure
 it. {py:class}`graphsim.LossDecoder` measures a logical qubit of a code with that
 kind of loss, following Sec. II of {cite:t}`bell2023` (the reference
 implementation is [LTdecode](https://github.com/tomjbell/LTdecode)). It is
-written in C++ and limited to 7 code qubits.
+written in C++. Its cost is exponential in the number of code qubits (see the
+notes below), so keep codes small: 7 code qubits take milliseconds.
 
 The decoder measures code qubits one at a time and chooses the next from which
 earlier attempts succeeded. Its choices depend only on those outcomes, so the
@@ -548,8 +549,10 @@ success probability alone would not.
 Notes:
 
 - The arbitrary-basis decoder enumerates the $2^{n+1}$ elements of the register's
-  stabilizer group, and a Pauli decoder the $2^{n-k}$ logical operators. That is
-  what limits both to 7 code qubits. The decision tree is walked once and
+  stabilizer group, and a Pauli decoder the $2^{n-k}$ logical operators, so each
+  extra qubit at least doubles the time and memory. The only hard limit is 63
+  code qubits (qubit sets are 64-bit masks); in practice the cost stops you well
+  before that. The decision tree is walked once and
   cached, so `success_probability` is a polynomial evaluation. For larger Pauli
   codes the register could answer the success question without enumerating
   anything: the input is in an eigenstate of the Pauli after measuring the

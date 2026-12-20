@@ -128,7 +128,9 @@ void bind_graphcode(py::module_ &m) {
 
         ``basis`` is 'X', 'Y' or 'Z' to measure that logical Pauli (Algorithm 1), or 'arbitrary'
         for a measurement in an arbitrary basis of a code with one logical qubit, by stabilizer
-        pathfinding (Algorithm 2). Limited to 7 code qubits.
+        pathfinding (Algorithm 2). Building the decoder and walking its decision tree take time
+        and memory exponential in the number of code qubits: milliseconds at 7, doubling (or
+        worse) with each qubit added. The hard limit is 63 code qubits.
 
         Once the code is prepared, the decoder only measures its qubits: ``decode`` replays a
         decoding step by step, and ``run`` performs it on a register, such as the register of a
