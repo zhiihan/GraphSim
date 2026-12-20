@@ -236,9 +236,10 @@ def test_limits_and_errors():
         graphsim.LossDecoder(code, "I")
     with pytest.raises(ValueError, match="out of range"):
         graphsim.LossDecoder(code, "X", 1)
-    big = code_of(9, [(0, 1), *[(i, i + 1) for i in range(1, 8)]])
-    assert big.n == 8
-    with pytest.raises(ValueError, match="limited to 7 code qubits"):
-        graphsim.LossDecoder(big, "X")
+    # Rejected before anything is enumerated, so this is cheap.
+    huge = code_of(65, [(i, i + 1) for i in range(64)])
+    assert huge.n == 64
+    with pytest.raises(ValueError, match="at most 63 code qubits"):
+        graphsim.LossDecoder(huge, "X")
     seven = code_of(8, [(i, i + 1) for i in range(7)] + [(0, 7)])
     assert graphsim.LossDecoder(seven, "Z").outcome_counts()

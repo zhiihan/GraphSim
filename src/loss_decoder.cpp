@@ -11,13 +11,13 @@ namespace graphsim {
 
 namespace {
 
-int popcount32(uint32_t v) {
+int popcount64(uint64_t v) {
     int c = 0;
     for (; v; v &= v - 1) c++;
     return c;
 }
 
-int lowest_bit(uint32_t v) {
+int lowest_bit(uint64_t v) {
     int i = 0;
     while (!((v >> i) & 1)) i++;
     return i;
@@ -53,7 +53,7 @@ uint64_t splitmix64(uint64_t &state) {
 }
 
 // 'I', 'X', 'Y' or 'Z' for the bits at position q.
-char letter_at(uint32_t x, uint32_t z, size_t q) {
+char letter_at(uint64_t x, uint64_t z, size_t q) {
     const bool xb = (x >> q) & 1, zb = (z >> q) & 1;
     return xb ? (zb ? 'Y' : 'X') : (zb ? 'Z' : 'I');
 }
@@ -99,7 +99,7 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                                     std::to_string(code.k()) + " logical qubits.");
     }
     if (code.n() > kMaxCodeQubits) {
-        throw std::invalid_argument("LossDecoder is limited to " + std::to_string(kMaxCodeQubits) +
+        throw std::invalid_argument("LossDecoder holds at most " + std::to_string(kMaxCodeQubits) +
                                     " code qubits, the code has " + std::to_string(code.n()) + ".");
     }
     const size_t n = code.n();
@@ -145,8 +145,8 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
     for (const PauliRow &r : rows) {
         Op op{0, 0, r.phase & 3};
         for (size_t q = 0; q < n; q++) {
-            if (r.xbit(q)) op.x |= uint32_t(1) << q;
-            if (r.zbit(q)) op.z |= uint32_t(1) << q;
+            if (r.xbit(q)) op.x |= uint64_t(1) << q;
+            if (r.zbit(q)) op.z |= uint64_t(1) << q;
         }
         ops_.push_back(op);
     }
@@ -212,7 +212,7 @@ std::string LossDecoder::op_string(const Op &op) const {
 }
 
 bool LossDecoder::valid(const Op &op, const PauliState &s) const {
-    const uint32_t support = op.support();
+    const uint64_t support = op.support();
     if (support & s.lost) return false;
     return !(((op.x ^ s.mx) | (op.z ^ s.mz)) & s.measured & support);
 }
@@ -224,7 +224,7 @@ LossDecoder::Choice LossDecoder::choose(const PauliState &s) const {
     // A fully measured operator is ranked by (weight, x, z); one still to be
     // finished by (qubits left to measure, weight, x, z), smallest first.
     auto less_complete = [](const Op &a, const Op &b) {
-        const int wa = popcount32(a.support()), wb = popcount32(b.support());
+        const int wa = popcount64(a.support()), wb = popcount64(b.support());
         if (wa != wb) return wa < wb;
         if (a.x != b.x) return a.x < b.x;
         return a.z < b.z;
@@ -237,7 +237,7 @@ LossDecoder::Choice LossDecoder::choose(const PauliState &s) const {
             const double pa = completion(a.support() & ~s.measured), pb = completion(b.support() & ~s.measured);
             if (pa != pb) return pa > pb;
         }
-        const int ra = popcount32(a.support() & ~s.measured), rb = popcount32(b.support() & ~s.measured);
+        const int ra = popcount64(a.support() & ~s.measured), rb = popcount64(b.support() & ~s.measured);
         if (ra != rb) return ra < rb;
         return less_complete(a, b);
     };
@@ -281,10 +281,10 @@ LossDecoding LossDecoder::decode_pauli(const std::vector<bool> &outcomes) const 
         // The next qubit of the operator: the lowest, or with a transmission
         // the least reliable (the lowest of those), so that a loss is found
         // before other qubits are committed to this operator.
-        const uint32_t left = c.op.support() & ~s.measured;
+        const uint64_t left = c.op.support() & ~s.measured;
         int q = lowest_bit(left);
         if (policy_ == Policy::RankLeastReliableFirst) {
-            for (uint32_t m = left; m; m &= m - 1) {
+            for (uint64_t m = left; m; m &= m - 1) {
                 const int p = lowest_bit(m);
                 if (transmission_[p] < transmission_[q]) q = p;
             }
@@ -295,13 +295,13 @@ LossDecoding LossDecoder::decode_pauli(const std::vector<bool> &outcomes) const 
             return d;
         }
         if (outcomes[used++]) {
-            s.measured |= uint32_t(1) << q;
-            if (c.op.x >> q & 1) s.mx |= uint32_t(1) << q;
-            if (c.op.z >> q & 1) s.mz |= uint32_t(1) << q;
+            s.measured |= uint64_t(1) << q;
+            if (c.op.x >> q & 1) s.mx |= uint64_t(1) << q;
+            if (c.op.z >> q & 1) s.mz |= uint64_t(1) << q;
             d.measured.push_back(m);
             d.measured_positions.push_back(q);
         } else {
-            s.lost |= uint32_t(1) << q;
+            s.lost |= uint64_t(1) << q;
             d.lost.push_back(m.qubit);
         }
     }
@@ -314,29 +314,29 @@ void LossDecoder::find_strategies() {
     // Position 0 is the input, position j + 1 is code qubit j.
     std::vector<VertexIndex> order = {code_.inputs()[0]};
     for (VertexIndex q : code_.qubits()) order.push_back(q);
-    using PauliBits = std::pair<uint32_t, uint32_t>;
+    using PauliBits = std::pair<uint64_t, uint64_t>;
     std::vector<PauliBits> group = {{0, 0}};
     for (const std::string &s : code_.graph_register().stabilizer_list()) {
         size_t start = 0;
         while (start < s.size() && (s[start] == '+' || s[start] == '-' || s[start] == 'i')) start++;
         const std::string body = s.substr(start);
-        uint32_t gx = 0, gz = 0;
+        uint64_t gx = 0, gz = 0;
         for (size_t j = 0; j < N; j++) {
             const char c = body[order[j]];
-            if (c == 'X' || c == 'Y') gx |= uint32_t(1) << j;
-            if (c == 'Z' || c == 'Y') gz |= uint32_t(1) << j;
+            if (c == 'X' || c == 'Y') gx |= uint64_t(1) << j;
+            if (c == 'Z' || c == 'Y') gz |= uint64_t(1) << j;
         }
         const size_t count = group.size();
         for (size_t i = 0; i < count; i++) group.push_back({group[i].first ^ gx, group[i].second ^ gz});
     }
-    std::map<uint32_t, std::vector<PauliBits>> by_support;
+    std::map<uint64_t, std::vector<PauliBits>> by_support;
     for (const auto &[x, z] : group) {
         if (x | z) by_support[x | z].push_back({x, z});
     }
     // Is it the product of two stabilizer elements on disjoint supports?
-    auto trivial = [&](uint32_t x, uint32_t z) {
-        const uint32_t supp = x | z;
-        for (uint32_t sub = (supp - 1) & supp; sub; sub = (sub - 1) & supp) {
+    auto trivial = [&](uint64_t x, uint64_t z) {
+        const uint64_t supp = x | z;
+        for (uint64_t sub = (supp - 1) & supp; sub; sub = (sub - 1) & supp) {
             auto it = by_support.find(sub);
             if (it == by_support.end()) continue;
             for (const auto &[ax, az] : it->second) {
@@ -346,15 +346,15 @@ void LossDecoder::find_strategies() {
         return false;
     };
     // X < Y < Z, the order in which the pairs of bases are tried.
-    auto letter_index = [](uint32_t x, uint32_t z, size_t q) {
+    auto letter_index = [](uint64_t x, uint64_t z, size_t q) {
         const bool xb = (x >> q) & 1, zb = (z >> q) & 1;
         return xb ? (zb ? 1 : 0) : 2;
     };
     for (size_t t = 1; t <= n; t++) {
-        const uint32_t others = ((uint32_t(1) << N) - 1) & ~(uint32_t(1) | (uint32_t(1) << t));
+        const uint64_t others = ((uint64_t(1) << N) - 1) & ~(uint64_t(1) | (uint64_t(1) << t));
         std::map<std::pair<int, int>, std::vector<PauliBits>> buckets;
         for (const auto &[x, z] : group) {
-            const uint32_t s = x | z;
+            const uint64_t s = x | z;
             if (!(s & 1) || !((s >> t) & 1)) continue;
             if (trivial(x, z)) continue;
             buckets[{letter_index(x, z, 0), letter_index(x, z, t)}].push_back({x, z});
@@ -374,7 +374,7 @@ void LossDecoder::find_strategies() {
                         s.x = key.first >> 1;
                         s.z = key.second >> 1;
                         s.support = s.x | s.z;
-                        s.weight = popcount32(s.support);
+                        s.weight = popcount64(s.support);
                         s.c1x = (x1 & others) >> 1;
                         s.c1z = (z1 & others) >> 1;
                         s.c2x = (x2 & others) >> 1;
@@ -408,10 +408,10 @@ LossStrategy LossDecoder::export_strategy(const Strat &s) const {
     return out;
 }
 
-std::vector<size_t> LossDecoder::filter(const std::vector<size_t> &indices, uint32_t lost, uint32_t arb, uint32_t px,
-                                        uint32_t pz) const {
+std::vector<size_t> LossDecoder::filter(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px,
+                                        uint64_t pz) const {
     std::vector<size_t> out;
-    const uint32_t done = px | pz;
+    const uint64_t done = px | pz;
     for (size_t i : indices) {
         const Strat &s = strategies_[i];
         if (s.support & (lost | arb)) continue;
@@ -423,9 +423,9 @@ std::vector<size_t> LossDecoder::filter(const std::vector<size_t> &indices, uint
     return out;
 }
 
-bool LossDecoder::any_left(const std::vector<size_t> &indices, uint32_t lost, uint32_t arb, uint32_t px,
-                           uint32_t pz) const {
-    const uint32_t done = px | pz;
+bool LossDecoder::any_left(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px,
+                           uint64_t pz) const {
+    const uint64_t done = px | pz;
     for (size_t i : indices) {
         const Strat &s = strategies_[i];
         if (s.support & (lost | arb)) continue;
@@ -455,7 +455,7 @@ size_t LossDecoder::pick(const ArbState &s, int current) const {
     auto cached = pick_cache_.find(key);
     if (cached != pick_cache_.end()) return cached->second;
     const std::vector<size_t> &rem = remaining(s);
-    const uint32_t done = s.px | s.pz;
+    const uint64_t done = s.px | s.pz;
     size_t best = rem[0];
     const int start = int(code_.n()) + 1;
     std::tuple<int, int, int> lowest(start, start, start);
@@ -471,27 +471,27 @@ size_t LossDecoder::pick(const ArbState &s, int current) const {
         if (current >= 0 && (int)st.target != current) continue;
         // Only a strategy at least as good on the second key can win.
         if (!by_transmission && st.weight > std::get<1>(lowest)) continue;
-        const double p = by_transmission ? completion(st.support | (uint32_t(1) << st.target)) : 0.0;
+        const double p = by_transmission ? completion(st.support | (uint64_t(1) << st.target)) : 0.0;
         if (by_transmission && -p > std::get<1>(lowest_t)) continue;
         auto sub = sub_cache.find(st.target);
         if (sub == sub_cache.end()) {
-            sub = sub_cache.emplace(st.target, filter(rem, s.lost, s.arb | (uint32_t(1) << st.target), s.px, s.pz))
+            sub = sub_cache.emplace(st.target, filter(rem, s.lost, s.arb | (uint64_t(1) << st.target), s.px, s.pz))
                       .first;
         }
         int not_tolerant = 0;
-        for (uint32_t m = st.support & ~done; m; m &= m - 1) {
-            const uint32_t q = uint32_t(1) << lowest_bit(m);
-            if (!any_left(sub->second, s.lost | q, s.arb | (uint32_t(1) << st.target), s.px, s.pz)) not_tolerant++;
+        for (uint64_t m = st.support & ~done; m; m &= m - 1) {
+            const uint64_t q = uint64_t(1) << lowest_bit(m);
+            if (!any_left(sub->second, s.lost | q, s.arb | (uint64_t(1) << st.target), s.px, s.pz)) not_tolerant++;
         }
         if (by_transmission) {
-            const std::tuple<int, double, int, int> score(not_tolerant, -p, st.weight, popcount32(st.x));
+            const std::tuple<int, double, int, int> score(not_tolerant, -p, st.weight, popcount64(st.x));
             if (score <= lowest_t) {
                 best = i;
                 lowest_t = score;
             }
             continue;
         }
-        const std::tuple<int, int, int> score(not_tolerant, st.weight, popcount32(st.x));
+        const std::tuple<int, int, int> score(not_tolerant, st.weight, popcount64(st.x));
         if (score <= lowest) {
             best = i;
             lowest = score;
@@ -515,7 +515,7 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
     current = (int)strat->target;
     bool target_measured = false, done = false, ok = false;
 
-    auto bit = [](uint32_t mask, int q) { return (mask >> q) & 1; };
+    auto bit = [](uint64_t mask, int q) { return (mask >> q) & 1; };
     auto finished = [&]() {
         if (!((st.px ^ strat->x) & strat->support) && !((st.pz ^ strat->z) & strat->support) &&
             bit(st.arb, current)) {
@@ -556,10 +556,10 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
                     target_measured = true;
                 } else {
                     if (attempt(current, "arbitrary")) {
-                        st.arb |= uint32_t(1) << current;
+                        st.arb |= uint64_t(1) << current;
                         target_measured = true;
                     } else {
-                        st.lost |= uint32_t(1) << current;
+                        st.lost |= uint64_t(1) << current;
                     }
                     rem = &remaining(st);
                 }
@@ -574,10 +574,10 @@ LossDecoding LossDecoder::decode_arbitrary(const std::vector<bool> &outcomes) co
             const int q = lowest_bit(strat->support & ~(st.px | st.pz));
             const std::string letter(1, letter_at(strat->x, strat->z, q));
             if (attempt(q, letter)) {
-                st.px |= strat->x & (uint32_t(1) << q);
-                st.pz |= strat->z & (uint32_t(1) << q);
+                st.px |= strat->x & (uint64_t(1) << q);
+                st.pz |= strat->z & (uint64_t(1) << q);
             } else {
-                st.lost |= uint32_t(1) << q;
+                st.lost |= uint64_t(1) << q;
             }
             rem = &remaining(st);
             if (!rem->empty()) {
@@ -612,7 +612,7 @@ size_t LossDecoder::position(VertexIndex v) const {
     return size_t(it - qs.begin());
 }
 
-double LossDecoder::completion(uint32_t mask) const {
+double LossDecoder::completion(uint64_t mask) const {
     double p = 1.0;
     for (; mask; mask &= mask - 1) p *= transmission_[lowest_bit(mask)];
     return p;
@@ -677,7 +677,7 @@ LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, c
 void LossDecoder::walk_tree() const {
     if (counts_) return;
     std::map<std::pair<size_t, size_t>, uint64_t> counts;
-    std::vector<std::pair<uint32_t, uint32_t>> leaves;
+    std::vector<std::pair<uint64_t, uint64_t>> leaves;
     std::vector<std::vector<bool>> stack = {{}};
     while (!stack.empty()) {
         std::vector<bool> outcomes = std::move(stack.back());
@@ -689,10 +689,10 @@ void LossDecoder::walk_tree() const {
             outcomes.back() = false;
             stack.push_back(std::move(outcomes));
         } else if (d.success) {
-            uint32_t ok = 0, gone = 0;
-            for (const LossAttempt &m : d.measured) ok |= uint32_t(1) << position(m.qubit);
-            for (VertexIndex v : d.lost) gone |= uint32_t(1) << position(v);
-            if ((ok & gone) || size_t(popcount32(ok) + popcount32(gone)) != outcomes.size()) {
+            uint64_t ok = 0, gone = 0;
+            for (const LossAttempt &m : d.measured) ok |= uint64_t(1) << position(m.qubit);
+            for (VertexIndex v : d.lost) gone |= uint64_t(1) << position(v);
+            if ((ok & gone) || size_t(popcount64(ok) + popcount64(gone)) != outcomes.size()) {
                 throw std::logic_error("A decoding attempted a qubit twice.");
             }
             counts[{d.measured.size(), d.lost.size()}]++;
@@ -711,7 +711,7 @@ const std::map<std::pair<size_t, size_t>, uint64_t> &LossDecoder::outcome_counts
 
 std::vector<std::pair<std::vector<VertexIndex>, std::vector<VertexIndex>>> LossDecoder::success_leaves() const {
     walk_tree();
-    auto vertices = [&](uint32_t mask) {
+    auto vertices = [&](uint64_t mask) {
         std::vector<VertexIndex> out;
         for (; mask; mask &= mask - 1) out.push_back(code_.qubits()[lowest_bit(mask)]);
         return out;
@@ -724,10 +724,10 @@ std::vector<std::pair<std::vector<VertexIndex>, std::vector<VertexIndex>>> LossD
 std::map<std::vector<VertexIndex>, int64_t> LossDecoder::success_polynomial() const {
     walk_tree();
     // prod(eta, ok) * prod(1 - eta, gone) = sum over subsets S of gone of (-1)^|S| prod(eta, ok | S).
-    std::map<uint32_t, int64_t> terms;
+    std::map<uint64_t, int64_t> terms;
     for (const auto &[ok, gone] : leaves_) {
-        for (uint32_t sub = gone;; sub = (sub - 1) & gone) {
-            terms[ok | sub] += (popcount32(sub) & 1) ? -1 : 1;
+        for (uint64_t sub = gone;; sub = (sub - 1) & gone) {
+            terms[ok | sub] += (popcount64(sub) & 1) ? -1 : 1;
             if (!sub) break;
         }
     }
@@ -735,7 +735,7 @@ std::map<std::vector<VertexIndex>, int64_t> LossDecoder::success_polynomial() co
     for (const auto &[mask, c] : terms) {
         if (!c) continue;
         std::vector<VertexIndex> mono;
-        for (uint32_t m = mask; m; m &= m - 1) mono.push_back(code_.qubits()[lowest_bit(m)]);
+        for (uint64_t m = mask; m; m &= m - 1) mono.push_back(code_.qubits()[lowest_bit(m)]);
         out[mono] = c;
     }
     return out;
@@ -762,8 +762,8 @@ double LossDecoder::success_probability(const std::vector<double> &eta) const {
     double total = 0;
     for (const auto &[ok, gone] : leaves_) {
         double p = 1.0;
-        for (uint32_t m = ok; m; m &= m - 1) p *= eta[lowest_bit(m)];
-        for (uint32_t m = gone; m; m &= m - 1) p *= 1 - eta[lowest_bit(m)];
+        for (uint64_t m = ok; m; m &= m - 1) p *= eta[lowest_bit(m)];
+        for (uint64_t m = gone; m; m &= m - 1) p *= 1 - eta[lowest_bit(m)];
         total += p;
     }
     return total;
