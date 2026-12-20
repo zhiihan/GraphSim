@@ -151,6 +151,159 @@ def code_figure():
     save(fig, "graphcode/codes.png")
 
 
+def circuit_columns(circuit, nqubits):
+    """Cells of a circuit diagram, one list per qubit, from a GraphCode encoder.
+
+    Reads the circuit's text: ``H``, ``RX`` (the |+> labels), ``CZ`` pairs, ``MX``
+    and the classical feedback ``CX``/``CZ`` ``rec[-1]``.
+    """
+    labels = [r"$|+\rangle$"] * nqubits
+    columns = []  # each a dict: qubit -> cell
+    meter = None
+    for line in str(circuit).splitlines():
+        name, *args = line.split()
+        if name == "H":
+            columns.append({int(a): ("gate", "$H$") for a in args})
+            labels[int(args[0])] = r"$|\phi\rangle$"
+        elif name == "CZ" and args[0] != "rec[-1]":
+            for a, b in zip(args[::2], args[1::2], strict=True):
+                lo, hi = sorted((int(a), int(b)))
+                columns.append({lo: ("ctrl", hi - lo), hi: ("control",)})
+        elif name == "MX":
+            meter = int(args[0])
+            columns.append({meter: ("meter", "X", None)})
+        elif name in ("CX", "CZ"):  # feedback: rec[-1] q
+            pauli = {"CX": "X", "CY": "Y", "CZ": "Z"}[name]
+            col = columns[-1] if columns and "feedback" in columns[-1] else {}
+            col["feedback"] = True
+            for target in args[1::2]:
+                col[int(target)] = ("gate", f"${pauli}^m$")
+            if col not in columns:
+                columns.append(col)
+    # the classical wire runs from the measurement to the last correction
+    last = max(
+        (q for c in columns if "feedback" in c for q in c if q != "feedback"),
+        default=meter,
+    )
+    rows = [[("lstick", labels[q])] for q in range(nqubits)]
+    after_meter = False
+    for col in columns:
+        for q in range(nqubits):
+            cell = col.get(q, "cw" if after_meter and q == meter else "qw")
+            if cell[0] == "meter":
+                cell = ("meter", "X", last)
+                after_meter = True
+            rows[q].append(cell)
+    return rows
+
+
+def circuit_diagram(rows, ax):
+    """Draw a small quantum circuit from rows of cells, like quantikz.
+
+    Each row is a list of cells, one per column: ``("lstick", text)``,
+    ``("gate", text)``, ``("ctrl", rows_down)`` (a dot joined to a control or
+    gate rows down), ``("control",)`` (a dot), ``("meter", text, last_row)``,
+    ``"qw"`` (quantum wire) or ``"cw"`` (classical wire).
+    """
+    ncols = len(rows[0])
+    for y, row in enumerate(rows):
+        for x, cell in enumerate(row):
+            kind = cell if isinstance(cell, str) else cell[0]
+            if kind == "lstick":
+                ax.text(
+                    x + 0.9, y, cell[1], ha="right", va="center", size=12, color=INK
+                )
+            elif kind == "cw":
+                for dy in (-0.04, 0.04):
+                    ax.plot([x, x + 1], [y + dy] * 2, color=INK, lw=0.9, zorder=1)
+            else:
+                ax.plot([x, x + 1], [y, y], color=INK, lw=1.2, zorder=1)
+    for y, row in enumerate(rows):
+        for x, cell in enumerate(row):
+            if isinstance(cell, str):
+                continue
+            cx = x + 0.5
+            if cell[0] in ("gate", "meter"):
+                w = 0.64
+                ax.add_patch(
+                    plt.Rectangle(
+                        (cx - w / 2, y - 0.3),
+                        w,
+                        0.6,
+                        fc="white",
+                        ec=INK,
+                        lw=1.2,
+                        zorder=2,
+                    )
+                )
+                label = cell[1] if cell[0] == "gate" else f"$M_{cell[1]}$"
+                ax.text(
+                    cx, y, label, ha="center", va="center", size=11, color=INK, zorder=3
+                )
+                if cell[0] == "meter":
+                    ax.plot(
+                        [cx] * 2,
+                        [y + 0.3, cell[2]],
+                        color=INK,
+                        lw=0.9,
+                        ls=(0, (2, 2)),
+                        zorder=0,
+                    )
+            elif cell[0] in ("ctrl", "control"):
+                ax.scatter([cx], [y], s=38, color=INK, zorder=3)
+                if cell[0] == "ctrl":
+                    ax.plot([cx, cx], [y, y + cell[1]], color=INK, lw=1.2, zorder=2)
+    ax.set_xlim(-0.2, ncols + 0.1)
+    ax.set_ylim(len(rows) - 0.4, -0.6)
+    ax.axis("off")
+
+
+def quantikz(rows):
+    """The LaTeX (quantikz package) of the same rows. Cells are in math mode."""
+    out = []
+    for row in rows:
+        cells = []
+        for cell in row:
+            if cell == "qw":
+                cells.append(r"\qw")
+            elif cell == "cw":
+                cells.append(r"\cw")
+            elif cell[0] == "lstick":
+                cells.append(rf"\lstick{{{cell[1].strip('$')}}}")
+            elif cell[0] == "gate":
+                cells.append(rf"\gate{{{cell[1].strip('$')}}}")
+            elif cell[0] == "ctrl":
+                cells.append(rf"\ctrl{{{cell[1]}}}")
+            elif cell[0] == "control":
+                cells.append(r"\control{}")
+            elif cell[0] == "meter":
+                cells.append(rf"\meter{{{cell[1]}}}")
+        out.append(" & ".join(cells))
+    return "\\begin{quantikz}\n" + " \\\\\n".join(out) + "\n\\end{quantikz}"
+
+
+def pentagon_code():
+    reg = graphsim.GraphRegister(5)
+    for v in range(5):
+        reg.H(v)
+    for v in range(5):
+        reg.CZ(v, (v + 1) % 5)
+    return graphsim.GraphCode(reg, inputs=[0])
+
+
+def encoder_figure():
+    """The encoder circuit of the pentagon code, and the code drawn."""
+    code = pentagon_code()
+    rows = circuit_columns(code.encoder_circuit(), 5)
+    fig, ax = plt.subplots(figsize=(8.6, 3.6))
+    circuit_diagram(rows, ax)
+    save(fig, "graphcode/encoder-circuit.png")
+    print(quantikz(rows))
+    fig, ax = plt.subplots(figsize=(3.6, 3.4))
+    graphsim.draw(code, ax, labels="both")
+    save(fig, "graphcode/pentagon-draw.png")
+
+
 def loss_figure():
     """Probability of a logical measurement against the loss of each qubit."""
     reg = graphsim.GraphRegister(5)
@@ -276,6 +429,7 @@ if __name__ == "__main__":
     local_complementation_figure()
     canonical_figure()
     code_figure()
+    encoder_figure()
     loss_figure()
     methods_figure()
     noise_figure()
