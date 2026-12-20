@@ -641,7 +641,7 @@ class _Bars:
             table.add_section()
         finished = sum(s.completed for s in self.states)
         table.add_row(
-            "Total",
+            "total",
             "",
             mark(all_done, self.total_spinner.render(now)),
             _bar(finished / len(self.states)),

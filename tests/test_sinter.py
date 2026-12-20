@@ -320,7 +320,7 @@ def test_adaptive_collect_progress_bars():
         assert "shots/s" not in lines[0]
         # The completed task (states[1]) has no row.
         assert len(lines) == 5  # header, three tasks on screen, Total
-        assert lines[-1].split()[0] == "Total"
+        assert lines[-1].split()[0] == "total"
         # d=3, p=0.004 is task 1: 7 errors, 400 shots, 3 workers.
         row = lines[1].split()
         assert row[0] == "1/4" and row[4:7] == ["x3", "7", "400"]
