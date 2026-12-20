@@ -876,24 +876,27 @@ void GraphRegister::absorb_paulis() {
     }
 }
 
-//! Rewrite the register into reduced form without changing its state.
+//! A copy of the register in reduced form. The state does not change.
 /*! Reduced form (Definition III.1 of arXiv:2109.10210): every VOP is c z,
 with c in {I, S, H} and z in {I, Z} (z applied first), and no edge joins
-two vertices whose c is H. A state has many reduced forms; canonicalize()
+two vertices whose c is H. A state has many reduced forms; canonical_form()
 picks a unique one. */
-void GraphRegister::reduce() {
-    reduce_cosets();
-    absorb_paulis();
+GraphRegister GraphRegister::reduced_form() const {
+    GraphRegister out(*this);
+    out.reduce_cosets();
+    out.absorb_paulis();
+    return out;
 }
 
-//! Rewrite the register into canonical form without changing its state.
+//! A copy of the register in canonical form. The state does not change.
 /*! Canonical form (Definition III.2 of arXiv:2109.10210): reduced form, and
 every neighbor of a vertex whose c is H has a higher index. Two registers
 hold the same state (up to global phase) if and only if their canonical forms
 have the same edges and VOPs (Theorem III.4). */
-void GraphRegister::canonicalize() {
-    reduce_cosets();
-    const VertexIndex n = vertices.size();
+GraphRegister GraphRegister::canonical_form() const {
+    GraphRegister out(*this);
+    out.reduce_cosets();
+    const VertexIndex n = out.vertices.size();
     // Move each H down to its lowest neighbor y below it. If y is in the coset
     // of I, a pivot on (x, y) moves the H: x -> I, y -> H. If y is in S,
     // inverting about x first sends x to SH and y to I (x's other neighbors
@@ -904,26 +907,27 @@ void GraphRegister::canonicalize() {
     for (bool changed = true; changed;) {
         changed = false;
         for (VertexIndex x = n; x-- > 0;) {
-            if (coset(vertices[x]) != CO_H) continue;
+            if (coset(out.vertices[x]) != CO_H) continue;
             bool found = false;
             VertexIndex y = 0;
-            for (VertexIndex u : vertices[x].neighbors) {
+            for (VertexIndex u : out.vertices[x].neighbors) {
                 if (u < x && (!found || u < y)) {
                     y = u;
                     found = true;
                 }
             }
             if (!found) continue;
-            assert(coset(vertices[y]) == CO_I || coset(vertices[y]) == CO_S);
-            if (coset(vertices[y]) == CO_S) invert_neighborhood(x);
-            pivot(x, y);
+            assert(coset(out.vertices[y]) == CO_I || coset(out.vertices[y]) == CO_S);
+            if (coset(out.vertices[y]) == CO_S) out.invert_neighborhood(x);
+            out.pivot(x, y);
             changed = true;
         }
     }
-    absorb_paulis();
+    out.absorb_paulis();
+    return out;
 }
 
-//! Whether the register is in reduced form (see reduce()).
+//! Whether the register is in reduced form (see reduced_form()).
 bool GraphRegister::is_reduced() const {
     const LocCliffOp allowed[6] = {lco_Id, lco_Z,         lco_S,
                                    lco_S * lco_Z, lco_H, lco_H * lco_Z};
@@ -938,7 +942,7 @@ bool GraphRegister::is_reduced() const {
     return true;
 }
 
-//! Whether the register is in canonical form (see canonicalize()).
+//! Whether the register is in canonical form (see canonical_form()).
 bool GraphRegister::is_canonical() const {
     if (!is_reduced()) return false;
     for (VertexIndex v = 0; v < vertices.size(); v++) {

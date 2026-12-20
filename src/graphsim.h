@@ -136,8 +136,8 @@ class GraphRegister {
     vector<string> vop_list() const;
     vector<string> stabilizer_list() const;
     vector<string> canonical_stabilizers() const;
-    void reduce();
-    void canonicalize();
+    GraphRegister reduced_form() const;
+    GraphRegister canonical_form() const;
     bool is_reduced() const;
     bool is_canonical() const;
 

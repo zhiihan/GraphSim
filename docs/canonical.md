@@ -67,7 +67,6 @@ graph, but most stabilizer graphs are not canonical.
 
 | Method | Returns |
 | --- | --- |
-| {py:obj}`reduce() <graphsim.GraphRegister.reduce>`, {py:obj}`canonicalize() <graphsim.GraphRegister.canonicalize>` | nothing: rewrites the register in place, keeping the state |
 | {py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>`, {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` | a new register in that form; the original is unchanged |
 | {py:obj}`is_reduced() <graphsim.GraphRegister.is_reduced>`, {py:obj}`is_canonical() <graphsim.GraphRegister.is_canonical>` | whether the register is already in that form |
 | {py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` | a hashable `(VOP names, sorted edges)` tuple of the canonical form |
@@ -195,7 +194,7 @@ Paulis:
 - a pivot on $(x, y)$ multiplies the VOPs of $x$ and $y$ by $H$, and leaves
   the rest.
 
-{py:obj}`reduce() <graphsim.GraphRegister.reduce>` then runs three steps. Each has a count that drops every time, so
+{py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>` runs three steps. Each has a count that drops every time, so
 each ends:
 
 1. **$HS$ and $HSH$.** Invert about the qubit: $HS$ becomes $S$ and $HSH$
@@ -208,7 +207,7 @@ each ends:
    there. Either way there is one $SH$ fewer.
 3. **$H$ next to $H$.** Pivot on the edge: both become $I$.
 
-{py:obj}`canonicalize() <graphsim.GraphRegister.canonicalize>` adds a step before the last one below. While some qubit $x$
+{py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` adds a step before the last one below. While some qubit $x$
 with an $H$ has a neighbor below it, take the lowest such neighbor $y$. It is
 $I$ or $S$, since the form is reduced. If it is $S$, invert about $x$ first:
 $x$ becomes $SH$, $y$ becomes $I$, and $x$'s other neighbors stay in
@@ -242,7 +241,7 @@ Stim `TableauSimulator` side by side, as in `tests/test_compare_stim.py`.
 | `test_forms_keep_the_state` | On random circuits of up to 12 qubits, {py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>` and {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` are in their forms and hold Stim's state, and {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` equals Stim's exactly |
 | `test_forms_keep_the_state_large` | The same on 30 to 60 qubits and 500 to 1500 operations |
 | `test_canonical_form_is_unique` | Random {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` rewrites (same state, other graph) give the same canonical form |
-| `test_in_place_and_idempotent` | {py:obj}`reduce() <graphsim.GraphRegister.reduce>` and {py:obj}`canonicalize() <graphsim.GraphRegister.canonicalize>` keep the state in place, and a canonical register stays the same |
+| `test_copies_and_idempotent` | {py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>` and {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` keep the state, and a canonical register stays the same |
 | `test_all_small_states` | Builds every stabilizer state on 1, 2 and 3 qubits (6, 60 and 1080): every canonical form is different, and every {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` matches Stim |
 | `test_paper_figure_1` | The canonical state in Fig. 1 of the paper is recognised, and recovered from a rewritten graph |
 | `test_reduced_vop_names` | The six reduced VOPs are `IA`, `ZA`, `YB`, `XB`, `YC`, `XC` |

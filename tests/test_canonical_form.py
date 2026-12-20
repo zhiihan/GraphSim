@@ -10,7 +10,7 @@ unique.
 
 Checked here:
 
-* reduce() and canonicalize() leave the state alone, checked against Stim;
+* reduced_form() and canonical_form() leave the state alone, checked against Stim;
 * their results are in reduced and canonical form;
 * canonical_stabilizers() is exactly Stim's TableauSimulator.canonical_stabilizers();
 * for up to 3 qubits, every stabilizer state is reached, and the canonical
@@ -126,22 +126,22 @@ def test_canonical_form_is_unique(case, rnd):
 
 @settings(max_examples=200, deadline=None)
 @given(circuits())
-def test_in_place_and_idempotent(case):
+def test_copies_and_idempotent(case):
     n, ops = case
     gr, sim = run_both(n, ops)
     key = gr.canonical_key()
-    gr.reduce()
-    assert gr.is_reduced()
+    reduced = gr.reduced_form()
+    assert reduced.is_reduced()
+    assert_same_state(reduced, sim, n)
     assert_same_state(gr, sim, n)
-    gr.canonicalize()
-    assert gr.is_canonical()
-    assert_same_state(gr, sim, n)
+    canon = gr.canonical_form()
+    assert canon.is_canonical()
+    assert_same_state(canon, sim, n)
     # Canonical form is a fixed point of both rewrites.
-    before = (gr.vop_list(), edges(gr))
-    gr.reduce()
-    gr.canonicalize()
-    assert (gr.vop_list(), edges(gr)) == before
-    assert gr.canonical_key() == key == (tuple(gr.vop_list()), tuple(sorted(edges(gr))))
+    before = (canon.vop_list(), edges(canon))
+    for r in (canon.reduced_form(), canon.canonical_form(), reduced.canonical_form()):
+        assert (r.vop_list(), edges(r)) == before
+    assert canon.canonical_key() == key == (tuple(canon.vop_list()), tuple(sorted(edges(canon))))
 
 
 def all_states(n):
@@ -208,21 +208,20 @@ def test_paper_figure_1():
         getattr(gr, gate)(q - 1)
     assert gr.is_canonical()
     before = (gr.vop_list(), edges(gr))
-    gr.canonicalize()
-    assert (gr.vop_list(), edges(gr)) == before
+    again = gr.canonical_form()
+    assert (again.vop_list(), edges(again)) == before
     # The same state, built another way, gets the same form.
     other = gr.copy()
     for v in [2, 0, 5, 3, 6, 1]:
         other.invert_neighborhood(v)
     assert not other.is_canonical()
-    other.canonicalize()
+    other = other.canonical_form()
     assert (other.vop_list(), edges(other)) == before
 
 
 def test_empty_register():
     gr = graphsim.GraphRegister(0)
-    gr.canonicalize()
-    assert gr.is_canonical()
+    assert gr.canonical_form().is_canonical()
     assert gr.canonical_stabilizers() == []
     assert gr.canonical_key() == ((), ())
 
@@ -240,9 +239,9 @@ def test_large_register():
         getattr(gr, rnd.choice("HSXZ"))(a)
         gr.CZ(a, a + 1)
     key = gr.canonical_key()
-    gr.canonicalize()
-    assert gr.is_canonical()
-    assert gr.canonical_key() == key
+    canon = gr.canonical_form()
+    assert canon.is_canonical()
+    assert canon.canonical_key() == key
 
 
 def test_histogram_of_shots():
