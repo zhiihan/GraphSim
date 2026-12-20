@@ -58,7 +58,6 @@ def circle(n, radius=None, start=-90):
 
 
 def draw_graph(ax, reg, title, **kwargs):
-    kwargs.setdefault("labels", "both")
     graphsim.draw(reg, ax, **kwargs)
     ax.set_title(title, fontsize=10, color=INK)
 
