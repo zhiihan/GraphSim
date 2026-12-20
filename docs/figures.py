@@ -258,30 +258,6 @@ def circuit_diagram(rows, ax):
     ax.axis("off")
 
 
-def quantikz(rows):
-    """The LaTeX (quantikz package) of the same rows. Cells are in math mode."""
-    out = []
-    for row in rows:
-        cells = []
-        for cell in row:
-            if cell == "qw":
-                cells.append(r"\qw")
-            elif cell == "cw":
-                cells.append(r"\cw")
-            elif cell[0] == "lstick":
-                cells.append(rf"\lstick{{{cell[1].strip('$')}}}")
-            elif cell[0] == "gate":
-                cells.append(rf"\gate{{{cell[1].strip('$')}}}")
-            elif cell[0] == "ctrl":
-                cells.append(rf"\ctrl{{{cell[1]}}}")
-            elif cell[0] == "control":
-                cells.append(r"\control{}")
-            elif cell[0] == "meter":
-                cells.append(rf"\meter{{{cell[1]}}}")
-        out.append(" & ".join(cells))
-    return "\\begin{quantikz}\n" + " \\\\\n".join(out) + "\n\\end{quantikz}"
-
-
 def pentagon_code():
     reg = graphsim.GraphRegister(5)
     for v in range(5):
@@ -299,7 +275,6 @@ def encoder_figure():
     circuit_diagram(rows, ax)
     ax.set_title("Equivalent encoder circuit", fontsize=10, color=INK)
     save(fig, "graphcode/encoder-circuit.png")
-    print(quantikz(rows))
     fig, ax = plt.subplots(figsize=(3.6, 3.4))
     graphsim.draw(code, ax, labels="both")
     ax.set_title("Graph of the pentagon code", fontsize=10, color=INK)

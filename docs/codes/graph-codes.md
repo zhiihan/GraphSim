@@ -247,18 +247,15 @@ with a VOP $U$ would also get $U^T$, and each code qubit its $U$ at the end).
 The code qubits start in $|+\rangle$. A CZ acts on every edge of the graph, and
 then the input is measured in $X$ with outcome $m$. The outcome applied a $Z$
 to the data before the CZs, so classical feedback corrects the code qubits
-with a Pauli $P^m$: here $X^m$ on qubit 1 and $Z^m$ on qubit 2. The LaTeX of the picture, with
-the quantikz package, is:
+with a Pauli $P^m$: here $X^m$ on qubit 1 and $Z^m$ on qubit 2. In one line, with
+input qubit $0$ and code qubits $1$ to $4$, the encoder is
 
-```latex
-\begin{quantikz}
-\lstick{|\phi\rangle} & \gate{H} & \ctrl{1} & \ctrl{4} & \qw & \qw & \qw & \meter{X} & \cw \\
-\lstick{|+\rangle} & \qw & \control{} & \qw & \ctrl{1} & \qw & \qw & \qw & \gate{X^m} \\
-\lstick{|+\rangle} & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw & \gate{Z^m} \\
-\lstick{|+\rangle} & \qw & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw \\
-\lstick{|+\rangle} & \qw & \qw & \control{} & \qw & \qw & \control{} & \qw & \qw
-\end{quantikz}
-```
+$$
+E\,|\phi\rangle = X_1^{m}\, Z_2^{m}\;\langle \pm_m|_0 \Big(\prod_{(a,b)\in E} \mathrm{CZ}_{ab}\Big) H_0 \big(|\phi\rangle_0 \otimes |+\rangle^{\otimes 4}\big),
+$$
+
+where $|\pm_m\rangle$ is the $X$ eigenstate with outcome $m$, and the product runs over the
+edges $E$ of the graph.
 
 Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
 state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The
