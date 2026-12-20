@@ -25,6 +25,7 @@ from graphsim._core import (
     target_y,
     target_z,
 )
+from graphsim._graphs import graph_code_from_graph
 
 __all__ = [
     "Circuit",
@@ -42,6 +43,7 @@ __all__ = [
     "__doc__",
     "__version__",
     "default_fast_cphase",
+    "graph_code_from_graph",
     "set_default_fast_cphase",
     "supported_gates",
     "target_combiner",
