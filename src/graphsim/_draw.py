@@ -90,7 +90,7 @@ def draw(
 
     ``graph`` is a :class:`GraphRegister`, or a :class:`GraphCode`, whose
     register is drawn with its input vertices marked. Needs matplotlib
-    (``pip install "graphstatesim[plot]"``), which is imported only here.
+    (``pip install "graphstatesim[extra]"``), which is imported only here.
 
     Args:
         graph: the register or code to draw.
@@ -124,7 +124,7 @@ def draw(
         from matplotlib.patches import Circle, FancyArrowPatch
     except ImportError as error:
         raise ImportError(
-            'graphsim.draw needs matplotlib: pip install "graphstatesim[plot]"'
+            'graphsim.draw needs matplotlib: pip install "graphstatesim[extra]"'
         ) from error
 
     if mode not in ("vop", "stabilizer", "zx"):

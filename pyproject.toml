@@ -12,12 +12,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pip install "graphstatesim[extra]" adds pymatching, sinter's usual decoder.
+# pip install "graphstatesim[extra]" adds pymatching, sinter's usual decoder, and
+# matplotlib, for graphsim.draw.
 extra = [
     "pymatching>=2",
-]
-# pip install "graphstatesim[plot]" adds matplotlib, for graphsim.draw.
-plot = [
     "matplotlib>=3.8",
 ]
 

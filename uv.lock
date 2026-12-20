@@ -512,10 +512,8 @@ dependencies = [
 
 [package.optional-dependencies]
 extra = [
-    { name = "pymatching" },
-]
-plot = [
     { name = "matplotlib" },
+    { name = "pymatching" },
 ]
 
 [package.dev-dependencies]
@@ -549,14 +547,14 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
+    { name = "matplotlib", marker = "extra == 'extra'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.4.2" },
     { name = "pymatching", marker = "extra == 'extra'", specifier = ">=2" },
     { name = "rich", specifier = ">=13" },
     { name = "sinter", specifier = ">=1.14" },
     { name = "stim", specifier = ">=1.15.0" },
 ]
-provides-extras = ["extra", "plot"]
+provides-extras = ["extra"]
 
 [package.metadata.requires-dev]
 dev = [

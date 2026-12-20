@@ -180,7 +180,7 @@ lowest-numbered one.
 {py:func}`graphsim.draw` draws a register (or a [graph code](graphcode.md), with
 its inputs ringed) with matplotlib, in the colors and layouts of the
 [graphsim-wasm app](https://github.com/zhiihan/graphsim-wasm). It needs
-`pip install "graphstatesim[plot]"`.
+`pip install "graphstatesim[extra]"`.
 
 ```python
 >>> ax = graphsim.draw(gr)  # a matplotlib Axes; draw on your own with ax=...
