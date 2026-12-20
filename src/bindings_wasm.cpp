@@ -16,7 +16,24 @@
 // canonical_logicals() returning [logical_x, logical_z],
 // distance(maxWeight) and min_weight_logical(maxWeight) returning null when
 // the distance exceeds maxWeight, and encoder_circuit() a new Circuit to
-// delete(); n, k, inputs and qubits are methods.
+// delete(); n, k, inputs and qubits are methods. GraphCode.from_edges(edges,
+// input, numVertices) and GraphCode.from_circuit(circuit, input, seed) build
+// [[n, 1, d]] codes, edges given as [[a, b], ...].
+//
+// GraphRegister.lc_equivalent(other) and lc_operation(other) test local
+// Clifford equivalence (labels kept); lc_operation returns one VOP name per
+// qubit, to apply with VOP(v, name), or null.
+//
+// LossDecoder mirrors graphsim.LossDecoder with method "register" only (the
+// tree-walking methods and calls, enumerate, optimal, success_probability,
+// success_polynomial, outcome_counts and break_even_loss, are left out: their
+// cost is exponential; so are logical_operators and strategies, which only
+// enumerate lists). new LossDecoder(code, basis, logical, transmission),
+// the last two optional. decode(outcomes) and sample(...) return plain objects
+// {finished, success, next: {qubit, basis} | null, measured: [{qubit, basis}],
+// lost, logical_operator, strategy}; sample_shots returns a Uint8Array, and
+// sample_shot(transmission, seed, i) replays shot i of it (the 64-bit shot
+// seed stays inside, as JavaScript numbers cannot hold it).
 //
 // Built by wasm/build.sh. GPL-2.0-or-later, like the rest of GraphSim.
 
@@ -33,6 +50,7 @@
 #include "graphcode.h"
 #include "graphsim.h"
 #include "loccliff.h"
+#include "loss_decoder.h"
 #include "stabilizer.h"
 
 using emscripten::val;
@@ -163,6 +181,16 @@ struct Register {
     }
     Register *canonical_form() const {
         Register *out = new Register(gr.canonical_form());
+        return out;
+    }
+
+    // Local Clifford equivalence (Bouchet / Van den Nest), labels kept.
+    bool lc_equivalent(const Register &other) const { return gr.lc_equivalent(other.gr); }
+    val lc_operation(const Register &other) const {
+        auto ops = gr.lc_operation(other.gr);
+        if (!ops) return val::null();
+        val out = val::array();
+        for (size_t i = 0; i < ops->size(); i++) out.set(i, (*ops)[i].get_name());
         return out;
     }
 };
@@ -337,21 +365,58 @@ struct CircuitJS {
     }
 };
 
+std::vector<VertexIndex> js_vertices(const val &a, const char *what) {
+    if (!a.isArray()) throw_js(std::string(what) + " must be an array of vertex indices");
+    std::vector<VertexIndex> out;
+    unsigned len = a["length"].as<unsigned>();
+    for (unsigned i = 0; i < len; i++) {
+        double v = a[i].as<double>();
+        if (!(v >= 0) || v != std::floor(v)) throw_js(std::string(what) + " must be non-negative integers");
+        out.push_back((VertexIndex)v);
+    }
+    return out;
+}
+
+VertexIndex js_vertex(double v, const char *what) {
+    if (!(v >= 0) || v != std::floor(v)) throw_js(std::string(what) + " must be a non-negative integer");
+    return (VertexIndex)v;
+}
+
 struct GraphCodeJS {
     graphsim::GraphCode code;
 
     static graphsim::GraphCode make(const Register &reg, const val &inputs) {
-        if (!inputs.isArray()) throw_js("inputs must be an array of vertex indices");
-        std::vector<VertexIndex> ins;
-        unsigned len = inputs["length"].as<unsigned>();
-        for (unsigned i = 0; i < len; i++) {
-            double v = inputs[i].as<double>();
-            if (!(v >= 0) || v != std::floor(v)) throw_js("inputs must be non-negative integers");
-            ins.push_back((VertexIndex)v);
-        }
+        std::vector<VertexIndex> ins = js_vertices(inputs, "inputs");
         return js_errors([&] { return graphsim::GraphCode(reg.gr, ins); });
     }
     GraphCodeJS(const Register &reg, const val &inputs) : code(make(reg, inputs)) {}
+    explicit GraphCodeJS(graphsim::GraphCode c) : code(std::move(c)) {}
+
+    static GraphCodeJS *from_edges_with(const val &edges, double input, const val &num_vertices) {
+        if (!edges.isArray()) throw_js("edges must be an array of [a, b] pairs");
+        std::vector<std::pair<VertexIndex, VertexIndex>> es;
+        unsigned len = edges["length"].as<unsigned>();
+        for (unsigned i = 0; i < len; i++) {
+            std::vector<VertexIndex> e = js_vertices(edges[i], "each edge");
+            if (e.size() != 2) throw_js("each edge must be a pair [a, b]");
+            es.push_back({e[0], e[1]});
+        }
+        std::optional<size_t> n;
+        if (!num_vertices.isUndefined() && !num_vertices.isNull()) n = (size_t)js_seed(num_vertices.as<double>());
+        VertexIndex in = js_vertex(input, "input");
+        return js_errors([&] { return new GraphCodeJS(graphsim::GraphCode::from_edges(es, in, n)); });
+    }
+    static GraphCodeJS *from_edges(const val &edges, double input) {
+        return from_edges_with(edges, input, val::undefined());
+    }
+    static GraphCodeJS *from_circuit_seeded(const CircuitJS &circuit, double input, double seed) {
+        VertexIndex in = js_vertex(input, "input");
+        uint64_t s = js_seed(seed);
+        return js_errors([&] { return new GraphCodeJS(graphsim::GraphCode::from_circuit(circuit.c, in, s)); });
+    }
+    static GraphCodeJS *from_circuit(const CircuitJS &circuit, double input) {
+        return from_circuit_seeded(circuit, input, 0);
+    }
 
     static std::optional<size_t> max_weight(const val &w) {
         if (w.isUndefined() || w.isNull()) return std::nullopt;
@@ -389,6 +454,154 @@ struct GraphCodeJS {
     Register *reg() const { return new Register(code.graph_register()); }
 };
 
+val attempt_to_js(const graphsim::LossAttempt &a) {
+    val o = val::object();
+    o.set("qubit", (double)a.qubit);
+    o.set("basis", a.basis);
+    return o;
+}
+
+val decoding_to_js(const graphsim::LossDecoding &d) {
+    val o = val::object();
+    o.set("finished", d.finished);
+    o.set("success", d.finished ? val(d.success) : val::null());
+    o.set("next", d.next ? attempt_to_js(*d.next) : val::null());
+    val measured = val::array();
+    for (size_t i = 0; i < d.measured.size(); i++) measured.set(i, attempt_to_js(d.measured[i]));
+    o.set("measured", measured);
+    o.set("lost", to_js_array(std::vector<double>(d.lost.begin(), d.lost.end())));
+    o.set("logical_operator", d.logical_operator.empty() ? val::null() : val(d.logical_operator));
+    if (d.strategy) {
+        val st = val::object();
+        st.set("target", (double)d.strategy->target);
+        val pattern = val::array();
+        for (size_t i = 0; i < d.strategy->pattern.size(); i++) {
+            val q = val::array();
+            q.set(0, (double)d.strategy->pattern[i].first);
+            q.set(1, std::string(1, d.strategy->pattern[i].second));
+            pattern.set(i, q);
+        }
+        st.set("pattern", pattern);
+        val checks = val::array();
+        checks.set(0, d.strategy->checks.first);
+        checks.set(1, d.strategy->checks.second);
+        st.set("checks", checks);
+        o.set("strategy", st);
+    } else {
+        o.set("strategy", val::null());
+    }
+    return o;
+}
+
+std::vector<bool> js_bools(const val &a, const char *what) {
+    std::vector<bool> out;
+    if (a.isUndefined() || a.isNull()) return out;
+    if (!a.isArray()) throw_js(std::string(what) + " must be an array of booleans");
+    unsigned len = a["length"].as<unsigned>();
+    for (unsigned i = 0; i < len; i++) out.push_back(a[i].as<bool>());
+    return out;
+}
+
+// A number (every code qubit) or an array (one per code qubit, in the order of code.qubits()).
+std::vector<double> js_transmission(const val &t, size_t n) {
+    std::vector<double> out;
+    if (t.isNumber()) {
+        out.assign(n, t.as<double>());
+    } else if (t.isArray()) {
+        unsigned len = t["length"].as<unsigned>();
+        for (unsigned i = 0; i < len; i++) out.push_back(t[i].as<double>());
+    } else {
+        throw_js("transmission must be a number or an array with one number per code qubit");
+    }
+    if (out.size() != n) throw_js("transmission needs one number per code qubit");
+    for (double p : out) {
+        if (!(p >= 0 && p <= 1)) throw_js("transmission must be in [0, 1]");
+    }
+    return out;
+}
+
+struct LossDecoderJS {
+    graphsim::LossDecoder d;
+
+    static graphsim::LossDecoder make(const GraphCodeJS &code, const std::string &basis, const val &logical,
+                                      const val &transmission) {
+        size_t lg = 0;
+        if (!logical.isUndefined() && !logical.isNull()) lg = (size_t)js_seed(logical.as<double>());
+        std::vector<double> tr;
+        if (!transmission.isUndefined() && !transmission.isNull()) tr = js_transmission(transmission, code.code.n());
+        return js_errors([&] { return graphsim::LossDecoder(code.code, basis, lg, tr, "register"); });
+    }
+    LossDecoderJS(const GraphCodeJS &code, const std::string &basis)
+        : d(make(code, basis, val::undefined(), val::undefined())) {}
+    LossDecoderJS(const GraphCodeJS &code, const std::string &basis, const val &logical)
+        : d(make(code, basis, logical, val::undefined())) {}
+    LossDecoderJS(const GraphCodeJS &code, const std::string &basis, const val &logical, const val &transmission)
+        : d(make(code, basis, logical, transmission)) {}
+
+    std::string basis() const { return d.basis(); }
+    double logical() const { return (double)d.logical(); }
+    std::string method() const { return d.method(); }
+    std::string policy() const { return d.policy(); }
+    val transmission() const {
+        if (d.transmission().empty()) return val::null();
+        return to_js_array(d.transmission());
+    }
+    val decode(const val &outcomes) const {
+        std::vector<bool> o = js_bools(outcomes, "outcomes");
+        return js_errors([&] { return decoding_to_js(d.decode(o)); });
+    }
+    val decode_start() const { return decode(val::undefined()); }
+    /* Pauli bases, after a successful decoding: the logical value as a bit (0
+    for +1), from the decoding's outcomes and the result bit of each successful
+    measurement, in order. */
+    int logical_outcome(const val &outcomes, const val &results) const {
+        std::vector<bool> o = js_bools(outcomes, "outcomes");
+        if (!results.isArray()) throw_js("results must be an array of bits");
+        std::vector<int> r;
+        unsigned len = results["length"].as<unsigned>();
+        for (unsigned i = 0; i < len; i++) r.push_back(results[i].as<int>());
+        return js_errors([&] {
+            graphsim::LossDecoding dec = d.decode(o);
+            if (!dec.finished || !dec.success || !d.is_pauli())
+                throw std::invalid_argument("logical_outcome needs a finished, successful Pauli decoding");
+            if (r.size() != dec.measured.size())
+                throw std::invalid_argument("results needs one bit per successful measurement");
+            return dec.logical_outcome(r);
+        });
+    }
+    val sample(const val &transmission, double seed) const {
+        std::vector<double> tr = js_transmission(transmission, d.code().n());
+        uint64_t s = js_seed(seed);
+        return js_errors([&] { return decoding_to_js(d.sample(tr, s)); });
+    }
+    val sample_shots_from(const val &transmission, double shots, double seed, double first_shot) const {
+        std::vector<double> tr = js_transmission(transmission, d.code().n());
+        uint64_t n = js_seed(shots), s = js_seed(seed), first = js_seed(first_shot);
+        std::vector<uint8_t> out = js_errors([&] { return d.sample_shots(tr, n, s, first); });
+        val arr = val::global("Uint8Array").new_(out.size());
+        arr.call<void>("set", val(emscripten::typed_memory_view(out.size(), out.data())));
+        return arr;
+    }
+    val sample_shots(const val &transmission, double shots, double seed) const {
+        return sample_shots_from(transmission, shots, seed, 0);
+    }
+    /* Shot `shot` of sample_shots(transmission, ..., seed), replayed as a
+    decoding: sample(transmission, shot_seed(seed, shot)). The shot seed is a
+    64-bit number that JavaScript cannot hold, so it stays in here. */
+    val sample_shot(const val &transmission, double seed, double shot) const {
+        std::vector<double> tr = js_transmission(transmission, d.code().n());
+        uint64_t s = graphsim::LossDecoder::shot_seed(js_seed(seed), js_seed(shot));
+        return js_errors([&] { return decoding_to_js(d.sample(tr, s)); });
+    }
+    val loss_distance_with(const val &max_losses) const {
+        std::optional<size_t> m;
+        if (!max_losses.isUndefined() && !max_losses.isNull()) m = (size_t)js_seed(max_losses.as<double>());
+        auto r = js_errors([&] { return d.loss_distance(m); });
+        return r ? val((double)*r) : val::null();
+    }
+    val loss_distance() const { return loss_distance_with(val::undefined()); }
+};
+
 val supported_gates_js() { return to_js_array(graphsim::supported_gate_names()); }
 
 } // namespace
@@ -423,7 +636,9 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("is_reduced", &Register::is_reduced)
         .function("is_canonical", &Register::is_canonical)
         .function("reduced_form", &Register::reduced_form, emscripten::allow_raw_pointers())
-        .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers());
+        .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers())
+        .function("lc_equivalent", &Register::lc_equivalent)
+        .function("lc_operation", &Register::lc_operation);
 
     emscripten::function("supported_gates", &supported_gates_js);
     emscripten::function("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase);
@@ -471,6 +686,10 @@ EMSCRIPTEN_BINDINGS(graphsim) {
 
     emscripten::class_<GraphCodeJS>("GraphCode")
         .constructor<const Register &, const val &>()
+        .class_function("from_edges", &GraphCodeJS::from_edges, emscripten::allow_raw_pointers())
+        .class_function("from_edges", &GraphCodeJS::from_edges_with, emscripten::allow_raw_pointers())
+        .class_function("from_circuit", &GraphCodeJS::from_circuit, emscripten::allow_raw_pointers())
+        .class_function("from_circuit", &GraphCodeJS::from_circuit_seeded, emscripten::allow_raw_pointers())
         .function("n", &GraphCodeJS::n)
         .function("k", &GraphCodeJS::k)
         .function("inputs", &GraphCodeJS::inputs)
@@ -485,4 +704,23 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("min_weight_logical", &GraphCodeJS::min_weight_logical)
         .function("min_weight_logical", &GraphCodeJS::min_weight_logical_with)
         .function("encoder_circuit", &GraphCodeJS::encoder_circuit, emscripten::allow_raw_pointers());
+
+    emscripten::class_<LossDecoderJS>("LossDecoder")
+        .constructor<const GraphCodeJS &, const std::string &>()
+        .constructor<const GraphCodeJS &, const std::string &, const val &>()
+        .constructor<const GraphCodeJS &, const std::string &, const val &, const val &>()
+        .function("basis", &LossDecoderJS::basis)
+        .function("logical", &LossDecoderJS::logical)
+        .function("method", &LossDecoderJS::method)
+        .function("policy", &LossDecoderJS::policy)
+        .function("transmission", &LossDecoderJS::transmission)
+        .function("decode", &LossDecoderJS::decode_start)
+        .function("decode", &LossDecoderJS::decode)
+        .function("logical_outcome", &LossDecoderJS::logical_outcome)
+        .function("sample", &LossDecoderJS::sample)
+        .function("sample_shot", &LossDecoderJS::sample_shot)
+        .function("sample_shots", &LossDecoderJS::sample_shots)
+        .function("sample_shots", &LossDecoderJS::sample_shots_from)
+        .function("loss_distance", &LossDecoderJS::loss_distance)
+        .function("loss_distance", &LossDecoderJS::loss_distance_with);
 }
