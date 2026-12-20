@@ -5,10 +5,15 @@
 ```{toctree}
 :maxdepth: 2
 :hidden:
-:caption: Guides
+:caption: Guide
 
-beginners.md
-advanced.md
+start/index.md
+states/index.md
+circuits/index.md
+sampling/index.md
+codes/index.md
+loss-decoding/index.md
+loss-sampling/index.md
 ```
 
 ```{toctree}
@@ -16,16 +21,16 @@ advanced.md
 :hidden:
 :caption: Reference
 
-settings.md
-background.md
+reference/index.md
+api/graphsim.rst
 ```
 
 ```{toctree}
 :maxdepth: 2
 :hidden:
-:caption: API
+:caption: JavaScript
 
-api/graphsim.rst
+javascript/index.md
 ```
 
 

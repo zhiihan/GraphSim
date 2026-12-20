@@ -3,11 +3,11 @@
 {class}`graphsim.GraphRegister` is GraphSim's simulator: a register of qubits
 in a stabilizer state, changed one gate or measurement at a time. Use it when
 you want to work with the graph directly. To describe a whole circuit, with
-noise, use [Circuits](circuit.md), which runs on a {py:class}`GraphRegister <graphsim.GraphRegister>`
+noise, use [Circuits](/circuits/circuits.md), which runs on a {py:class}`GraphRegister <graphsim.GraphRegister>`
 underneath.
 
-The examples need only `import graphsim`. A [table of the 24 local Cliffords](#local-clifford-operators)
-and the [JavaScript differences](#javascript) are at the end.
+The examples need only `import graphsim`. Drawing a register has [its own page](/states/drawing.md),
+and the 24 local Cliffords are in the [reference](/reference/local-cliffords.md).
 
 ## Look at a register
 
@@ -71,7 +71,7 @@ qubits, and raise `ValueError` otherwise, as Stim does.
 
 {py:obj}`CZ <graphsim.GraphRegister.CZ>` and {py:obj}`CX <graphsim.GraphRegister.CX>` can use the $O(d)$ update rules of Hu and Khesin instead. Turn them
 on for one register with `gr.fast_cphase = True`, or for the whole library
-with {py:func}`graphsim.set_default_fast_cphase(True) <graphsim.set_default_fast_cphase>`. See [Settings](settings.md).
+with {py:func}`graphsim.set_default_fast_cphase(True) <graphsim.set_default_fast_cphase>`. See [Settings](/reference/settings.md).
 
 Gates on a qubit past the end of the register add qubits, in $|0\rangle$, up to
 that index:
@@ -148,7 +148,7 @@ rewired so that the other qubits keep the state they should have. Here is a
 five-qubit cluster state, and what measuring its middle qubit in each basis
 does to it. The vertex operator of every qubit is written under its node.
 
-![A five-qubit cluster state and the graph after measuring the middle qubit in Z, Y and X](images/graphregister/measurement.png)
+![A five-qubit cluster state and the graph after measuring the middle qubit in Z, Y and X](/images/graphregister/measurement.png)
 
 A $Z$ measurement removes the qubit's edges. A $Y$ or $X$ measurement joins its
 former neighbors to each other first (that is a local complementation, see
@@ -169,38 +169,11 @@ former neighbors to each other first (that is a local complementation, see
 on its neighbors, conjugated by the VOPs. Generators are not unique, so two registers
 in the same state can list different generators. To compare states, use
 {py:obj}`canonical_key() <graphsim.GraphRegister.canonical_key>` or {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>`, from
-[Canonical forms](canonical.md).
+[Canonical forms](/states/canonical.md).
 
 The stored graph is the same on every platform for the same operations. When
 GraphSim has to pick a neighbor (in $X$ measurements and CZ gates), it picks the
 lowest-numbered one.
-
-## Draw the graph
-
-{py:func}`graphsim.draw` draws a register (or a [graph code](graphcode.md), with
-its inputs ringed) with matplotlib, in the colors and layouts of the
-[graphsim-wasm app](https://github.com/zhiihan/graphsim-wasm). It needs
-`pip install "graphstatesim[extra]"`.
-
-```python
->>> ax = graphsim.draw(gr)  # a matplotlib Axes; draw on your own with ax=...
->>> ax = graphsim.draw(gr, mode="zx", layout="circle")
-```
-
-There are three modes. `"vop"` (the default) fills each node with the color of
-its vertex operator and writes its index and the operator's name (`labels="vop"`, `"index"` or `"none"` change that). `"stabilizer"` draws the stabilizer
-graph of Elliott, Eastin and Caves: a solid or hollow node, a loop for $S$ and a
-minus sign for $Z$. `"zx"` reads that graph as a ZX diagram, with green $Z$
-spiders, red $X$ spiders, blue Hadamard edges and the phases written out. One
-state in each:
-
-![The same six-qubit state drawn with mode vop, stabilizer and zx](images/graphregister/draw-modes.png)
-
-The stabilizer and ZX drawings of a state whose vertex operators cannot be
-drawn directly use another graph for the same state (found by local
-complementations), so their edges can differ from the stored graph's. `layout`
-is `"force"` (the default), `"circle"`, `"grid"`, `"tree"` or `"rings"`, or give
-`positions`.
 
 ## Edit the graph
 
@@ -216,7 +189,7 @@ These methods work on the stored representation rather than applying a gate:
 GraphSim simplifies VOPs before a CZ. The others are for building states from
 a graph you already have.
 
-![A star graph and the same state after invert_neighborhood(0), drawn with its vertex operators](images/graphregister/local-complementation.png)
+![A star graph and the same state after invert_neighborhood(0), drawn with its vertex operators](/images/graphregister/local-complementation.png)
 
 The picture shows one state drawn as two graphs: the edges between the center's
 neighbors flip, and the neighbors' vertex operators compensate. With identity
@@ -257,7 +230,7 @@ same state exactly when their canonical forms are equal, and
 2
 ```
 
-[Canonical forms](canonical.md) explains the forms, all the methods, how they
+[Canonical forms](/states/canonical.md) explains the forms, all the methods, how they
 are computed and how they are tested.
 
 ## Combine registers
@@ -277,76 +250,8 @@ second register's qubits come after the first's:
 ['IA', 'IA', 'YC']
 ```
 
-## Local Clifford operators
-
-There are 24 single-qubit Cliffords, up to global phase. GraphSim names each
-one with two characters: a Pauli (`I`, `X`, `Y`, `Z`) and a letter `A` to `F`.
-{class}`~graphsim.LocCliffOp` can be made from that name, from its index 0 to
-23, or from the two parts:
-
-```python
->>> h = graphsim.LocCliffOp("YC")    # the Hadamard
->>> h.op
-10
->>> h.get_name()
-'YC'
->>> h.get_matrix()  # a 2 x 2 complex NumPy array
-array([[ 0.70710677+0.j,  0.70710677+0.j],
-       [ 0.70710677+0.j, -0.70710677+0.j]], dtype=complex64)
->>> graphsim.LocCliffOp(2, 2).get_name()  # Pauli Y (2), letter C (2)
-'YC'
-
->>> gr = graphsim.GraphRegister(1)
->>> gr.VOP(0, graphsim.LocCliffOp("YB"))  # apply S
->>> gr.vop_list()  # S after the starting H
-['IF']
-```
-
-Each name equals a product of $H$ and $S$ matrices, up to global phase. In
-the table, the rightmost letter acts first, so $HS$ means "apply $S$, then
-$H$".
-
-| Name | Gate | Name | Gate | Name | Gate | Name | Gate |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `IA` | $I$ | `XA` | $X$ | `YA` | $Y$ | `ZA` | $Z$ |
-| `IB` | $HSSHS$ | `XB` | $S^\dagger$ ($SSS$) | `YB` | $S$ | `ZB` | $HSSHSSS$ |
-| `IC` | $HSSHSSH$ | `XC` | $HSS$ | `YC` | $H$ | `ZC` | $SSH$ |
-| `ID` | $SSSHS$ | `XD` | $SSHSH$ | `YD` | $SHS$ | `ZD` | $HSH$ |
-| `IE` | $SHSH$ | `XE` | $SSHS$ | `YE` | $SSSHSH$ | `ZE` | $HS$ |
-| `IF` | $SH$ | `XF` | $SSSH$ | `YF` | $SHSSHSSH$ | `ZF` | $SHSS$ |
-
-`tests/test_local_clifford_mapping.py` checks this table against the
-matrices.
-
-## JavaScript
-
-The WebAssembly module's `GraphRegister` has the same methods, with a few
-differences:
-
-- `new gs.GraphRegister(n, seed)` takes the seed as a second argument.
-- `VOP(v, "YC")` takes the name, and `VOP_index(v, 10)` the index.
-- `measure(v, force, basis)` takes all three arguments.
-- `adjacency_list()` returns sorted arrays.
-- `fast_cphase` is a property: `gr.fast_cphase = true`. The library-wide
-  default is `gs.set_default_fast_cphase(true)`.
-- `copy()`, `reduced_form()` and `canonical_form()` return new registers, and
-  every register must be freed with `delete()`.
-- There is no `canonical_key()`; compare `vop_list()` and `adjacency_list()` of
-  the canonical forms instead.
-- `lc_equivalent(other)` is the same, and `lc_operation(other)` returns one VOP
-  name per qubit (apply it with `VOP(v, name)`) or `null`.
-
-```js
-const gr = new gs.GraphRegister(3, 42);   // seeded
-gr.H(0); gr.H(1); gr.H(2);
-gr.CZ(0, 1);
-gr.measure(1, -1, "X");
-gr.stabilizer_list();
-gr.delete();
-```
-
 ## Where next
 
-- [Circuits](circuit.md) describe whole experiments, with noise, and run on a register.
-- [Graph codes](graphcode.md) turn a register into an error-correcting code.
-- [Canonical forms](canonical.md) compare and count states.
+- [Drawing graphs](/states/drawing.md) shows the graph and what the vertex operators do.
+- [How GraphSim simulates](/states/simulation.md) explains what a gate or a measurement does to the graph.
+- [Circuits](/circuits/circuits.md) describe whole experiments, with noise, and run on a register.

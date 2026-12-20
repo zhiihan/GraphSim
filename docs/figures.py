@@ -304,6 +304,38 @@ def encoder_figure():
     save(fig, "graphcode/pentagon-draw.png")
 
 
+def lc_class_figure():
+    """All graphs of the four-qubit GHZ state's LC class: four stars and K4."""
+
+    def complement(edges, v):
+        nbrs = sorted(b if a == v else a for a, b in edges if v in (a, b))
+        out = set(edges)
+        for i, a in enumerate(nbrs):
+            for b in nbrs[i + 1 :]:
+                out ^= {(a, b)}
+        return frozenset(out)
+
+    start = frozenset({(0, 1), (0, 2), (0, 3)})
+    seen, queue = [start], [start]
+    for graph in queue:
+        for v in range(4):
+            nxt = complement(graph, v)
+            if nxt not in seen:
+                seen.append(nxt)
+                queue.append(nxt)
+    seen.sort(key=lambda g: (len(g), sorted(g)))
+    fig, axes = plt.subplots(1, len(seen), figsize=(2.2 * len(seen), 2.4))
+    pos = circle(4, start=-135)
+    for ax, edges in zip(axes, seen, strict=True):
+        reg = graphsim.GraphRegister(4)
+        for q in range(4):
+            reg.H(q)
+        for a, b in sorted(edges):
+            reg.CZ(a, b)
+        draw_graph(ax, reg, f"{len(edges)} edges", positions=pos, labels="index")
+    save(fig, "states/lc-class.png")
+
+
 def loss_figure():
     """Probability of a logical measurement against the loss of each qubit."""
     reg = graphsim.GraphRegister(5)
@@ -429,6 +461,7 @@ if __name__ == "__main__":
     local_complementation_figure()
     canonical_figure()
     code_figure()
+    lc_class_figure()
     encoder_figure()
     loss_figure()
     methods_figure()

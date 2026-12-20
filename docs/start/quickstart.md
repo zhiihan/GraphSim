@@ -25,7 +25,7 @@ a Hadamard on each qubit and a CZ on each edge of a line:
 ['+XZI', '+ZXZ', '+IZX']
 ```
 
-[The GraphRegister tutorial](graphregister.md) covers gates, measurements and
+[The GraphRegister tutorial](/states/graphregister.md) covers gates, measurements and
 editing the graph.
 
 ## Measure it
@@ -59,7 +59,7 @@ measurements, the detection events, and the final state:
 ```
 
 The detector fires when the noise flipped one of the two outcomes. [The circuit
-tutorial](circuit.md) covers noise, loss and Stim.
+tutorial](/circuits/circuits.md) covers noise, loss and Stim.
 
 ## Sample many shots
 
@@ -72,7 +72,7 @@ samples on every machine:
 0.1
 ```
 
-See [Frame samplers](frame-sampler.md) for seeds, sinter and checks against Stim.
+See [Frame samplers](/sampling/frame-samplers.md) for seeds, sinter and checks against Stim.
 
 ## Build an error-correcting code
 
@@ -89,6 +89,6 @@ $[[5, 1, 3]]$ code:
 ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
 ```
 
-[Graph codes](graphcode.md) shows how to read, encode and load codes, and
-[Loss-tolerant decoding](loss-decoding.md) measures a logical qubit when photons
+[Graph codes](/codes/graph-codes.md) shows how to read, encode and load codes, and
+[Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons
 can be lost.

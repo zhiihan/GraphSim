@@ -1,6 +1,6 @@
 """Compare the Pauli-frame sampler's statistics with exact simulation and Stim.
 
-Draws the charts in docs/frame-sampler.md and prints the numbers quoted there:
+Draws the charts in docs/reference/sampler-validation.md and prints the numbers quoted there:
 
 1. Outcome patterns of a noisy fusion circuit: exact per-shot simulation
    (Circuit.simulate_shot), the frame sampler and Stim.
