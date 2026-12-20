@@ -1,0 +1,236 @@
+"""Tests for graphsim.LossDecoder: loss-tolerant decoding of one-qubit graph codes."""
+
+import itertools
+import random
+
+import pytest
+import stim
+
+import graphsim
+
+
+def make_code(num_vertices: int, edges, input_vertex: int = 0) -> graphsim.GraphCode:
+    reg = graphsim.GraphRegister(num_vertices)
+    for v in range(num_vertices):
+        reg.H(v)
+    for a, b in edges:
+        reg.CZ(a, b)
+    return graphsim.GraphCode(reg, [input_vertex])
+
+
+# 5-ring with the input joined to every vertex: the [[5, 1, 3]] code.
+FIVE_RING = make_code(
+    6, [(i, (i + 1) % 5) for i in range(5)] + [(5, i) for i in range(5)], input_vertex=5
+)
+
+# Graphs (input = vertex 0) and the successful leaves {(successes, losses): leaves}
+# that the reference implementation, https://github.com/tomjbell/LTdecode
+# (FastDecoder), finds for them.
+REFERENCE = [
+    (
+        7,
+        [
+            (0, 4),
+            (1, 4),
+            (1, 5),
+            (2, 3),
+            (2, 4),
+            (2, 5),
+            (2, 6),
+            (3, 5),
+            (3, 6),
+            (4, 6),
+            (5, 6),
+        ],
+        {(3, 0): 1, (4, 1): 1, (4, 2): 1, (5, 1): 1},
+    ),
+    (
+        5,
+        [(0, 1), (0, 3), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)],
+        {(3, 0): 1, (3, 1): 3},
+    ),
+    (
+        6,
+        [(0, 1), (0, 5), (1, 2), (2, 3), (2, 4), (3, 4), (3, 5)],
+        {(3, 0): 1, (4, 1): 3},
+    ),
+    (
+        6,
+        [(0, 2), (0, 4), (0, 5), (1, 4), (1, 5), (3, 4)],
+        {(2, 0): 1, (3, 1): 1, (3, 2): 1},
+    ),
+    (
+        5,
+        [(0, 1), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4), (2, 3)],
+        {(3, 0): 1, (3, 1): 3},
+    ),
+]
+
+
+@pytest.mark.parametrize(("n", "edges", "expected"), REFERENCE)
+def test_matches_reference_implementation(n, edges, expected):
+    assert graphsim.LossDecoder(make_code(n, edges)).outcome_counts() == expected
+
+
+def test_five_qubit_code():
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    assert decoder.outcome_counts() == {(4, 0): 1, (4, 1): 4}
+    eta = 0.8
+    assert decoder.success_probability(eta) == pytest.approx(
+        eta**4 + 4 * eta**4 * (1 - eta)
+    )
+    assert decoder.success_probability(0) == 0
+    assert decoder.success_probability(1) == 1
+
+
+def test_strategies_are_stabilizer_products():
+    """Each strategy is the union of two stabilizers of the register.
+
+    Placing a check on the code qubits, there must be letters for the input and the target
+    that make it commute with every generator (so it is a stabilizer element), and the two
+    checks must differ on both of those qubits (so they anticommute there).
+    """
+    code = FIVE_RING
+    gens = [stim.PauliString(s) for s in code.register.stabilizer_list()]
+    strategies = graphsim.LossDecoder(code).strategies()
+    assert strategies
+    inp = code.inputs[0]
+    for strat in strategies:
+        assert strat.target in code.qubits and strat.target not in strat.pattern
+        assert strat.pauli_string(code.qubits).count("I") == code.n - strat.weight
+        ends = []
+        for check in strat.checks:
+            assert check[code.qubits.index(strat.target)] == "I"
+            options = []
+            for at_input in "XYZ":
+                for at_target in "XYZ":
+                    p = stim.PauliString(code.n + code.k)
+                    for q, letter in zip(code.qubits, check, strict=True):
+                        p[q] = letter
+                    p[inp], p[strat.target] = at_input, at_target
+                    if all(p.commutes(g) for g in gens):
+                        options.append((at_input, at_target))
+            assert len(options) == 1
+            ends.append(options[0])
+        assert ends[0][0] != ends[1][0] and ends[0][1] != ends[1][1]
+        for j, q in enumerate(code.qubits):
+            letters = {strat.checks[0][j], strat.checks[1][j]} - {"I"}
+            assert len(letters) <= 1
+            assert strat.pattern.get(q, "I") == (letters.pop() if letters else "I")
+
+
+def test_decode_follows_outcomes():
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    first = decoder.decode([])
+    assert (
+        not first.finished and first.next.basis == "arbitrary" and first.success is None
+    )
+    outcomes: list[bool] = []
+    d = first
+    while not d.finished:
+        outcomes.append(True)
+        d = decoder.decode(outcomes)
+    assert d.success and d.lost == () and d.strategy is not None
+    assert len(d.measured) == 4 and d.measured[0].basis == "arbitrary"
+    assert d.measured[0].qubit == d.strategy.target
+    assert {m.qubit: m.basis for m in d.measured[1:]} == d.strategy.pattern
+
+
+def test_loss_of_the_target_changes_it():
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    first = decoder.decode([])
+    d = decoder.decode([False])
+    assert d.lost == (first.next.qubit,)
+    assert d.next is not None and d.next.qubit != first.next.qubit
+
+
+def test_too_many_outcomes():
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    full = [True] * 4
+    assert decoder.decode(full).finished
+    with pytest.raises(ValueError, match="outcomes were given"):
+        decoder.decode([*full, True])
+
+
+def test_tree_probabilities_sum_to_one():
+    decoder = graphsim.LossDecoder(make_code(*REFERENCE[0][:2]))
+    eta = 0.7
+    total = 0.0
+    stack: list[tuple[bool, ...]] = [()]
+    while stack:
+        o = stack.pop()
+        d = decoder.decode(o)
+        if d.finished:
+            total += eta ** sum(o) * (1 - eta) ** (len(o) - sum(o))
+        else:
+            stack += [(*o, True), (*o, False)]
+    assert total == pytest.approx(1)
+
+
+def test_success_probability_is_monotone():
+    decoder = graphsim.LossDecoder(make_code(*REFERENCE[0][:2]))
+    probs = [decoder.success_probability(i / 20) for i in range(21)]
+    assert probs[0] == 0 and probs[-1] == 1
+    assert all(a <= b + 1e-12 for a, b in itertools.pairwise(probs))
+
+
+def test_sample_is_reproducible_and_agrees_with_the_exact_value():
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    a = decoder.sample(0.9, random.Random(1))
+    b = decoder.sample(0.9, random.Random(1))
+    assert a == b
+    rng = random.Random(7)
+    shots = 2000
+    wins = sum(decoder.sample(0.9, rng).success for _ in range(shots))
+    assert wins / shots == pytest.approx(decoder.success_probability(0.9), abs=0.04)
+    assert decoder.sample(1.0, rng).success
+    assert not decoder.sample(0.0, rng).success
+
+
+def test_local_cliffords_do_not_change_the_strategies():
+    """A Hadamard on a code qubit swaps its X and Z letters in every strategy."""
+    reg = FIVE_RING.register
+    reg.H(0)
+    other = graphsim.LossDecoder(graphsim.GraphCode(reg, [5]))
+    base = graphsim.LossDecoder(FIVE_RING)
+    swap = str.maketrans("XZ", "ZX")
+
+    def key(s: graphsim.Strategy, swapped: bool):
+        return (
+            s.target,
+            tuple(
+                sorted(
+                    (q, p.translate(swap) if swapped and q == 0 else p)
+                    for q, p in s.pattern.items()
+                )
+            ),
+        )
+
+    assert sorted(key(s, True) for s in base.strategies()) == sorted(
+        key(s, False) for s in other.strategies()
+    )
+
+
+def test_errors():
+    reg = graphsim.GraphRegister(4)
+    for v in range(4):
+        reg.H(v)
+    reg.CZ(0, 2)
+    reg.CZ(1, 3)
+    reg.CZ(0, 1)
+    with pytest.raises(ValueError, match="one logical qubit"):
+        graphsim.LossDecoder(graphsim.GraphCode(reg, [0, 1]))
+    decoder = graphsim.LossDecoder(FIVE_RING)
+    with pytest.raises(ValueError, match="transmission"):
+        decoder.success_probability(1.5)
+    with pytest.raises(ValueError, match="transmission"):
+        decoder.sample(-0.1)
+
+
+def test_bell_pair_needs_no_pauli_measurements():
+    """The input of a two-qubit graph is teleported onto its neighbor by measuring only that neighbor."""
+    decoder = graphsim.LossDecoder(make_code(2, [(0, 1)]))
+    (strat,) = decoder.strategies()
+    assert strat.pattern == {} and strat.target == 1
+    assert decoder.outcome_counts() == {(1, 0): 1}
+    assert decoder.success_probability(0.3) == pytest.approx(0.3)

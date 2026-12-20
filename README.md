@@ -152,6 +152,13 @@ $X$ and fixes the outcomes with classical feedback (`CZ rec[-1] 3`). The
 WebAssembly module has the same class, with `n()`, `k()`, `inputs()` and
 `qubits()` as methods. See the documentation for how it works.
 
+`graphsim.LossDecoder(code)` decodes a one-qubit code under photon loss: it
+finds the measurement patterns that teleport the logical qubit onto another
+code qubit, and `decode(outcomes)` says which qubit to measure next given which
+earlier measurements succeeded. `success_probability(eta)` is exact. It follows
+Bell, Pettersson and Paesani, [PRX Quantum 4, 020328](https://doi.org/10.1103/PRXQuantum.4.020328),
+and tomjbell/LTdecode.
+
 ### Same results on every platform
 
 Every build (Linux, macOS, Windows, WebAssembly) produces the identical graph

@@ -24,6 +24,7 @@ from graphsim._core import (
     target_y,
     target_z,
 )
+from graphsim.decoding import Decoding, LossDecoder, Measurement, Strategy
 
 __all__ = [
     "Circuit",
@@ -31,12 +32,16 @@ __all__ = [
     "CircuitRepeatBlock",
     "CompiledDetectorSampler",
     "CompiledMeasurementSampler",
+    "Decoding",
     "GateTarget",
     "GraphCode",
     "GraphRegister",
     "LocCliffOp",
+    "LossDecoder",
+    "Measurement",
     "NoiseEvent",
     "ShotResult",
+    "Strategy",
     "__doc__",
     "__version__",
     "default_fast_cphase",
