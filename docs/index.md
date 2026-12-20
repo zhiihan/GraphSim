@@ -5,15 +5,10 @@
 ```{toctree}
 :maxdepth: 2
 :hidden:
-:caption: Tutorials
+:caption: Guides
 
-quickstart.md
-graphregister.md
-circuit.md
-frame-sampler.md
-graphcode.md
-loss-decoding.md
-canonical.md
+beginners.md
+advanced.md
 ```
 
 ```{toctree}
