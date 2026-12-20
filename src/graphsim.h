@@ -49,6 +49,7 @@ released under GPL.
 #include <cstdlib>
 #include <iostream>
 #include <atomic>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -140,6 +141,15 @@ class GraphRegister {
     GraphRegister canonical_form() const;
     bool is_reduced() const;
     bool is_canonical() const;
+    /*! Local Cliffords that map this register's state to other's (up to global
+    phase): applying local_op(v, ops[v]) to every v gives a register with the
+    same canonical form as other. Empty when the states are not related by
+    local Cliffords, or have different numbers of qubits. Vertex labels are
+    kept (no relabelling). Bouchet's test as in Van den Nest, Dehaene and
+    De Moor, PRA 70, 034302 (2004): O(n^4). */
+    std::optional<vector<LocCliffOp>> lc_operation(const GraphRegister &other) const;
+    //! Whether lc_operation(other) finds local Cliffords.
+    bool lc_equivalent(const GraphRegister &other) const;
 
   private:
     int graph_Z_measure(VertexIndex v, int force = -1);
