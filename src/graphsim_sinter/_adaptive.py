@@ -636,7 +636,6 @@ class _Bars:
 
         rows = [self._row_values(s) for s in self.states]
         done = sum(v["shots"] for v in rows)
-        total = sum(v["total"] for v in rows)
         all_done = all(s.completed for s in self.states)
         if self.window.rows:
             table.add_section()
