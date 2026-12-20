@@ -355,3 +355,52 @@ def test_del_edge_on_same_qubit_does_nothing():
     gr = graphsim.GraphRegister(2)
     gr.del_edge(1, 1)
     assert gr.adjacency_list() == [set(), set()]
+
+
+def test_conjugate_leaves_the_operator_unchanged():
+    x = graphsim.LocCliffOp(1)
+    image, sign = x.conjugate(graphsim.LocCliffOp(10))  # H X H = Z
+    assert image.get_name() == "ZA" and sign == "+"
+    assert x.get_name() == "XA"
+    assert graphsim._core.lco_X.get_name() == "XA"
+
+
+def test_mult_phase_of_paulis():
+    x, y, z = (graphsim.LocCliffOp(i) for i in (1, 2, 3))
+    assert graphsim.LocCliffOp.mult_phase(x, y) == " i"  # XY = iZ
+    assert graphsim.LocCliffOp.mult_phase(y, x) == "-i"
+    assert graphsim.LocCliffOp.mult_phase(z, z) == "+"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: graphsim.LocCliffOp(24),
+        lambda: graphsim.LocCliffOp(4, 0),
+        lambda: graphsim.LocCliffOp(0, 6),
+        lambda: setattr(graphsim.LocCliffOp(0), "op", 24),
+        lambda: graphsim.LocCliffOp(10).conjugate(graphsim.LocCliffOp(1)),
+        lambda: graphsim.LocCliffOp.mult_phase(
+            graphsim.LocCliffOp(10), graphsim.LocCliffOp(1)
+        ),
+        lambda: graphsim.GraphRegister(2).measure(0, force=2),
+    ],
+    ids=[
+        "op-24",
+        "sign-4",
+        "perm-6",
+        "set-op-24",
+        "conjugate-non-pauli",
+        "mult-phase-non-pauli",
+        "measure-force-2",
+    ],
+)
+def test_invalid_arguments_raise(call):
+    with pytest.raises(ValueError):
+        call()
+
+
+def test_star_import_and_version():
+    namespace = {}
+    exec("from graphsim import *", namespace)
+    assert namespace["__version__"] == graphsim.__version__

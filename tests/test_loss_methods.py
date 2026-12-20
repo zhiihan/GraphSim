@@ -339,3 +339,11 @@ def test_loss_distance_agrees_with_the_tree():
                 elif not r.success and (fewest is None or len(r.lost) < fewest):
                     fewest = len(r.lost)
             assert d.loss_distance() == fewest
+
+
+def test_enumerate_warns_for_more_than_nine_code_qubits():
+    ring = [(i, (i + 1) % 11) for i in range(11)]  # input 0 and 10 code qubits
+    code = graphsim.GraphCode.from_edges(ring, 0)
+    with pytest.warns(RuntimeWarning, match="2\\^n"):
+        graphsim.LossDecoder(code, "Z")
+    graphsim.LossDecoder(code, "Z", method="register")  # no warning
