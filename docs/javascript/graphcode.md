@@ -14,3 +14,13 @@ console.log(enc.str());
 enc.delete();
 code.delete();
 ```
+
+`GraphCode.from_edges(edges, input, numVertices)` and
+`GraphCode.from_circuit(circuit, input, seed)` are class functions, with the
+last argument optional and edges as `[[a, b], ...]`:
+
+```js
+const pentagon = gs.GraphCode.from_edges([[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]], 0);
+pentagon.n(), pentagon.distance();     // 4, 2
+pentagon.delete();
+```

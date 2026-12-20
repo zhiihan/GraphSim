@@ -21,6 +21,13 @@ def install(c):
 
 
 @task
+def stubs(c):
+    """Regenerate src/graphsim/_core.pyi from the installed module."""
+    c.run("pybind11-stubgen graphsim._core -o build/stubs")
+    c.run("cp build/stubs/graphsim/_core.pyi src/graphsim/_core.pyi")
+
+
+@task
 def test(c):
     c.run("pytest")
 

@@ -8,9 +8,25 @@
 #include "graphsim.h"
 #include "loccliff.h"
 #include "stabilizer.h"
-#include "loccliff.h"
 
 namespace py = pybind11;
+
+namespace {
+
+//! A LocCliffOp from its index, checked: the tables hold 24 operators.
+LocCliffOp checked_op(unsigned short op) {
+    if (op >= num_LocCliffOps) throw py::value_error("A local Clifford index must be in range(24), got " + std::to_string(op) + ".");
+    return LocCliffOp(op);
+}
+
+//! Throws unless op is a Pauli (I, X, Y or Z).
+void require_pauli(const LocCliffOp &op, const char *what) {
+    if (op.op > lco_Z.op) {
+        throw py::value_error(std::string(what) + " must be a Pauli (I, X, Y or Z), got " + op.get_name() + ".");
+    }
+}
+
+} // namespace
 
 void bind_circuit(py::module_ &m);  // bindings_circuit.cpp
 void bind_graphcode(py::module_ &m);  // bindings_graphcode.cpp
@@ -19,11 +35,15 @@ PYBIND11_MODULE(_core, m) {
     m.doc() = "Pybind11 bindings for GraphSim";
 
     py::class_<LocCliffOp>(m, "LocCliffOp", "Class representing a Local Clifford Operator.")
-        .def(py::init<unsigned short>(),
+        .def(py::init(&checked_op),
             py::arg("op"),
-            "Construct by its assigned integer.")
+            "Construct by its assigned integer, in range(24).")
 
-        .def(py::init<unsigned short, unsigned short>(),
+        .def(py::init([](unsigned short signsymb, unsigned short permsymb) {
+                if (signsymb > 3) throw py::value_error("signsymb must be in range(4).");
+                if (permsymb > 5) throw py::value_error("permsymb must be in range(6).");
+                return LocCliffOp(signsymb, permsymb);
+            }),
             py::arg("signsymb"),
             py::arg("permsymb"),
             R"doc(
@@ -65,25 +85,37 @@ PYBIND11_MODULE(_core, m) {
 
         .def("get_name", &LocCliffOp::get_name, "Get the string representation of the operator.")
 
-        .def("conjugate", 
-            [](const LocCliffOp &self, const LocCliffOp &other) { 
-                RightPhase rp = const_cast<LocCliffOp&>(self).conjugate(other);
-                return rp.get_name();
-            }, 
+        .def("conjugate",
+            [](const LocCliffOp &self, const LocCliffOp &other) {
+                require_pauli(self, "The operator to conjugate");
+                LocCliffOp image = self;  // self is left unchanged
+                RightPhase rp = image.conjugate(other);
+                return py::make_tuple(image, rp.get_name());
+            },
             py::arg("other"),
-            "Conjugate the operator by another Local Clifford Operator."
+            R"doc(
+            Conjugate this Pauli by a local Clifford: ``other * self * other^dagger``.
+
+            Returns ``(image, sign)``: the Pauli it becomes, and ``"+"`` or ``"-"``.
+            ``self`` must be a Pauli and is not changed.
+            )doc"
         )
 
         .def("herm_adjoint", &LocCliffOp::herm_adjoint, "Get the Hermitian adjoint of the operator.")
 
-        .def_static("mult_phase", 
-            [](const LocCliffOp &op1, const LocCliffOp &op2) { 
-                RightPhase rp = const_cast<LocCliffOp&>(op1).conjugate(op2);
-                return rp.get_name();
-            }, 
-            py::arg("op1"), 
-            py::arg("op2"), 
-            "Static method to multiply/conjugate two operators and return the phase name."
+        .def_static("mult_phase",
+            [](const LocCliffOp &op1, const LocCliffOp &op2) {
+                require_pauli(op1, "op1");
+                require_pauli(op2, "op2");
+                return LocCliffOp::mult_phase(op1, op2).get_name();
+            },
+            py::arg("op1"),
+            py::arg("op2"),
+            R"doc(
+            The phase of the product of two Paulis: ``op1 * op2 = phase * (op1 * op2 as a LocCliffOp)``.
+
+            Returns ``"+"``, ``" i"``, ``"-"`` or ``"-i"``. Both operators must be Paulis.
+            )doc"
         )
 
         .def("isXY", &LocCliffOp::isXY, "Check if the operator is X or Y type.")
@@ -122,7 +154,9 @@ PYBIND11_MODULE(_core, m) {
             return arr;
         }, "Get the matrix representation of the operator.")
 
-        .def_readwrite("op", &LocCliffOp::op)
+        .def_property("op", [](const LocCliffOp &self) { return self.op; },
+            [](LocCliffOp &self, unsigned short op) { self = checked_op(op); },
+            "The operator's index, in range(24).")
 
         .def("__repr__", [](const LocCliffOp &self) {
             return "<LocCliffOp Id: "+ std::to_string(self.op)+" Name: "+ self.get_name() + ">";
@@ -234,6 +268,7 @@ PYBIND11_MODULE(_core, m) {
             "measure",
             [](GraphRegister &gr, VertexIndex v, int force, char basis) {
                 if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
+                if (force < -1 || force > 1) throw py::value_error("force must be -1, 0 or 1.");
                 LocCliffOp lco_basis = lco_Z;
 
                 switch (basis){

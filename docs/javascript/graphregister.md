@@ -13,6 +13,8 @@ class](/states/graphregister.md), with a few differences:
   every register must be freed with `delete()`.
 - There is no `canonical_key()`; compare `vop_list()` and `adjacency_list()` of
   the canonical forms instead.
+- `lc_equivalent(other)` is the same, and `lc_operation(other)` returns one VOP
+  name per qubit (apply it with `VOP(v, name)`) or `null`.
 
 ```js
 const gr = new gs.GraphRegister(3, 42);   // seeded

@@ -8,5 +8,6 @@ The WebAssembly build has the same classes as the Python package, with a few dif
 graphregister.md
 circuit.md
 graphcode.md
+loss-decoder.md
 canonical.md
 ```
