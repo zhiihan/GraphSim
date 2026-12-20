@@ -75,7 +75,7 @@ def measurement_figure():
     """A 5-qubit cluster state before and after measuring its middle qubit."""
     fig, axes = plt.subplots(2, 2, figsize=(6, 6))
     reg = cluster(5)
-    pos = [(i, 0.0) for i in range(5)]
+    pos = [(0.6 * i, 0.0) for i in range(5)]  # closer than a cell, so nodes read larger
     draw_graph(axes[0, 0], reg, "cluster state", positions=pos)
     for ax, basis in zip(axes.flat[1:], "ZYX", strict=True):
         r = reg.copy()
