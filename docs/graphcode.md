@@ -333,19 +333,56 @@ operator of least weight (with sign +).
 
 ## How the encoder circuit is built
 
-{py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a {py:class}`graphsim.Circuit` (valid Stim) that
-encodes $k$ qubits with the graph, as in measurement-based quantum computing:
+{py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a
+{py:class}`graphsim.Circuit` (valid Stim) that encodes $k$ qubits with the
+graph, as in measurement-based quantum computing. Take the pentagon code
+$[[4, 1, 2]]$: the 5-cycle with vertex 0 as the input. Here is the code, drawn
+with {py:func}`graphsim.draw`, and its encoder:
 
-1. Logical qubit $i$ starts on qubit `inputs[i]`. Apply $H$ to it, then, if
-   that vertex has a VOP $U$, $U^T$. (With no VOP, $H$, CZ and an $X$
-   measurement is Hwang and Heo's encoder: $H$, CZ, $H$, $Z$ measurement.)
-2. Reset the code qubits to $|+\rangle$ (`RX`).
-3. Apply `CZ` along every edge of the graph.
-4. Measure the inputs in $X$ (`MX`).
-5. Outcome 1 on input $i$ applied $Z_i$ to the data just before the CZs,
-   which afterwards is the logical $X$ of the bare graph's code. Undo it
-   with classical feedback (`CZ rec[-k] q`, `CX rec[-k] q`, `CY rec[-k] q`).
-6. Apply the code qubits' VOPs.
+```python
+>>> reg = graphsim.GraphRegister(5)
+>>> for v in range(5):
+...     reg.H(v)
+...
+>>> for v in range(5):
+...     reg.CZ(v, (v + 1) % 5)
+...
+>>> pentagon = graphsim.GraphCode(reg, inputs=[0])
+>>> pentagon.n, pentagon.k, pentagon.distance()
+(4, 1, 2)
+>>> ax = graphsim.draw(pentagon)  # the input, vertex 0, has the red ring
+>>> print(pentagon.encoder_circuit())
+H 0
+RX 1 2 3 4
+TICK
+CZ 0 1 0 4 1 2 2 3 3 4
+TICK
+MX 0
+CX rec[-1] 1
+CZ rec[-1] 2
+```
+
+![The pentagon code drawn by graphsim.draw: a 5-cycle with vertex 0, the input, ringed](images/graphcode/pentagon-draw.png)
+
+![The encoder circuit of the pentagon code: H on the input, CZ along the five edges, an X measurement of the input, and the corrections X^m on qubit 1 and Z^m on qubit 2](images/graphcode/encoder-circuit.png)
+
+The input starts in the state to encode, $|\phi\rangle$, and gets an $H$ (a vertex
+with a VOP $U$ would also get $U^T$, and each code qubit its $U$ at the end).
+The code qubits start in $|+\rangle$. A CZ acts on every edge of the graph, and
+then the input is measured in $X$ with outcome $m$. The outcome applied a $Z$
+to the data before the CZs, so classical feedback corrects the code qubits
+with a Pauli $P^m$: here $X^m$ on qubit 1 and $Z^m$ on qubit 2. The LaTeX of the picture, with
+the quantikz package, is:
+
+```latex
+\begin{quantikz}
+\lstick{|\phi\rangle} & \gate{H} & \ctrl{1} & \ctrl{4} & \qw & \qw & \qw & \meter{X} & \cw \\
+\lstick{|+\rangle} & \qw & \control{} & \qw & \ctrl{1} & \qw & \qw & \qw & \gate{X^m} \\
+\lstick{|+\rangle} & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw & \gate{Z^m} \\
+\lstick{|+\rangle} & \qw & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw \\
+\lstick{|+\rangle} & \qw & \qw & \control{} & \qw & \qw & \control{} & \qw & \qw
+\end{quantikz}
+```
 
 Afterwards the code qubits hold $E|\phi\rangle$: $X_i$ and $Z_i$ of the input
 state have become {py:obj}`logical_x()[i] <graphsim.GraphCode.logical_x>` and {py:obj}`logical_z()[i] <graphsim.GraphCode.logical_z>`, signs included. The
