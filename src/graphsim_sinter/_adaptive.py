@@ -645,7 +645,7 @@ class _Bars:
             "Total",
             "",
             mark(all_done, self.total_spinner.render(now)),
-            _bar(done / total if total else 1.0),
+            _bar(finished / len(self.states)),
             "",
             f"{sum(s.errors for s in self.states):,}",
             f"{done:,}",

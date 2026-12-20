@@ -226,7 +226,7 @@ and only those run. Each row has the task's place in run order (`task`, as `i/N`
 the task, logical errors, shots taken (`total`), the task's elapsed time, time
 left, and the rest of its `json_metadata`, plus the decoder when there is more
 than one. A finished task shows a green check for 250 ms, then leaves, and the
-next task in order takes its place. The last row, `Total`, shows the whole
+next task in order takes its place. The last row, `Total`, has a bar of tasks done over tasks in all, the whole
 run's shots, its elapsed time, its time left, and how many tasks are done.
 
 The time left for the run assumes a task takes as long as the finished tasks
