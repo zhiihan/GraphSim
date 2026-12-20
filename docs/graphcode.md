@@ -335,25 +335,52 @@ operator of least weight (with sign +).
 
 {py:obj}`code.encoder_circuit() <graphsim.GraphCode.encoder_circuit>` returns a
 {py:class}`graphsim.Circuit` (valid Stim) that encodes $k$ qubits with the
-graph, as in measurement-based quantum computing. Here it is for one input and
-two code qubits $a$ and $b$ joined by an edge:
+graph, as in measurement-based quantum computing. Take the pentagon code
+$[[4, 1, 2]]$: the 5-cycle with vertex 0 as the input. Here is the code, drawn
+with {py:func}`graphsim.draw`, and its encoder:
 
-![The encoder circuit: H and U^T on the input, CZ along every edge, an X measurement of the input, a Pauli correction P^m on each code qubit, then the VOPs](images/graphcode/encoder-circuit.png)
+```python
+>>> reg = graphsim.GraphRegister(5)
+>>> for v in range(5):
+...     reg.H(v)
+...
+>>> for v in range(5):
+...     reg.CZ(v, (v + 1) % 5)
+...
+>>> pentagon = graphsim.GraphCode(reg, inputs=[0])
+>>> pentagon.n, pentagon.k, pentagon.distance()
+(4, 1, 2)
+>>> ax = graphsim.draw(pentagon)  # the input, vertex 0, has the red ring
+>>> print(pentagon.encoder_circuit())
+H 0
+RX 1 2 3 4
+TICK
+CZ 0 1 0 4 1 2 2 3 3 4
+TICK
+MX 0
+CX rec[-1] 1
+CZ rec[-1] 2
+```
 
-The input starts in the state to encode, $|\phi\rangle$, and gets $H$ and then
-$U_\mathrm{in}^T$, the transpose of its vertex operator (the identity for a plain
-graph state). The code qubits start in $|+\rangle$. A CZ acts on every edge of
-the graph, and then the input is measured in $X$ with outcome $m$. The outcome
-applied a $Z$ to the data before the CZs, so each code qubit adjacent to the input
-gets a Pauli correction $P^m$ ($X$, $Y$ or $Z$, as classical feedback such as
-`CZ rec[-1] q`), and last each code qubit gets its vertex operator $U$. The
-LaTeX of the picture, with the quantikz package, is:
+![The pentagon code drawn by graphsim.draw: a 5-cycle with vertex 0, the input, ringed](images/graphcode/pentagon-draw.png)
+
+![The encoder circuit of the pentagon code: H on the input, CZ along the five edges, an X measurement of the input, and the corrections X^m on qubit 1 and Z^m on qubit 2](images/graphcode/encoder-circuit.png)
+
+The input starts in the state to encode, $|\phi\rangle$, and gets an $H$ (a vertex
+with a VOP $U$ would also get $U^T$, and each code qubit its $U$ at the end).
+The code qubits start in $|+\rangle$. A CZ acts on every edge of the graph, and
+then the input is measured in $X$ with outcome $m$. The outcome applied a $Z$
+to the data before the CZs, so classical feedback corrects the code qubits
+with a Pauli $P^m$: here $X^m$ on qubit 1 and $Z^m$ on qubit 2. The LaTeX of the picture, with
+the quantikz package, is:
 
 ```latex
 \begin{quantikz}
-\lstick{$|\phi\rangle$} & \gate{H} & \gate{U_\mathrm{in}^T} & \ctrl{1} & \ctrl{2} & \qw & \meter{X} & \cw & \cw \\
-\lstick{$|+\rangle$} & \qw & \qw & \control{} & \qw & \ctrl{1} & \qw & \gate{P_a^m} & \gate{U_a} \\
-\lstick{$|+\rangle$} & \qw & \qw & \qw & \control{} & \control{} & \qw & \gate{P_b^m} & \gate{U_b}
+\lstick{|\phi\rangle} & \gate{H} & \ctrl{1} & \ctrl{4} & \qw & \qw & \qw & \meter{X} & \cw \\
+\lstick{|+\rangle} & \qw & \control{} & \qw & \ctrl{1} & \qw & \qw & \qw & \gate{X^m} \\
+\lstick{|+\rangle} & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw & \gate{Z^m} \\
+\lstick{|+\rangle} & \qw & \qw & \qw & \qw & \control{} & \ctrl{1} & \qw & \qw \\
+\lstick{|+\rangle} & \qw & \qw & \control{} & \qw & \qw & \control{} & \qw & \qw
 \end{quantikz}
 ```
 
