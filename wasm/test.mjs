@@ -437,8 +437,116 @@ check(gs.supported_gates().includes("HERALDED_PAULI_CHANNEL_1"), "supported_gate
   reg.delete();
 }
 
+// GraphCode.from_edges: the pentagon (a 5-cycle, vertex 0 the input).
+const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
+{
+  const code = gs.GraphCode.from_edges(PENTAGON, 0);
+  check(code.n() === 4 && code.k() === 1 && code.distance() === 2, `from_edges pentagon n=${code.n()}`);
+  const wide = gs.GraphCode.from_edges([[0, 1]], 0, 3);
+  check(wide.n() === 2, `from_edges numVertices: n=${wide.n()}`);
+  wide.delete();
+  try {
+    gs.GraphCode.from_edges([[0, 0]], 0).delete();
+    check(false, "expected an error for a self-loop");
+  } catch (e) {
+    check(e instanceof Error, `expected an Error, got ${e}`);
+  }
+  // from_circuit: the same graph state, prepared by a circuit.
+  const c = new gs.Circuit("H 0 1 2 3 4\nCZ 0 1 1 2 2 3 3 4 4 0");
+  const fromCircuit = gs.GraphCode.from_circuit(c, 0);
+  check(JSON.stringify(fromCircuit.canonical_logicals()) === JSON.stringify(code.canonical_logicals()),
+        "from_circuit and from_edges give the same code");
+  fromCircuit.delete();
+  gs.GraphCode.from_circuit(c, 0, 5).delete();
+  c.delete();
+
+  // LossDecoder (method "register"): walk the decision tree with decode(outcomes)
+  // and sum the leaves, which gives the pentagon's success polynomials.
+  const exact = (dec, eta) => {
+    const walk = (outcomes) => {
+      const d = dec.decode(outcomes);
+      if (d.finished) return d.success ? 1 : 0;
+      return eta * walk([...outcomes, true]) + (1 - eta) * walk([...outcomes, false]);
+    };
+    return walk([]);
+  };
+  const eta = 0.7;
+  for (const basis of ["X", "Y", "Z", "arbitrary"]) {
+    const dec = new gs.LossDecoder(code, basis);
+    check(dec.method() === "register" && dec.basis() === basis && dec.transmission() === null, `LossDecoder ${basis}`);
+    const want = basis === "arbitrary" ? 4 * eta ** 3 - 3 * eta ** 4 : 2 * eta ** 2 - eta ** 4;
+    const got = exact(dec, eta);
+    check(Math.abs(got - want) < 1e-12, `pentagon ${basis}: ${got} vs ${want}`);
+    check(dec.loss_distance() === 2 && dec.loss_distance(1) === null, `loss_distance ${basis}: ${dec.loss_distance()}`);
+
+    const start = dec.decode();
+    check(!start.finished && start.success === null && start.next !== null, `decode() ${JSON.stringify(start)}`);
+    const yes = [];
+    let all = dec.decode(yes);
+    while (!all.finished) all = dec.decode(yes.concat([true])), yes.push(true);
+    check(all.finished && all.success, `decode all there: ${JSON.stringify(all)}`);
+    if (basis === "arbitrary") {
+      check(all.strategy !== null && all.logical_operator === null, "arbitrary strategy");
+    } else {
+      check(typeof all.logical_operator === "string", "Pauli logical operator");
+      const bits = all.measured.map(() => 0);
+      const v = dec.logical_outcome(yes, bits);
+      check(v === 0 || v === 1, `logical_outcome ${v}`);
+    }
+
+    // Monte Carlo: reproducible in batches, shot i replayed by sample_shot.
+    const shots = dec.sample_shots(eta, 300, 11);
+    check(shots instanceof Uint8Array && shots.length === 300, "sample_shots type");
+    const parts = [0, 100, 200].flatMap((first) => [...dec.sample_shots(eta, 100, 11, first)]);
+    check(JSON.stringify([...shots]) === JSON.stringify(parts), "sample_shots batches");
+    for (const i of [0, 7, 299]) {
+      check(dec.sample_shot(eta, 11, i).success === Boolean(shots[i]), `sample_shot ${i}`);
+    }
+    const rate = shots.reduce((a, b) => a + b, 0) / shots.length;
+    check(Math.abs(rate - want) < 0.1, `sample_shots rate ${rate} vs ${want}`);
+    check(dec.sample_shots(1, 10, 0).every((b) => b === 1) && dec.sample_shots(0, 10, 0).every((b) => b === 0),
+          "sample_shots at 0 and 1");
+    dec.delete();
+  }
+  const ranked = new gs.LossDecoder(code, "Z", 0, [0.9, 0.5, 0.7, 0.6]);
+  check(JSON.stringify(ranked.transmission()) === "[0.9,0.5,0.7,0.6]", "per-qubit transmission");
+  ranked.sample([0.9, 0.5, 0.7, 0.6], 3);
+  ranked.delete();
+  for (const bad of [() => new gs.LossDecoder(code, "W"), () => new gs.LossDecoder(code, "Z", 0, [0.5])]) {
+    try {
+      bad().delete();
+      check(false, "expected an error");
+    } catch (e) {
+      check(e instanceof Error, `expected an Error, got ${e}`);
+    }
+  }
+  code.delete();
+}
+
+// LC equivalence: a local complementation keeps the LC class, and lc_operation
+// gives the local Cliffords that undo it.
+{
+  const a = new gs.GraphRegister(5);
+  for (let v = 0; v < 5; v++) a.H(v);
+  for (const [x, y] of PENTAGON) a.CZ(x, y);
+  const c = a.copy();
+  c.local_complementation(2);
+  check(a.lc_equivalent(c), "LC: a local complementation keeps the class");
+  const ops = a.lc_operation(c);
+  check(Array.isArray(ops) && ops.length === 5 && ops.every((o) => /^[IXYZ][A-F]$/.test(o)), `lc_operation ${ops}`);
+  const d = a.copy();
+  ops.forEach((o, v) => d.VOP(v, o));
+  check(JSON.stringify(d.canonical_stabilizers()) === JSON.stringify(c.canonical_stabilizers()),
+        "applying lc_operation gives the other state");
+  const line = new gs.GraphRegister(5);
+  for (let v = 0; v < 5; v++) line.H(v);
+  for (let v = 0; v < 4; v++) line.CZ(v, v + 1);
+  check(!a.lc_equivalent(line) && a.lc_operation(line) === null, "LC: cycle and line differ");
+  for (const r of [a, c, d, line]) r.delete();
+}
+
 if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);
 }
-console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit and GraphCode checks passed`);
+console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit, GraphCode, LossDecoder and LC checks passed`);
