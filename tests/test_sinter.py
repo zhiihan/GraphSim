@@ -5,15 +5,14 @@ import time
 
 import numpy as np
 import pytest
+import sinter
 import stim
 
 import graphsim
 
-sinter = pytest.importorskip("sinter")
 pytest.importorskip("pymatching")
-pytest.importorskip("rich")
 
-from graphsim_sinter import (  # noqa: E402
+from graphsim_sinter import (
     GraphSimSampler,
     adaptive_collect,
     graphsim_decoders,
