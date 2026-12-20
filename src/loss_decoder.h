@@ -70,6 +70,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -198,6 +199,17 @@ class LossDecoder {
     //! The same with one transmission per code qubit.
     LossDecoding sample(const std::vector<double> &transmission, uint64_t seed) const;
 
+    /*! Monte Carlo: decode `shots` independent shots and say which succeeded.
+    Shot i is sample(transmission, shot_seed(seed, first_shot + i)), so a
+    batch split in two (with first_shot) gives the same shots, on every
+    machine. Each shot costs one decoding, polynomial for method "register",
+    so this estimates the success probability of codes whose decision tree is
+    too large to walk. */
+    std::vector<uint8_t> sample_shots(const std::vector<double> &transmission, size_t shots, uint64_t seed,
+                                      uint64_t first_shot = 0) const;
+    //! The seed of shot `shot` of sample_shots.
+    static uint64_t shot_seed(uint64_t seed, uint64_t shot);
+
     /*! Measure the code qubits of `reg` (a register whose vertices include the
     code's) as the decoder asks, until decoding finishes or `max_attempts`
     more attempts have been made. lost[v] says whether vertex v was lost (as
@@ -244,6 +256,11 @@ class LossDecoder {
     std::optional<double> break_even_loss() const;
 
   private:
+    /* Asked for the outcome of each attempt in turn: 1 if its qubit is there, 0
+    if it is lost, -1 if not known yet (the decoding stops and says what is next). */
+    using Oracle = std::function<int(const LossAttempt &)>;
+    LossDecoding decode_with(const Oracle &oracle) const;
+
     // ----- Pauli bases -----
     struct Op {
         uint64_t x, z;
@@ -261,7 +278,7 @@ class LossDecoder {
     bool valid(const Op &op, const PauliState &s) const;
     Choice choose(const PauliState &s) const;
     std::string op_string(const Op &op) const;
-    LossDecoding decode_pauli(const std::vector<bool> &outcomes) const;
+    LossDecoding decode_pauli(const Oracle &oracle) const;
 
     // ----- Arbitrary basis -----
     // Bit j of every mask is code qubit j.
@@ -284,7 +301,7 @@ class LossDecoder {
     bool any_left(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px, uint64_t pz) const;
     const std::vector<size_t> &remaining(const ArbState &s) const;
     size_t pick(const ArbState &s, int current) const;
-    LossDecoding decode_arbitrary(const std::vector<bool> &outcomes) const;
+    LossDecoding decode_arbitrary(const Oracle &oracle) const;
 
     // ----- Without enumeration: methods "register" and "optimal" (loss_linear.cpp) -----
     struct Bits {
@@ -320,8 +337,14 @@ class LossDecoder {
         uint64_t a, b, c, d;
         bool operator==(const Key &o) const { return a == o.a && b == o.b && c == o.c && d == o.d; }
     };
+    struct PlanKey {
+        Key key;
+        uint64_t extra;
+        bool operator==(const PlanKey &o) const { return key == o.key && extra == o.extra; }
+    };
     struct KeyHash {
         size_t operator()(const Key &k) const;
+        size_t operator()(const PlanKey &k) const;
     };
     struct OptNode {
         double p = 0, e = 0;  //!< success probability and expected attempts from here
@@ -334,7 +357,7 @@ class LossDecoder {
     Op pauli_op(uint64_t c) const;
     Op plan_pauli(const PauliState &s) const;
     const OptNode &optimal_pauli(const PauliState &s) const;
-    LossDecoding decode_pauli_linear(const std::vector<bool> &outcomes) const;
+    LossDecoding decode_pauli_linear(const Oracle &oracle) const;
     LossDecoding finish_pauli(LossDecoding d, const Op &op) const;
     // Arbitrary basis.
     struct ArbPlan {
@@ -348,10 +371,12 @@ class LossDecoder {
     bool arb_check(Affine &a, const ArbState &s, size_t t, bool unmeasured_identity, int combo,
                    const ArbState *virt) const;
     std::optional<ArbPlan> arb_success(const ArbState &s) const;
+    std::optional<ArbPlan> arb_success_uncached(const ArbState &s) const;
     bool arb_maybe_feasible(const ArbState &s) const;
     ArbPlan plan_arbitrary(const ArbState &s, size_t t, size_t num_orders) const;
+    ArbPlan plan_arbitrary_uncached(const ArbState &s, size_t t, size_t num_orders) const;
     const OptNode &optimal_arbitrary(const ArbState &s) const;
-    LossDecoding decode_arbitrary_linear(const std::vector<bool> &outcomes) const;
+    LossDecoding decode_arbitrary_linear(const Oracle &oracle) const;
     LossStrategy export_plan(const ArbPlan &p) const;
     // Shared by both.
     std::vector<std::vector<size_t>> orders(uint64_t free, const Key &seed, size_t count) const;
@@ -374,6 +399,9 @@ class LossDecoder {
     Method method_ = Method::Enumerate;
     LinearSpace space_;  //!< register and optimal: the code (Pauli) or the register with its input (arbitrary)
     mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
+    // Register method, arbitrary basis: answers already found, by state.
+    mutable std::unordered_map<Key, std::optional<ArbPlan>, KeyHash> success_cache_;
+    mutable std::unordered_map<PlanKey, ArbPlan, KeyHash> plan_cache_;
     std::vector<Op> ops_;                  //!< Pauli bases
     std::vector<Strat> strategies_;        //!< arbitrary basis
     mutable std::map<ArbState, std::vector<size_t>> remaining_cache_;
