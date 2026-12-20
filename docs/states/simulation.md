@@ -58,7 +58,9 @@ complementation to join the qubit's neighbors to each other, so that the state o
 the others survives, and then cuts the qubit out the same way. The picture shows
 the middle qubit of a cluster state measured in each basis:
 
-![A five-qubit cluster state and the graph after measuring the middle qubit in Z, Y and X](/images/graphregister/measurement.png)
+![A five-qubit cluster state and the graph after measuring the middle qubit in Z](/images/graphregister/measurement.png)
+
+![The same graph after measuring the middle qubit in Y and in X](/images/graphregister/measurement-yx.png)
 
 If the outcome is random, GraphSim draws it from the register's own seeded
 generator, so a seed gives the same outcomes on every machine. If the state fixes

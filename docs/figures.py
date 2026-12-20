@@ -73,17 +73,23 @@ def cluster(n):
 
 def measurement_figure():
     """A 5-qubit cluster state before and after measuring its middle qubit."""
-    fig, axes = plt.subplots(1, 4, figsize=(13, 1.8))
     reg = cluster(5)
-    pos = [(i, 0.0) for i in range(5)]
+    pos = [(0.6 * i, 0.0) for i in range(5)]  # closer than a cell, so nodes read larger
+    # two figures of one row each: the cluster with its Z measurement, then Y and X
+    fig, axes = plt.subplots(1, 2, figsize=(6, 2.2))
     draw_graph(axes[0], reg, "cluster state", positions=pos)
-    for ax, basis in zip(axes[1:], "ZYX", strict=True):
+    r = reg.copy()
+    r.measure(2, force=0, basis="Z")
+    draw_graph(axes[1], r, "after measuring qubit 2 in Z", positions=pos, mark=[2])
+    save(fig, "graphregister/measurement.png")
+    fig, axes = plt.subplots(1, 2, figsize=(6, 2.2))
+    for ax, basis in zip(axes, "YX", strict=True):
         r = reg.copy()
         r.measure(2, force=0, basis=basis)
         draw_graph(
             ax, r, f"after measuring qubit 2 in {basis}", positions=pos, mark=[2]
         )
-    save(fig, "graphregister/measurement.png")
+    save(fig, "graphregister/measurement-yx.png")
 
 
 def local_complementation_figure():
@@ -258,30 +264,6 @@ def circuit_diagram(rows, ax):
     ax.axis("off")
 
 
-def quantikz(rows):
-    """The LaTeX (quantikz package) of the same rows. Cells are in math mode."""
-    out = []
-    for row in rows:
-        cells = []
-        for cell in row:
-            if cell == "qw":
-                cells.append(r"\qw")
-            elif cell == "cw":
-                cells.append(r"\cw")
-            elif cell[0] == "lstick":
-                cells.append(rf"\lstick{{{cell[1].strip('$')}}}")
-            elif cell[0] == "gate":
-                cells.append(rf"\gate{{{cell[1].strip('$')}}}")
-            elif cell[0] == "ctrl":
-                cells.append(rf"\ctrl{{{cell[1]}}}")
-            elif cell[0] == "control":
-                cells.append(r"\control{}")
-            elif cell[0] == "meter":
-                cells.append(rf"\meter{{{cell[1]}}}")
-        out.append(" & ".join(cells))
-    return "\\begin{quantikz}\n" + " \\\\\n".join(out) + "\n\\end{quantikz}"
-
-
 def pentagon_code():
     reg = graphsim.GraphRegister(5)
     for v in range(5):
@@ -297,10 +279,11 @@ def encoder_figure():
     rows = circuit_columns(code.encoder_circuit(), 5)
     fig, ax = plt.subplots(figsize=(8.6, 3.6))
     circuit_diagram(rows, ax)
+    ax.set_title("Equivalent encoder circuit", fontsize=10, color=INK)
     save(fig, "graphcode/encoder-circuit.png")
-    print(quantikz(rows))
     fig, ax = plt.subplots(figsize=(3.6, 3.4))
     graphsim.draw(code, ax, labels="both")
+    ax.set_title("Graph of the pentagon code", fontsize=10, color=INK)
     save(fig, "graphcode/pentagon-draw.png")
 
 
