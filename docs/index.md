@@ -12,6 +12,7 @@ canonical.md
 circuit.md
 frame-sampler.md
 graphcode.md
+loss-sampling.md
 settings.md
 background.md
 ```
