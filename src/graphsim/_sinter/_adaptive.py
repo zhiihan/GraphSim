@@ -233,6 +233,10 @@ def _prepare_states(
 
 # ---- Checkpoints -------------------------------------------------------------
 
+# Seconds between checkpoints while collecting. collect also writes one when it
+# stops, so only a killed process loses work, and at most this much.
+_CHECKPOINT_SECONDS = 10.0
+
 
 def _load_checkpoint(path: Path, states: list[_TaskState]) -> None:
     by_key = {(s.strong_id, s.decoder): s for s in states}
@@ -268,6 +272,52 @@ def _save_checkpoint(path: Path, states: list[_TaskState]) -> None:
 
 
 # ---- Workers -----------------------------------------------------------------
+
+
+def _cgroup_cpu_limit(proc: Path, sys_fs: Path) -> float | None:
+    """CPUs' worth of time the Linux cgroup quota allows, or None without one."""
+    try:
+        lines = (proc / "self" / "cgroup").read_text().splitlines()
+    except OSError:
+        return None
+    limits: list[float] = []
+    for line in lines:
+        hierarchy, controllers, group = line.split(":", 2)
+        if hierarchy == "0" and not controllers:  # cgroup v2
+            root, files = sys_fs, ("cpu.max",)
+        elif "cpu" in controllers.split(","):  # cgroup v1
+            root, files = sys_fs / "cpu", ("cpu.cfs_quota_us", "cpu.cfs_period_us")
+        else:
+            continue
+        # A parent's quota binds its children. In a container the group's path
+        # may not exist under the mount, and only the root can be read.
+        parts = Path(group.lstrip("/")).parts
+        for depth in range(len(parts), -1, -1):
+            directory = root.joinpath(*parts[:depth])
+            try:
+                quota, period = " ".join(
+                    (directory / f).read_text() for f in files
+                ).split()
+                if quota != "max" and int(quota) > 0:
+                    limits.append(int(quota) / int(period))
+            except (OSError, ValueError):
+                pass
+    return min(limits, default=None)
+
+
+def _available_cpus(
+    proc: Path = Path("/proc"), sys_fs: Path = Path("/sys/fs/cgroup")
+) -> int:
+    """CPUs this process may use: its affinity, and on Linux its cgroup quota."""
+    if hasattr(os, "process_cpu_count"):  # Python 3.13: affinity, PYTHON_CPU_COUNT
+        cpus = os.process_cpu_count()
+    elif hasattr(os, "sched_getaffinity"):
+        cpus = len(os.sched_getaffinity(0))
+    else:
+        cpus = os.cpu_count()
+    cpus = cpus or 1
+    limit = _cgroup_cpu_limit(proc, sys_fs)
+    return cpus if limit is None else max(1, min(cpus, math.ceil(limit)))
 
 
 def _worker_seed(base: int, worker_id: int, task_index: int, generation: int) -> int:
@@ -337,6 +387,48 @@ def _worker_loop(
                     "traceback": traceback.format_exc(),
                 }
             )
+
+
+# ---- Scheduling --------------------------------------------------------------
+
+# A worker passes over a task it has compiled only for one with more than
+# 1 / _STICKINESS times as much work left per worker.
+_STICKINESS = 0.5
+
+
+def _choose_task(
+    states: Sequence[_TaskState], rows: Sequence[int], cached: Sequence[int]
+) -> int | None:
+    """The task in rows for a worker that has the tasks in cached compiled.
+
+    The most estimated work left per worker already on it: big tasks get more
+    workers, without starving the small ones. Compiling costs time, so a worker
+    stays with a compiled task unless another is far ahead of it.
+    """
+    candidates = [
+        i
+        for i in rows
+        if not states[i].completed
+        and states[i].estimated_remaining_shots() > states[i].inflight_shots
+    ]
+    if not candidates:
+        return None
+
+    def work(i: int) -> float:
+        return states[i].estimated_remaining_seconds() / (
+            1 + states[i].inflight_batches
+        )
+
+    def priority(i: int) -> tuple[float, int, int]:
+        return (work(i), -states[i].inflight_batches, -states[i].batches)
+
+    best = max(candidates, key=priority)
+    compiled = [i for i in candidates if i in cached]
+    if compiled:
+        own = max(compiled, key=priority)
+        if work(own) >= _STICKINESS * work(best):
+            return own
+    return best
 
 
 # ---- Progress bars -----------------------------------------------------------
@@ -718,7 +810,9 @@ def collect(
             sampled with GraphSim, or whole sinter.Sampler objects. They must
             be importable (defined in a module, not in the script or notebook
             you run), because worker processes import them.
-        num_workers: Worker processes. Defaults to the number of CPUs.
+        num_workers: Worker processes. Defaults to the number of CPUs this
+            process may use (its CPU affinity and, on Linux, its cgroup
+            quota).
         max_shots: Shots per task and decoder. A task's
             collection_options can lower it.
         max_errors: Logical errors per task and decoder. A task's
@@ -728,11 +822,14 @@ def collect(
             often.
         initial_batch_size: Shots in a task's first batches.
         max_batch_shots: Most shots in one batch, which bounds memory.
-        cache_tasks_per_worker: Compiled samplers each worker keeps.
+        cache_tasks_per_worker: Compiled samplers each worker keeps. A worker
+            prefers these tasks, so it rarely compiles one twice.
         seed: Base seed. With a seed, each worker and task gets its own
             stream derived from it. The batches still depend on timing, so
             runs are not repeatable shot for shot.
-        checkpoint_path: A sinter CSV written after every batch.
+        checkpoint_path: A sinter CSV, written every few seconds while
+            collecting and when collect returns or raises. A killed process
+            loses at most the last few seconds.
         resume: Start from the totals in checkpoint_path, if it exists.
         start_method: multiprocessing start method ("spawn", "fork", ...).
             Defaults to the platform's.
@@ -746,7 +843,8 @@ def collect(
     tasks = list(tasks)
     if not tasks:
         return []
-    num_workers = num_workers or os.cpu_count() or 1
+    if num_workers is None:
+        num_workers = _available_cpus()
     if num_workers < 1:
         raise ValueError("num_workers must be at least 1.")
     if batch_seconds <= 0 or initial_batch_size < 1 or max_batch_shots < 1:
@@ -793,6 +891,8 @@ def collect(
     result_queue = ctx.Queue()
     job_queues = [ctx.Queue(maxsize=1) for _ in range(num_workers)]
     assignments: list[int | None] = [None] * num_workers
+    cache_limit = max(1, cache_tasks_per_worker)
+    caches: list[list[int]] = [[] for _ in range(num_workers)]
     worker_tasks = [s.task for s in states]
     worker_samplers = [samplers[s.sampler_key][1] for s in states]
     processes = [
@@ -804,7 +904,7 @@ def collect(
                 result_queue,
                 worker_tasks,
                 worker_samplers,
-                max(1, cache_tasks_per_worker),
+                cache_limit,
                 seed,
             ),
             name=f"adaptive-collect-{i}",
@@ -815,29 +915,9 @@ def collect(
     for p in processes:
         p.start()
 
-    def choose_task() -> int | None:
-        candidates = [
-            i
-            for i in window.rows
-            if not states[i].completed
-            and states[i].estimated_remaining_shots() > states[i].inflight_shots
-        ]
-        if not candidates:
-            return None
-        # Most estimated work left per worker already on it: big tasks get
-        # more workers, without starving the small ones.
-        return max(
-            candidates,
-            key=lambda i: (
-                states[i].estimated_remaining_seconds()
-                / (1 + states[i].inflight_batches),
-                -states[i].inflight_batches,
-                -states[i].batches,
-            ),
-        )
-
     def dispatch(worker_id: int) -> bool:
-        index = choose_task()
+        cached = caches[worker_id]
+        index = _choose_task(states, window.rows, cached)
         if index is None:
             assignments[worker_id] = None
             return False
@@ -856,9 +936,15 @@ def collect(
         s.inflight_shots += size
         s.inflight_batches += 1
         assignments[worker_id] = index
+        # The worker's cache, least recently used first, as _worker_loop keeps it.
+        if index in cached:
+            cached.remove(index)
+        cached.append(index)
+        del cached[:-cache_limit]
         job_queues[worker_id].put((index, size))
         return True
 
+    saved_at = -math.inf  # monotonic time of the last checkpoint
     try:
         with bars:
             window.advance(time.monotonic())
@@ -903,31 +989,35 @@ def collect(
                     s.finished_at = time.monotonic()
                 assignments[worker_id] = None
                 outstanding -= 1
-                if checkpoint is not None:
+                if (
+                    checkpoint is not None
+                    and time.monotonic() - saved_at >= _CHECKPOINT_SECONDS
+                ):
                     _save_checkpoint(checkpoint, states)
+                    saved_at = time.monotonic()
                 window.advance(time.monotonic())
                 outstanding += dispatch(worker_id)
                 bars.update()
-    except KeyboardInterrupt:
-        if checkpoint is not None:
-            _save_checkpoint(checkpoint, states)
-        raise
     finally:
-        # Workers finish their current short batch, then read the stop marker.
-        for q in job_queues:
-            try:
-                q.put_nowait(None)
-            except queue.Full:
-                pass
-        for p in processes:
-            p.join(timeout=max(2.0, 4 * batch_seconds))
-            if p.is_alive():
-                p.terminate()
-                p.join()
-        for q in job_queues:
-            q.close()
-        result_queue.close()
+        # Save first, on success, errors and Ctrl+C alike: stopping the
+        # workers takes a while, and a second Ctrl+C could cut it short.
+        try:
+            if checkpoint is not None:
+                _save_checkpoint(checkpoint, states)
+        finally:
+            # Workers finish their current short batch, then read the stop marker.
+            for q in job_queues:
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+            for p in processes:
+                p.join(timeout=max(2.0, 4 * batch_seconds))
+                if p.is_alive():
+                    p.terminate()
+                    p.join()
+            for q in job_queues:
+                q.close()
+            result_queue.close()
 
-    if checkpoint is not None:
-        _save_checkpoint(checkpoint, states)
     return [s.stats() for s in states]

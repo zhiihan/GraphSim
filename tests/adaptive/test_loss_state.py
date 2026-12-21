@@ -66,11 +66,11 @@ def walk(decoder):
         outcomes, state = stack.pop()
         d = decoder.decode(outcomes)
         action = state.policy_action()
-        assert (action is None) == d.finished
+        assert d.key() == state.key()
+        assert decoder.next_action(d) == action
         if action is None:
             yield outcomes, state, d
             continue
-        assert action == d.next
         assert decoder.next_action(state) == action
         for arrived in (True, False):
             stack.append(([*outcomes, arrived], state.apply(action, arrived)))
@@ -82,18 +82,19 @@ def test_policy_steps_match_decode(basis):
         for decoder in decoders(code, basis, seed=i):
             for outcomes, state, d in walk(decoder):
                 assert [e[1] for e in state.history] == outcomes
-                assert [e[0] for e in state.history if e[1]] == list(d.measured)
-                assert state.lost == list(d.lost)
+                assert state.measured == d.measured
+                assert state.lost == d.lost
                 if d.success:
-                    assert state.success() and state.terminal()
+                    assert state.success and state.terminal
                 if basis != "arbitrary":
                     # Exact for a Pauli: the policy stops exactly when nothing is left or it has succeeded.
-                    assert state.success() == d.success
-                    assert state.terminal()
+                    assert state.success == d.success
+                    assert state.terminal
                     if d.success:
                         assert state.logical_operator() is not None
                 elif d.success:
                     assert state.strategy() is not None
+                    assert repr(state.strategy()) == repr(d.strategy())
 
 
 def test_policy_steps_match_sample():
@@ -106,8 +107,8 @@ def test_policy_steps_match_sample():
             state = decoder.initial_state()
             while (action := state.policy_action()) is not None:
                 state = state.apply(action, action.qubit in arrived)
-            assert [e[0] for e in state.history if e[1]] == list(d.measured)
-            assert state.lost == list(d.lost)
+            assert state.measured == d.measured
+            assert state.lost == d.lost
 
 
 def brute_possible(ops, status, code):
@@ -133,9 +134,9 @@ def test_pauli_masks_match_enumeration(basis):
         ops = decoder.logical_operators()
         for _ in range(30):
             state = decoder.initial_state()
-            while not state.terminal():
+            while not state.terminal:
                 status = state.status()
-                assert state.possible() == brute_possible(ops, status, code)
+                assert state.possible == brute_possible(ops, status, code)
                 mask = state.action_mask()
                 assert mask.shape == (code.n, 4) and mask.dtype == np.bool_
                 assert not mask[:, 3].any()
@@ -151,7 +152,7 @@ def test_pauli_masks_match_enumeration(basis):
                 assert len(acts) == int(mask.sum())
                 state = state.apply(rng.choice(acts), rng.random() < 0.7)
             # Success: some operator lies inside the measured qubits (untouched ones count as lost).
-            assert state.success() == brute_possible(
+            assert state.success == brute_possible(
                 ops, [st if st else 1 for st in state.status()], code
             )
 
@@ -177,15 +178,15 @@ def test_policy_takes_over_after_other_attempts(basis, method):
                 state = state.apply(action, rng.random() < 0.8)
                 steps += 1
                 assert steps <= code.n
-            if state.success():
-                assert state.terminal()
+            if state.success:
+                assert state.terminal
 
 
 def follow(decoder, state, eta):
     """The exact success probability of the decoder's policy from a state."""
     action = decoder.next_action(state)
     if action is None:
-        return float(state.success())
+        return float(state.success)
     return eta * follow(decoder, state.apply(action, True), eta) + (1 - eta) * follow(
         decoder, state.apply(action, False), eta
     )
@@ -288,7 +289,7 @@ def test_optimal_policy_success_matches_decoder():
         def value(state, eta=eta):
             action = state.policy_action("optimal")
             if action is None:
-                return 1.0 if state.success() else 0.0
+                return 1.0 if state.success else 0.0
             return eta * value(state.apply(action, True)) + (1 - eta) * value(
                 state.apply(action, False)
             )
@@ -315,3 +316,31 @@ def test_observation():
     assert obs["action_mask"].shape == (5, 4)
     assert not obs["action_mask"][0].any()
     assert obs["round"] == 1
+
+
+@pytest.mark.parametrize("basis", BASES)
+def test_branches_give_the_success_probability(basis):
+    """Summing over branches, with the policy's actions, is the decoder's own exact value."""
+    for i, code in enumerate([pentagon(), *random_codes(3, seed=8, max_vertices=6)]):
+        for decoder in decoders(code, basis, seed=i):
+            for transmission in (None, 0.7):
+
+                def value(state, d=decoder, t=transmission):
+                    action = d.next_action(state)
+                    if action is None:
+                        return float(state.success)
+                    branches = d.branches(state, action, t)
+                    assert sum(p for p, _ in branches) == pytest.approx(1)
+                    return sum(p * value(s) for p, s in branches)
+
+                exact = decoder.success_probability(transmission)
+                assert value(decoder.initial_state()) == pytest.approx(exact)
+
+
+def test_branches_leave_out_probability_zero():
+    decoder = graphsim.LossDecoder(pentagon(), "Z")  # no transmission: nothing is lost
+    state = decoder.initial_state()
+    ((p, after),) = decoder.branches(state, decoder.next_action(state))
+    assert p == 1 and after.lost == [] and len(after.measured) == 1
+    ((p, after),) = decoder.branches(state, decoder.next_action(state), 0.0)
+    assert p == 1 and len(after.lost) == 1 and after.measured == []

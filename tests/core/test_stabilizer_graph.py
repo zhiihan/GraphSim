@@ -18,7 +18,7 @@ import itertools
 import pytest
 import stim
 from hypothesis import given, settings
-from strategies import circuits
+from strategies import apply, circuits
 from test_local_clifford_mapping import LOCAL_CLIFFORD, equal_up_to_phase, word_matrix
 
 import graphsim
@@ -183,6 +183,5 @@ def test_copy_register_keeps_the_state():
 def test_random_circuit_drawing_is_the_same_state(case):
     n, ops = case
     gr = graphsim.GraphRegister(n)
-    for name, *args in ops:
-        getattr(gr, name)(*args)
+    apply(gr, ops)
     assert_drawing_is_state(gr)

@@ -1,6 +1,9 @@
 """Tests for graphsim: GraphSim's frame sampler in sinter."""
 
+import os
 import pathlib
+import subprocess
+import sys
 import time
 
 import numpy as np
@@ -12,6 +15,13 @@ import graphsim
 
 pytest.importorskip("pymatching")
 
+from graphsim._sinter import _adaptive
+from graphsim._sinter._adaptive import (
+    _available_cpus,
+    _choose_task,
+    _prepare_states,
+    _resolve_samplers,
+)
 from graphsim.circuit import SinterAdapter, collect, sinter_decoders
 
 
@@ -338,3 +348,115 @@ def test_adaptive_window_holds_finished_rows():
     assert second in window.rows and first not in window.rows
     assert len(window.rows) == 2
     assert len(window.rows) <= window.size
+
+
+def test_worker_seeds_leave_your_own_samplers_alone():
+    """collect gives each worker its own stream, but only for GraphSim's samplers."""
+    import queue
+
+    from graphsim._sinter._adaptive import _worker_loop
+
+    class Compiled(sinter.CompiledSampler):
+        def sample(self, shots):
+            return sinter.AnonTaskStats(shots=shots, seconds=1.0)
+
+    class Sampler(sinter.Sampler):
+        seed = 7
+
+        def compiled_sampler_for_task(self, task):
+            seeds.append(self.seed)
+            return Compiled()
+
+    class Ours(SinterAdapter):
+        def compiled_sampler_for_task(self, task):
+            seeds.append(self.seed)
+            return Compiled()
+
+    seeds = []
+    for sampler in (Sampler(), Ours(seed=7)):
+        jobs = queue.Queue()
+        jobs.put((0, 10))
+        jobs.put(None)
+        _worker_loop(0, jobs, queue.Queue(), surface_tasks()[:1], [sampler], 4, 123)
+    assert seeds[0] == 7 and seeds[1] != 7
+
+
+def test_circuit_side_does_not_load_the_loss_side():
+    code = (
+        "import sys, graphsim.circuit; "
+        "assert not [m for m in sys.modules if m.startswith('graphsim._sinter._loss')]"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_available_cpus_follows_cgroup_quota(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 16, raising=False)
+    proc, sys_fs = tmp_path / "proc", tmp_path / "cgroup"
+    (proc / "self").mkdir(parents=True)
+    (sys_fs / "a" / "b").mkdir(parents=True)
+    # No /proc (Windows, macOS): affinity only.
+    assert _available_cpus(tmp_path / "none", sys_fs) == 16
+
+    # v2: the tightest quota from the group up to the root, rounded up.
+    (proc / "self" / "cgroup").write_text("0::/a/b\n")
+    (sys_fs / "a" / "b" / "cpu.max").write_text("max 100000\n")
+    assert _available_cpus(proc, sys_fs) == 16
+    (sys_fs / "a" / "cpu.max").write_text("250000 100000\n")
+    assert _available_cpus(proc, sys_fs) == 3
+
+    # v1, in a container where the group's path isn't mounted.
+    (proc / "self" / "cgroup").write_text("4:cpu,cpuacct:/docker/abc\n")
+    (sys_fs / "cpu").mkdir()
+    (sys_fs / "cpu" / "cpu.cfs_quota_us").write_text("50000\n")
+    (sys_fs / "cpu" / "cpu.cfs_period_us").write_text("100000\n")
+    assert _available_cpus(proc, sys_fs) == 1
+    (sys_fs / "cpu" / "cpu.cfs_quota_us").write_text("-1\n")
+    assert _available_cpus(proc, sys_fs) == 16
+
+
+def test_choose_task_stays_with_compiled_tasks():
+    tasks = [sinter.Task(circuit=surface_code(p)) for p in (0.001, 0.002)]
+    samplers = _resolve_samplers(["pymatching"], {}, {})
+    states = _prepare_states(tasks, ["pymatching"], samplers, 1000, None)
+    for s, shots in zip(states, (400, 100), strict=True):
+        s.shots, s.seconds = shots, shots / 100
+    # Work left: 6 s and 9 s.
+    assert _choose_task(states, [0, 1], []) == 1
+    assert _choose_task(states, [0, 1], [0]) == 0
+    states[0].shots, states[0].seconds = 800, 8.0  # 2 s: now far behind
+    assert _choose_task(states, [0, 1], [0]) == 1
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_collect_throttles_checkpoints(tmp_path, monkeypatch, fails):
+    saved = []
+    save = _adaptive._save_checkpoint
+
+    def counting_save(path, states):
+        saved.append(sum(s.shots for s in states))
+        save(path, states)
+        if fails and len(saved) == 1:
+
+            def boom(self, now):
+                raise KeyboardInterrupt
+
+            monkeypatch.setattr(_adaptive._Window, "advance", boom)
+
+    monkeypatch.setattr(_adaptive, "_save_checkpoint", counting_save)
+    monkeypatch.setattr(_adaptive, "_CHECKPOINT_SECONDS", 1e9)
+    path = tmp_path / "stats.csv"
+    kwargs = dict(
+        tasks=[sinter.Task(circuit=surface_code(0.005))],
+        num_workers=2,
+        max_shots=20_000,
+        print_progress=False,
+        checkpoint_path=path,
+    )
+    if fails:
+        with pytest.raises(KeyboardInterrupt):
+            collect(**kwargs)
+    else:
+        collect(**kwargs)
+    # One after the first batch, one on the way out, however many batches.
+    assert len(saved) == 2
+    assert sum(s.shots for s in sinter.read_stats_from_csv_files(path)) == saved[-1]
