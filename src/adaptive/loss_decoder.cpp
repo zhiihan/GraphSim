@@ -36,8 +36,17 @@ std::optional<Instruction> LossAction::instruction() const {
 
 LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t logical,
                          const std::vector<double> &transmission, const std::string &method,
-                         const std::vector<PauliNoise> &pauli)
-    : code_(code), basis_(basis), logical_(logical), transmission_(transmission) {
+                         const std::vector<PauliNoise> &pauli, const std::vector<BasisRates> &rates)
+    : code_(code), basis_(basis), logical_(logical), transmission_(transmission), rates_(rates) {
+    if (!rates.empty()) {
+        if (!transmission.empty() || !pauli.empty() || basis == "arbitrary" || rates.size() != code.n()) {
+            throw std::invalid_argument("Rates by basis need a Pauli basis, one entry per code qubit, and no other noise.");
+        }
+        for (const BasisRates &r : rates) {
+            transmission_.push_back((r.arrive[0] + r.arrive[1] + r.arrive[2]) / 3);
+            for (double f : r.flip) noisy_ = noisy_ || f > 0;
+        }
+    }
     if (method == "enumerate") {
         method_ = Method::Enumerate;
     } else if (method == "greedy" || method == "register") {  // "register": the old name
@@ -63,11 +72,11 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                                     " code qubits (its cost grows as 5^n), the code has " + std::to_string(code.n()) +
                                     ".");
     }
-    if (method_ == Method::Optimal && transmission.empty()) {
+    if (method_ == Method::Optimal && transmission_.empty()) {
         throw std::invalid_argument("The optimal policy depends on the transmission: pass one.");
     }
     const size_t n = code.n();
-    if (!transmission.empty()) check_transmission(transmission);
+    if (!transmission_.empty()) check_transmission(transmission_);
     set_pauli(pauli);
     if (!is_pauli()) {
         if (code.k() != 1) {
@@ -592,6 +601,16 @@ LossDecoder::Oracle LossDecoder::draw(const std::vector<double> &transmission, u
     return [this, &transmission, &rng](const LossAction &a) {
         return gf2::uniform(rng) < transmission[position(a.qubit)];
     };
+}
+
+double LossDecoder::completion(uint64_t mask, const Op &letters) const {
+    if (rates_.empty()) return completion(mask);
+    double p = 1.0;
+    for (; mask; mask &= mask - 1) {
+        const size_t q = size_t(lowest_bit(mask));
+        p *= arrival(q, letter_at(letters.x, letters.z, q));
+    }
+    return p;
 }
 
 LossDecoder::State LossDecoder::sample(double transmission, uint64_t seed) const {

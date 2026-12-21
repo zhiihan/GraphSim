@@ -11,4 +11,5 @@ state.md
 methods.md
 shots.md
 pauli-errors.md
+concatenated.md
 ```

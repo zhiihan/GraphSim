@@ -72,6 +72,12 @@ class GraphCode {
     is out of range or not maximally entangled with the others. */
     static GraphCode from_circuit(const Circuit &circuit, VertexIndex input, uint64_t seed = 0);
 
+    /*! The concatenation of two codes with one logical qubit each: code qubit i
+    of `outer` is encoded in a copy of `inner`, so a Pauli on it becomes that
+    logical Pauli of the copy. The input is vertex 0, and code qubit j of copy i
+    is vertex 1 + i inner.n() + j. */
+    static GraphCode concatenate(const GraphCode &outer, const GraphCode &inner);
+
     size_t n() const { return qubits_.size(); }
     size_t k() const { return inputs_.size(); }
     const std::vector<VertexIndex> &inputs() const { return inputs_; }

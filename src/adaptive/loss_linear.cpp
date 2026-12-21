@@ -131,7 +131,7 @@ LossDecoder::Op LossDecoder::plan_pauli(const PauliState &s) const {
         // Ranked by that, then as the paper ranks operators: the fewest qubits left
         // to measure (with a transmission, the likeliest to be completed), then the lightest.
         const std::vector<double> score = {double(fragile),
-                                           transmission_.empty() ? 0.0 : -completion(pending),
+                                           transmission_.empty() ? 0.0 : -completion(pending, op),
                                            double(popcount64(pending)), double(popcount64(op.support())),
                                            double(op.x), double(op.z)};
         if (best_score.empty() || score < best_score) {
@@ -157,9 +157,8 @@ const LossDecoder::OptNode &LossDecoder::optimal_pauli(const PauliState &s) cons
         for (size_t q = 0; q < code_.n(); q++) {
             const uint64_t bit = uint64_t(1) << q;
             if ((s.lost | s.measured) & bit) continue;
-            const double eta = transmission_[q];
             double pl = 0, el = 0;
-            if (eta < 1) {
+            if (arrival(q, 'X') < 1 || arrival(q, 'Y') < 1 || arrival(q, 'Z') < 1) {
                 PauliState l = s;
                 l.lost |= bit;
                 const OptNode &nl = optimal_pauli(l);
@@ -167,6 +166,7 @@ const LossDecoder::OptNode &LossDecoder::optimal_pauli(const PauliState &s) cons
                 el = nl.e;
             }
             for (char b : kLetters) {
+                const double eta = arrival(q, b);
                 double pm = 0, em = 0;
                 if (eta > 0) {
                     PauliState m = s;

@@ -6,7 +6,7 @@ import collections.abc
 import numpy
 import numpy.typing
 import typing
-__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
 class LocCliffOp:
     """
     Class representing a Local Clifford Operator.
@@ -1122,6 +1122,124 @@ class LossDecoder:
         """
         The per-qubit transmission the decoder was built for, or None.
         """
+class ConcatenatedCode:
+    """
+            A concatenated graph code: every code qubit of a layer is encoded in a block of the next.
+    
+            ``layers`` are GraphCodes with one logical qubit each, the outermost first. A Pauli on a
+            qubit of a layer is that logical Pauli of its block.
+        
+    """
+    def __init__(self, layers: collections.abc.Sequence[GraphCode]) -> None:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def flatten(self) -> GraphCode:
+        """
+                    The same code as one GraphCode, for example to draw it or to simulate its encoder.
+        
+                    Its input is vertex 0 and physical qubit i is vertex i + 1. The physical qubits of an
+                    innermost block are consecutive, as are the blocks of a larger block.
+        """
+    @property
+    def layers(self) -> list[GraphCode]:
+        """
+        The code of each layer, the outermost first.
+        """
+    @property
+    def n(self) -> int:
+        """
+        The number of physical qubits.
+        """
+class ConcatenatedDecoder:
+    """
+            Loss- and error-tolerant measurement of the logical qubit of a concatenated code.
+    
+            A LossDecoder runs on every block. When it asks for a qubit in some basis, the block
+            below measures that logical Pauli, down to the physical qubits. A block that fails is a
+            lost qubit to the layer above (Bell, Pettersson and Paesani, PRX Quantum 4, 020328,
+            Sec. IV B).
+    
+            A block that succeeds passes up its corrected outcome and how likely that is wrong.
+            With messages='shot' this is the probability given the block's results in this shot;
+            with 'average' it is the block's average error rate, as in the paper.
+        
+    """
+    class Result:
+        """
+        The result of a logical measurement.
+        """
+        def __repr__(self) -> str:
+            ...
+        @property
+        def error_probability(self) -> float | None:
+            """
+            The probability that the outcome is wrong all the same, or None if it is lost. It is
+            computed from the messages, so it is exact for messages='shot' only.
+            """
+        @property
+        def outcome(self) -> int | None:
+            """
+            The corrected logical outcome as a bit (0 for +1), or None if it is lost.
+            """
+        @property
+        def success(self) -> bool:
+            """
+            Whether the logical qubit was measured (False: it is lost).
+            """
+    def __init__(self, code: ConcatenatedCode, basis: str, *, transmission: typing.SupportsFloat | typing.SupportsIndex = 1.0, pauli: typing.Annotated[collections.abc.Sequence[typing.SupportsFloat | typing.SupportsIndex], "FixedSize(3)"] | None = None, method: str = 'greedy', messages: str = 'shot') -> None:
+        """
+                    A decoder for the logical ``basis``, 'X', 'Y' or 'Z'.
+        
+                    ``transmission`` and ``pauli``, (px, py, pz) or None, are the noise on every physical
+                    qubit, as in LossDecoder. ``method`` is the LossDecoder method of every block. The
+                    decision tree of a block is walked in every layer but the outermost, so those
+                    layers need small codes (up to about 14 qubits).
+        """
+    def __repr__(self) -> str:
+        ...
+    def decode(self, measure: collections.abc.Callable[[int, str], typing.SupportsInt | typing.SupportsIndex | None]) -> ConcatenatedDecoder.Result:
+        """
+                    Decode once. ``measure(i, basis)`` is called for each physical qubit the decoder wants.
+        
+                    It returns the outcome bit (0 for +1) of measuring physical qubit i in 'X', 'Y' or 'Z',
+                    or None if the qubit is lost. In the flattened code, qubit i is vertex i + 1.
+        """
+    def fault_probability(self) -> float:
+        """
+                    Exact probability that the logical outcome is lost or wrong, for messages='average'.
+        
+                    With messages='shot' (and more than one layer) estimate it with sample_faults.
+        """
+    def sample_faults(self, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.uint8]:
+        """
+                    Monte Carlo at the decoder's noise: 0 if the logical outcome is right, 1 lost, 2 wrong.
+        
+                    Every physical qubit the decoder asks for is simulated. Reproducible from the seed; a run
+                    split into batches with ``first_shot`` gives the same shots.
+        """
+    def success_probability(self) -> float:
+        """
+        Exact probability that the logical measurement is not lost.
+        """
+    @property
+    def basis(self) -> str:
+        ...
+    @property
+    def code(self) -> ConcatenatedCode:
+        ...
+    @property
+    def messages(self) -> str:
+        ...
+    @property
+    def method(self) -> str:
+        ...
+    @property
+    def pauli(self) -> tuple[float, float, float]:
+        ...
+    @property
+    def transmission(self) -> float:
+        ...
 class FusionBasis:
     """
             A rotated Bell basis for a physical fusion: it measures P_a P_b and Q_a Q_b.
