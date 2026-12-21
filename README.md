@@ -7,7 +7,7 @@
 
 <!-- SPHINX-START -->
 
-# GraphStateSim
+# GraphSim
 
 This is a modified repository of Simon Anders' library GraphSim, using pybind11. GraphSim is able to simulate an important class of stabilizer circuits via a graph state representation with local clifford operators. If you find this codebase useful, please cite the original paper [here](https://arxiv.org/abs/quant-ph/0504117).
 
