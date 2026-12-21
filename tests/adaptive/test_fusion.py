@@ -155,7 +155,7 @@ def test_decoded_parities_are_right_on_a_simulator(make, method):
     checked = 0
     for seed in range(60):
         s = d.sample(0.85, seed=seed)
-        if not s.success():
+        if not s.success:
             continue
         for flips in ["", "X", "Z", "Y"]:
             check_on_simulator(d, s, flips)
@@ -178,7 +178,7 @@ def test_every_basis_reads_the_right_parities():
                     fused += 1
                 else:
                     s = s.apply(act, True)
-            if s.success():
+            if s.success:
                 succeeded += 1
                 check_on_simulator(d, s, "")
                 check_on_simulator(d, s, "Y")
@@ -198,11 +198,11 @@ def test_flips():
     # Finish with every other pair fused successfully (not flipped).
     for v in [2, 3, 4]:
         s1 = s1.fuse(v, v, "XX/ZZ", "Z", outcome="success")
-    assert s1.success()
+    assert s1.success
     xx, _ = s1.logical_operators()
     # The XX read uses the flipped XX parity when its restriction to the pair is XX or YY (= -XX ZZ).
     uses_flipped_xx = xx[1] in "XY"
-    assert s1.logical_error() == uses_flipped_xx
+    assert s1.logical_error == uses_flipped_xx
     # The flipped parity is XX; the ZZ read never uses it.
     d2 = graphsim.FusionDecoder(
         code, p_fail=0.2, p_flip=0.2, method="greedy", transmission=0.95
@@ -215,7 +215,7 @@ def test_state_api():
     code = pentagon()
     d = graphsim.FusionDecoder(code, p_fail=0.5, method="bell_fixed_pair")
     s = d.initial_state()
-    assert not s.success() and s.possible()
+    assert not s.success and s.possible
     assert d.next_action(s).is_fusion
     acts = s.actions()
     assert sum(not a.is_fusion for a in acts) == 3 * 8
@@ -232,7 +232,7 @@ def test_state_api():
     # Losing every qubit of A ends it.
     for v in [2, 3, 4]:
         s = s.measure(0, v, "Z", arrived=False)
-    assert not s.possible() and d.next_action(s) is None
+    assert not s.possible and d.next_action(s) is None
     with pytest.raises(ValueError):
         graphsim.FusionDecoder(code, method="nope")
     with pytest.raises(ValueError):
@@ -244,3 +244,70 @@ def test_state_api():
     )
     assert t.pairs == [(1, 0), (2, 1), (3, 2), (4, 3)]
     assert len(t.transversal_fusions()) == 4
+
+
+def test_branches_give_the_probabilities():
+    """Summing over branches, with the policy's actions, is what probabilities() computes."""
+    d = graphsim.FusionDecoder(
+        pentagon(), p_fail=0.3, p_erase=0.05, p_flip=0.1, method="greedy"
+    )
+    eta = 0.9
+    total = {"success": 0.0, "correct": 0.0, "xx": 0.0, "zz": 0.0}
+    memo = {}
+
+    def value(state):
+        action = d.next_action(state)
+        if action is None:
+            return np.array(
+                [
+                    state.success,
+                    state.success and not state.logical_error,
+                    state.xx_recovered,
+                    state.zz_recovered,
+                ],
+                float,
+            )
+        key = state.key()
+        if key not in memo:
+            branches = d.branches(state, action, eta)
+            assert all(p > 0 for p, _ in branches)
+            assert sum(p for p, _ in branches) == pytest.approx(1)
+            memo[key] = sum(p * value(s) for p, s in branches)
+        return memo[key]
+
+    exact = d.probabilities(eta)
+    got = dict(zip(total, value(d.initial_state()), strict=True))
+    assert got == pytest.approx({k: exact[k] for k in total})
+
+
+def test_branch_outcomes():
+    d = graphsim.FusionDecoder(
+        pentagon(), p_fail=0.25, p_erase=0.0625, p_flip=0.125, transmission=0.5
+    )
+    s = d.initial_state()
+    fusion = next(a for a in s.actions() if a.is_fusion)
+    # Success, flipped, failed, erased, and a photon lost.
+    probabilities = [p for p, _ in d.branches(s, fusion)]
+    assert probabilities == pytest.approx(
+        [0.25 * 0.5625, 0.25 * 0.125, 0.25 * 0.25, 0.25 * 0.0625, 0.75]
+    )
+    single = next(a for a in s.actions() if not a.is_fusion)
+    assert [p for p, _ in d.branches(s, single, 0.9)] == pytest.approx([0.9, 0.1])
+    assert len({fusion, single, s.actions()[0]}) == 2 + (s.actions()[0] != single)
+
+
+def test_key_and_terminal():
+    d = graphsim.FusionDecoder(pentagon(), p_fail=0.5, method="greedy")
+    s = d.initial_state()
+    a = s.fuse(1, 1).measure("A", 2, "X")
+    b = s.measure("A", 2, "X").fuse(1, 1)
+    assert a.key() == b.key() and hash(a.key()) == hash(b.key())
+    assert s.fuse(1, 1).key() != s.fuse(1, 1, flipped=True).key()
+    assert s.fuse(1, 1).key() != s.fuse(1, 1, outcome="fail").key()
+    # An erased fusion reads nothing, the same as losing both qubits.
+    lost = s.measure("A", 1, "Z", arrived=False).measure("B", 1, "Z", arrived=False)
+    assert s.fuse(1, 1, outcome="erased").key() == lost.key()
+    assert not s.terminal and s.actions()
+    while (action := d.next_action(s)) is not None:
+        s = s.apply(action, "success" if action.is_fusion else True)
+    assert s.success and s.terminal and s.actions() == []

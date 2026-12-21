@@ -21,44 +21,51 @@ at its own rate, and separates the code distance from the loss distance.
 
 ## Decode as qubits are measured
 
-{py:obj}`decode(outcomes) <graphsim.LossDecoder.decode>` says what to measure
-next, given whether each earlier measurement succeeded (`True`) or its qubit was
-lost (`False`), in the order they were asked for. Call it again with one more
-outcome after each attempt:
+A {py:class}`LossDecoder.State <graphsim.LossDecoder.State>` holds what has
+happened so far. {py:obj}`next_action(state) <graphsim.LossDecoder.next_action>`
+says what to measure next, or `None` when the decoder is done, and
+{py:obj}`apply(action, arrived) <graphsim.LossDecoder.State.apply>` gives the
+state after it, with the qubit measured (`True`) or lost (`False`):
 
 ```python
->>> pauli.decode([]).next
-Attempt(qubit=1, basis='Z')
->>> d = pauli.decode([False])  # qubit 1 was lost
->>> d.lost, d.next
-([1], Attempt(qubit=2, basis='Y'))
->>> d = pauli.decode([False, True, True])
->>> d.finished, d.success, d.logical_operator
-(True, True, '+IYYI')
->>> arbitrary.decode([]).next  # the target comes first
-Attempt(qubit=4, basis='arbitrary')
->>> arbitrary.decode([True, True, True]).strategy
+>>> s = pauli.initial_state()
+>>> pauli.next_action(s)
+Action(qubit=1, basis='Z')
+>>> s = s.apply(pauli.next_action(s), False)  # qubit 1 was lost
+>>> s.lost, pauli.next_action(s)
+([1], Action(qubit=2, basis='Y'))
+```
+
+{py:obj}`decode(outcomes) <graphsim.LossDecoder.decode>` follows the decoder
+through a list of outcomes and returns the state it ends in:
+
+```python
+>>> s = pauli.decode([False, True, True])
+>>> s.success, s.logical_operator(), pauli.next_action(s)
+(True, '+IYYI', None)
+>>> arbitrary.next_action(arbitrary.initial_state())  # the target comes first
+Action(qubit=4, basis='arbitrary')
+>>> arbitrary.decode([True, True, True]).strategy()
 Strategy(target=4, pattern={1: 'Z', 3: 'Z'}, checks=('ZIII', 'ZIZI'))
 ```
 
-For a Pauli, `logical_operator` is the operator that was read out and
-{py:obj}`logical_outcome(results) <graphsim.LossDecoder.Decoding.logical_outcome>` turns the
+For a Pauli, `logical_operator()` is the operator that was read out and
+{py:obj}`logical_outcome(results) <graphsim.LossDecoder.State.logical_outcome>` turns the
 outcome bits of the successful measurements into the value of the logical Pauli,
-signs included. For an arbitrary basis, `strategy` is the completed strategy
+signs included. For an arbitrary basis, `strategy()` is the completed strategy
 (signs and Pauli corrections are not tracked: the decoder decides what to
 measure, not what to apply afterwards). {py:obj}`sample(transmission, seed=seed) <graphsim.LossDecoder.sample>`
-runs a whole decoding in which each attempt succeeds with the given probability.
+runs a whole decoding in which each qubit arrives with the given probability.
 
-`d.next` is a {py:class}`LossDecoder.Attempt <graphsim.LossDecoder.Attempt>`;
-{py:obj}`instruction() <graphsim.LossDecoder.Attempt.instruction>` gives it as a
+The next action is a {py:class}`LossDecoder.Action <graphsim.LossDecoder.Action>`;
+{py:obj}`instruction() <graphsim.LossDecoder.Action.instruction>` gives it as a
 circuit instruction (`MX`, `MY` or `M`), or `None` for an arbitrary-basis target.
-The decoder's result types live under {py:class}`~graphsim.LossDecoder`:
-`LossDecoder.Attempt`, `LossDecoder.Strategy`, `LossDecoder.Decoding` and
-`LossDecoder.Run`.
+You don't have to follow the decoder: see
+[Choosing the actions yourself](/loss-decoding/state.md).
 
 ## Loss that differs per qubit
 
-Every attempt is on a different qubit, so each successful leaf of the decision
+Every action is on a different qubit, so each successful leaf of the decision
 tree is a set of qubits that were there and a set that were lost, and the
 probability of success is a multilinear polynomial in the transmissions
 $\eta_v$ of the code qubits:

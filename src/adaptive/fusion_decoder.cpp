@@ -816,6 +816,19 @@ bool FusionState::success() const { return xx_recovered() && zz_recovered(); }
 bool FusionState::xx_recovered() const { return model(m_).recovered(*this, 0); }
 bool FusionState::zz_recovered() const { return model(m_).recovered(*this, 1); }
 bool FusionState::possible() const { return model(m_).possible(*this); }
+bool FusionState::terminal() const { return success() || !possible(); }
+
+FusionState::Key FusionState::key() const {
+    Key k{lost_, sx_, sz_, {}};
+    for (const Pair &p : pairs_) {
+        // The parity that a flip made wrong, as the two-qubit Pauli's bits.
+        const FusionBasis &b = p.basis;
+        const unsigned wrong = !p.flipped ? 0 : p.failure == 'P' ? pair_vector(b.qa, b.qb) : pair_vector(b.pa, b.pb);
+        k.pairs.push_back({int(p.a), int(p.b), FusionModel::sigma_of(b), int(wrong)});
+    }
+    std::sort(k.pairs.begin(), k.pairs.end());
+    return k;
+}
 
 FusionState FusionState::fuse(VertexIndex a, VertexIndex b, const FusionBasis &basis, char failure,
                               FusionOutcome outcome, bool flipped) const {
@@ -838,6 +851,7 @@ FusionState FusionState::apply(const FusionAction &action, FusionOutcome outcome
 std::vector<FusionAction> FusionState::actions() const {
     const FusionModel &m = model(m_);
     std::vector<FusionAction> out;
+    if (terminal()) return out;
     const uint64_t untouched = m.all() & ~acted();
     for (uint64_t q = untouched; q; q &= q - 1) {
         const size_t p = size_t(lowest_bit(q));
@@ -1185,6 +1199,32 @@ void check_transmission(const std::vector<double> &tr, size_t N) {
     }
 }
 } // namespace
+
+std::vector<std::pair<double, FusionState>> FusionDecoder::branches(const FusionState &state,
+                                                                    const FusionAction &action,
+                                                                    const std::vector<double> &transmission) const {
+    if (state.m_ != m_) throw std::invalid_argument("This state belongs to another decoder.");
+    check_transmission(transmission, m_->N);
+    std::vector<std::pair<double, FusionState>> out;
+    auto add = [&](double p, FusionOutcome outcome, bool flipped) {
+        if (p > 0) out.emplace_back(p, state.apply(action, outcome, flipped));
+    };
+    if (!action.is_fusion) {
+        const double t = transmission[m_->position(action.block, action.qubit)];
+        add(t, FusionOutcome::Success, false);
+        add(1 - t, FusionOutcome::Lost, false);
+        return out;
+    }
+    const double t = transmission[m_->position(0, action.a)] * transmission[m_->position(1, action.b)];
+    const double bad = m_->p_fail + m_->p_erase + m_->p_flip;
+    // The constructor lets the sum of the rates be 1 up to rounding.
+    if (bad < 1 - 1e-12) add(t * (1 - bad), FusionOutcome::Success, false);
+    add(t * m_->p_flip, FusionOutcome::Success, true);
+    add(t * m_->p_fail, FusionOutcome::Fail, false);
+    add(t * m_->p_erase, FusionOutcome::Erased, false);
+    add(1 - t, FusionOutcome::Lost, false);
+    return out;
+}
 
 FusionState FusionDecoder::sample(const std::vector<double> &transmission, uint64_t seed) const {
     check_transmission(transmission, m_->N);

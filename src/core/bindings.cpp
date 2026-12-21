@@ -181,13 +181,12 @@ PYBIND11_MODULE(_core, m) {
           "Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.");
 
     py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
-        .def(py::init([](VertexIndex num_qubits, int randomize, std::optional<uint64_t> seed) {
-                auto gr = std::make_unique<GraphRegister>(num_qubits, randomize);
+        .def(py::init([](VertexIndex num_qubits, std::optional<uint64_t> seed) {
+                auto gr = std::make_unique<GraphRegister>(num_qubits);
                 if (seed) gr->seed(*seed);
                 return gr;
             }),
             py::arg("num_qubits") = 0,
-            py::arg("randomize") = -1,
             py::kw_only(),
             py::arg("seed") = py::none(),
             R"doc(
@@ -195,8 +194,6 @@ PYBIND11_MODULE(_core, m) {
 
             Args:
                 num_qubits (int): The number of qubits.
-                randomize (int): Kept from the original release. If >= 0 and no seed is
-                    given, seed the generator with the current time plus this value.
                 seed (int | None): Seed for random measurement outcomes, in range(2**64).
                     The same seed gives the same outcomes on every run and platform.
                     None seeds from the operating system.
@@ -267,9 +264,9 @@ PYBIND11_MODULE(_core, m) {
 
         .def(
             "measure",
-            [](GraphRegister &gr, VertexIndex v, int force, char basis) {
+            [](GraphRegister &gr, VertexIndex v, char basis, std::optional<int> force) {
                 if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
-                if (force < -1 || force > 1) throw py::value_error("force must be -1, 0 or 1.");
+                if (force && *force != 0 && *force != 1) throw py::value_error("force must be None, 0 or 1.");
                 LocCliffOp lco_basis = lco_Z;
 
                 switch (basis){
@@ -282,12 +279,18 @@ PYBIND11_MODULE(_core, m) {
                     default:
                         throw std::invalid_argument("basis must be 'X', 'Y', or 'Z'");
                 }
-                return gr.measure(v, lco_basis, nullptr, force);
+                return gr.measure(v, lco_basis, nullptr, force.value_or(-1));
             },
                 py::arg("vertex"),
-                py::arg("force") = -1,
                 py::arg("basis") = "Z",
-                "Measure a qubit in the specified basis (X, Y, or Z).")
+                py::kw_only(),
+                py::arg("force") = py::none(),
+                R"doc(
+                Measure a qubit in ``basis`` ("X", "Y" or "Z"): 0 for the +1 eigenvalue, 1 for -1.
+
+                ``force`` (0 or 1) picks the outcome when it is random, and is ignored when the
+                state determines it.
+                )doc")
 
         // Local complementation
         .def("lc_rewrite", [](GraphRegister &gr, VertexIndex v) {

@@ -1,7 +1,7 @@
 // loss_state.cpp
 //
 // LossDecoder::State, a decoding as a value that the caller steps, and the
-// single loop that every built-in policy runs in (LossDecoder::drive). See
+// single loop that every built-in policy runs in (LossDecoder::follow). See
 // loss_decoder.h.
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
@@ -74,40 +74,14 @@ bool LossDecoder::masks_possible(const Masks &s) const {
     return arb_maybe_feasible(s.arbitrary()) || bool(arb_success(s.arbitrary()));
 }
 
-LossDecoding LossDecoder::drive(Method m, const Oracle &oracle) const {
-    Masks s;
-    Memory mem;
-    mem.method = m;
-    LossDecoding d;
-    while (true) {
-        Next next = policy_next(m, s, mem);
-        if (next.finished) {
-            d.finished = true;
-            d.success = next.success;
-            if (next.op) {
-                d.logical_operator = op_string(*next.op);
-                d.operator_sign = (next.op->phase >> 1) & 1;
-                for (size_t q = 0; q < code_.n(); q++) {
-                    if (next.op->support() >> q & 1) d.operator_positions.push_back(q);
-                }
-            }
-            d.strategy = std::move(next.strategy);
-            return d;
-        }
-        const LossAttempt a{code_.qubits()[size_t(next.qubit)], basis_name(next.basis)};
-        const int there = oracle(a);
-        if (there < 0) {
-            d.next = a;
-            return d;
-        }
-        record(s, size_t(next.qubit), next.basis, there);
-        if (there) {
-            d.measured.push_back(a);
-            if (is_pauli()) d.measured_positions.push_back(size_t(next.qubit));
-        } else {
-            d.lost.push_back(a.qubit);
-        }
+LossDecoder::Next LossDecoder::follow(State &s, const Oracle &oracle, size_t max_attempts) const {
+    s.proposal_.reset();
+    for (size_t i = 0; i < max_attempts; i++) {
+        Next next = policy_next(method_, s.m_, s.mem_);
+        if (next.finished) return next;
+        s.advance(next, oracle(LossAction{code_.qubits()[size_t(next.qubit)], basis_name(next.basis)}));
     }
+    return Next{};
 }
 
 LossDecoder::State LossDecoder::initial_state() const {
@@ -117,9 +91,21 @@ LossDecoder::State LossDecoder::initial_state() const {
     return s;
 }
 
-std::optional<LossAttempt> LossDecoder::next_action(const State &state) const {
+std::optional<LossAction> LossDecoder::next_action(const State &state) const {
     if (state.dec_ != this) throw std::invalid_argument("The state belongs to another decoder.");
     return state.policy_action();
+}
+
+std::vector<std::pair<double, LossDecoder::State>> LossDecoder::branches(
+    const State &state, const LossAction &action, const std::vector<double> &transmission) const {
+    if (state.dec_ != this) throw std::invalid_argument("The state belongs to another decoder.");
+    check_transmission(transmission);
+    State arrived = state.apply(action, true);  // checks the action
+    const double eta = transmission[position(action.qubit)];
+    std::vector<std::pair<double, State>> out;
+    if (eta > 0) out.emplace_back(eta, std::move(arrived));
+    if (eta < 1) out.emplace_back(1 - eta, state.apply(action, false));
+    return out;
 }
 
 // ----- State -----
@@ -151,9 +137,19 @@ LossDecoder::State LossDecoder::State::apply_one(size_t pos, char basis, bool ar
         s.mem_ = Memory{};
         s.mem_.method = mem_.method;
     }
-    record(s.m_, pos, basis, arrived);
-    s.history_.push_back(Event{LossAttempt{dec_->code_.qubits()[pos], basis_name(basis)}, arrived, round_});
+    s.push(pos, basis, arrived);
     return s;
+}
+
+void LossDecoder::State::push(size_t pos, char basis, bool arrived) {
+    record(m_, pos, basis, arrived);
+    history_.push_back(Event{LossAction{dec_->code_.qubits()[pos], basis_name(basis)}, arrived, round_});
+}
+
+void LossDecoder::State::advance(const Next &next, bool arrived) {
+    proposal_.reset();
+    push(size_t(next.qubit), next.basis, arrived);
+    round_++;
 }
 
 namespace {
@@ -190,15 +186,15 @@ LossDecoder::State LossDecoder::State::measure(VertexIndex qubit, const std::str
     return s;
 }
 
-LossDecoder::State LossDecoder::State::apply(const LossAttempt &attempt, bool arrived) const {
-    return measure(attempt.qubit, attempt.basis, arrived);
+LossDecoder::State LossDecoder::State::apply(const LossAction &action, bool arrived) const {
+    return measure(action.qubit, action.basis, arrived);
 }
 
-LossDecoder::State LossDecoder::State::step_round(const std::vector<std::pair<LossAttempt, bool>> &batch) const {
+LossDecoder::State LossDecoder::State::step_round(const std::vector<std::pair<LossAction, bool>> &batch) const {
     State s = *this;
     bool first = true;
-    for (const auto &[attempt, arrived] : batch) {
-        const auto [pos, b] = checked(decoder(), s.m_.touched(), attempt.qubit, attempt.basis);
+    for (const auto &[action, arrived] : batch) {
+        const auto [pos, b] = checked(decoder(), s.m_.touched(), action.qubit, action.basis);
         s = s.apply_one(pos, b, arrived, first && batch.size() == 1);
         first = false;
     }
@@ -228,12 +224,12 @@ std::vector<uint8_t> LossDecoder::State::action_mask() const {
     return mask;
 }
 
-std::vector<LossAttempt> LossDecoder::State::actions() const {
+std::vector<LossAction> LossDecoder::State::actions() const {
     const std::vector<uint8_t> mask = action_mask();
-    std::vector<LossAttempt> out;
+    std::vector<LossAction> out;
     const char bases[4] = {'X', 'Y', 'Z', 'A'};
     for (size_t i = 0; i < mask.size(); i++) {
-        if (mask[i]) out.push_back(LossAttempt{dec_->code_.qubits()[i / 4], basis_name(bases[i % 4])});
+        if (mask[i]) out.push_back(LossAction{dec_->code_.qubits()[i / 4], basis_name(bases[i % 4])});
     }
     return out;
 }
@@ -250,7 +246,7 @@ std::vector<uint8_t> LossDecoder::State::status() const {
     return out;
 }
 
-std::optional<LossAttempt> LossDecoder::State::policy_action(const std::string &method) const {
+std::optional<LossAction> LossDecoder::State::policy_action(const std::string &method) const {
     const LossDecoder &d = decoder();
     const Method m = d.parse_method(method);
     d.check_method(m);
@@ -266,13 +262,21 @@ std::optional<LossAttempt> LossDecoder::State::policy_action(const std::string &
         return std::nullopt;
     }
     proposal_ = Proposal{next.qubit, next.basis, std::move(mem)};
-    return LossAttempt{d.code_.qubits()[size_t(next.qubit)], basis_name(next.basis)};
+    return LossAction{d.code_.qubits()[size_t(next.qubit)], basis_name(next.basis)};
+}
+
+std::vector<LossAction> LossDecoder::State::measured() const {
+    std::vector<LossAction> out;
+    for (const Event &e : history_) {
+        if (e.arrived) out.push_back(e.action);
+    }
+    return out;
 }
 
 std::vector<VertexIndex> LossDecoder::State::lost() const {
     std::vector<VertexIndex> out;
     for (const Event &e : history_) {
-        if (!e.arrived) out.push_back(e.attempt.qubit);
+        if (!e.arrived) out.push_back(e.action.qubit);
     }
     return out;
 }
@@ -299,7 +303,7 @@ Circuit LossDecoder::State::circuit() const {
     Circuit c;
     for (const Event &e : history_) {
         if (!e.arrived) continue;
-        if (const std::optional<Instruction> ins = e.attempt.instruction()) c.instructions.push_back(*ins);
+        if (const std::optional<Instruction> ins = e.action.instruction()) c.instructions.push_back(*ins);
     }
     return c;
 }
@@ -311,7 +315,7 @@ int LossDecoder::State::logical_outcome(const std::vector<int> &results) const {
     if (!op) throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
     std::vector<size_t> positions;
     for (const Event &e : history_) {
-        if (e.arrived) positions.push_back(d.position(e.attempt.qubit));
+        if (e.arrived) positions.push_back(d.position(e.action.qubit));
     }
     if (results.size() != positions.size()) {
         throw std::invalid_argument("Expected " + std::to_string(positions.size()) +
@@ -329,7 +333,7 @@ std::string LossDecoder::State::str() const {
     std::string s = "LossDecoder.State(round=" + std::to_string(round_) + ", history=[";
     for (size_t i = 0; i < history_.size(); i++) {
         const Event &e = history_[i];
-        s += (i ? ", " : "") + std::to_string(e.attempt.qubit) + ":" + e.attempt.basis + (e.arrived ? "" : " lost");
+        s += (i ? ", " : "") + std::to_string(e.action.qubit) + ":" + e.action.basis + (e.arrived ? "" : " lost");
     }
     s += "]";
     if (dec_) {

@@ -77,6 +77,6 @@ def test_x_measurement_uses_lowest_neighbor(leaves):
     # Star with center 0: measuring the center in X with neighbor 1 chosen
     # leaves 1 connected to the other leaves.
     gr = graph_state(6, [(0, leaf) for leaf in leaves], [])
-    gr.measure(0, 0, "X")
+    gr.measure(0, "X", force=0)
     adjacency, _ = snapshot(gr)
     assert adjacency == [[], [2, 3, 4, 5], [1], [1], [1], [1]]

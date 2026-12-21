@@ -1,4 +1,4 @@
-"""Decoder: Monte Carlo loss-tolerant decoding of a graph code, as a sinter sampler."""
+"""LossTask and loss_decoders: Monte Carlo loss-tolerant decoding of a graph code with sinter."""
 
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ import stim
 
 import graphsim
 
+from ._sampler import SeededSampler
+
 __all__ = [
-    "LOSS_PREFIX",
-    "Decoder",
-    "Task",
+    "LossTask",
     "loss_circuit",
     "loss_decoders",
 ]
 
-#: Prefix of the decoder names that loss_decoders gives sinter.
-LOSS_PREFIX = "graphsim+loss-"
+# Prefix of the decoder names that loss_decoders gives sinter.
+_PREFIX = "graphsim+loss-"
 
 _BASES = ("X", "Y", "Z", "arbitrary")
 _METHODS = ("enumerate", "greedy", "optimal")
@@ -60,20 +60,22 @@ def loss_circuit(
     return circuit
 
 
-class Task(sinter.Task):
+class LossTask(sinter.Task):
     """A sinter task that measures a logical qubit of ``code`` under qubit loss.
 
-    The circuit is :func:`loss_circuit`. The metadata records the input vertex
-    (which :class:`Decoder` needs to rebuild the code), ``n`` and, for a
-    uniform loss, ``loss``. Entries of ``json_metadata`` are added to it, and
-    can't replace these.
+    ``loss`` is the chance of losing a code qubit (one minus its
+    transmission): one number for all of them, or one per code qubit. The
+    circuit is :func:`loss_circuit`. The metadata records the input vertex
+    (which the samplers of :func:`loss_decoders` need to rebuild the code),
+    ``n`` and, for a uniform loss, ``loss``. Entries of ``json_metadata`` are
+    added to it, and can't replace these.
     """
 
     def __init__(
         self,
         code: graphsim.GraphCode,
-        loss: float | Iterable[float],
         *,
+        loss: float | Iterable[float],
         json_metadata: Mapping[str, Any] | None = None,
     ):
         if code.k != 1:
@@ -84,7 +86,7 @@ class Task(sinter.Task):
         if isinstance(loss, int | float):
             metadata["loss"] = float(loss)
         extra = dict(json_metadata or {})
-        # Decoder reads "input" back to rebuild the code, so an override would decode another one.
+        # The sampler reads "input" back to rebuild the code, so an override would decode another one.
         if taken := sorted(metadata.keys() & extra.keys()):
             raise ValueError(
                 f"json_metadata can't set {', '.join(taken)}: the task sets it from the code and the loss."
@@ -93,7 +95,7 @@ class Task(sinter.Task):
         super().__init__(circuit=loss_circuit(code, loss), json_metadata=metadata)
 
 
-class Decoder(sinter.Sampler):
+class _LossSampler(SeededSampler):
     """A sinter sampler that decodes a graph code's logical measurement under loss.
 
     Each shot is one adaptive decoding by :class:`graphsim.LossDecoder`: the
@@ -104,7 +106,7 @@ class Decoder(sinter.Sampler):
     own policy decides.
 
     The task's circuit prepares the code from ``|0...0>`` and then applies
-    ``HERALDED_ERASE`` to code qubits; :class:`Task` makes one. The code is
+    ``HERALDED_ERASE`` to code qubits; :class:`LossTask` makes one. The code is
     rebuilt with :meth:`graphsim.GraphCode.from_circuit` from the input vertex
     in the task's metadata (``"input"``, default 0), and each code qubit's
     transmission is read off the circuit.
@@ -137,7 +139,7 @@ class Decoder(sinter.Sampler):
         self.seed = seed
 
     def compiled_sampler_for_task(self, task: sinter.Task) -> sinter.CompiledSampler:
-        return _CompiledDecoder(self, task)
+        return _CompiledLossSampler(self, task)
 
 
 def loss_decoders(
@@ -145,15 +147,27 @@ def loss_decoders(
     *,
     methods: Iterable[str] = ("greedy",),
     seed: int | None = None,
-) -> dict[str, Decoder]:
+) -> dict[str, sinter.Sampler]:
     """Samplers to pass to ``sinter.collect(custom_decoders=...)``.
 
-    Returns ``{"graphsim+loss-<method>:<basis>": Decoder(basis, method=method)}``
-    for each method and basis, so tasks can pick them with, for example,
-    ``decoders=["graphsim+loss-greedy:Z"]``.
+    Returns one sampler per method and basis, named
+    ``"graphsim+loss-<method>:<basis>"``, so tasks can pick them with, for
+    example, ``decoders=["graphsim+loss-greedy:Z"]``. Each shot of a sampler
+    is one adaptive decoding by :class:`graphsim.LossDecoder`, and a shot that
+    fails is an *error*, so sinter's error rate is the logical loss rate.
+
+    Args:
+        bases: Any of ``"X"``, ``"Y"``, ``"Z"`` and ``"arbitrary"``.
+        methods: The decoder's methods. ``"greedy"`` costs polynomial time per
+            shot, so it suits codes too large to enumerate. ``"enumerate"`` is
+            the paper's policy and ``"optimal"`` the best possible one, both
+            for small codes.
+        seed: Seed of the shots. Leave it as None in sinter, so worker
+            processes never repeat each other's shots. With a seed, shot i of
+            a compiled sampler is the same however the shots are split.
     """
     return {
-        f"{LOSS_PREFIX}{method}:{basis}": Decoder(basis, method=method, seed=seed)
+        f"{_PREFIX}{method}:{basis}": _LossSampler(basis, method=method, seed=seed)
         for method in methods
         for basis in bases
     }
@@ -175,8 +189,8 @@ def _check_loss_only(circuit: graphsim.Circuit) -> None:
             )
 
 
-class _CompiledDecoder(sinter.CompiledSampler):
-    def __init__(self, parent: Decoder, task: sinter.Task):
+class _CompiledLossSampler(sinter.CompiledSampler):
+    def __init__(self, parent: _LossSampler, task: sinter.Task):
         stim_circuit = (
             task.circuit
             if task.circuit is not None

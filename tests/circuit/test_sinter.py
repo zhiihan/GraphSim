@@ -2,6 +2,8 @@
 
 import os
 import pathlib
+import subprocess
+import sys
 import time
 
 import numpy as np
@@ -346,6 +348,45 @@ def test_adaptive_window_holds_finished_rows():
     assert second in window.rows and first not in window.rows
     assert len(window.rows) == 2
     assert len(window.rows) <= window.size
+
+
+def test_worker_seeds_leave_your_own_samplers_alone():
+    """collect gives each worker its own stream, but only for GraphSim's samplers."""
+    import queue
+
+    from graphsim._sinter._adaptive import _worker_loop
+
+    class Compiled(sinter.CompiledSampler):
+        def sample(self, shots):
+            return sinter.AnonTaskStats(shots=shots, seconds=1.0)
+
+    class Sampler(sinter.Sampler):
+        seed = 7
+
+        def compiled_sampler_for_task(self, task):
+            seeds.append(self.seed)
+            return Compiled()
+
+    class Ours(SinterAdapter):
+        def compiled_sampler_for_task(self, task):
+            seeds.append(self.seed)
+            return Compiled()
+
+    seeds = []
+    for sampler in (Sampler(), Ours(seed=7)):
+        jobs = queue.Queue()
+        jobs.put((0, 10))
+        jobs.put(None)
+        _worker_loop(0, jobs, queue.Queue(), surface_tasks()[:1], [sampler], 4, 123)
+    assert seeds[0] == 7 and seeds[1] != 7
+
+
+def test_circuit_side_does_not_load_the_loss_side():
+    code = (
+        "import sys, graphsim.circuit; "
+        "assert not [m for m in sys.modules if m.startswith('graphsim._sinter._loss')]"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_available_cpus_follows_cgroup_quota(tmp_path, monkeypatch):

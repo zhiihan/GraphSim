@@ -109,22 +109,20 @@ def test_complete_graph_is_optimal_for_y(n):
 
 def test_decode_follows_the_outcomes():
     decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "X", method="enumerate")
-    first = decoder.decode([])
-    assert not first.finished and first.next is not None
-    assert first.lost == [] and first.measured == []
+    first = decoder.next_action(decoder.decode([]))
+    assert first is not None
+    assert decoder.decode([]).key() == decoder.initial_state().key()
+    assert decoder.decode([]).lost == [] and decoder.decode([]).measured == []
     # Two successes are enough for the pentagon code.
     d = decoder.decode([True, True])
-    assert d.finished and d.success and d.next is None and len(d.measured) == 2
+    assert d.success and decoder.next_action(d) is None and len(d.measured) == 2
     # A loss changes the plan.
     lost = decoder.decode([False])
-    assert (
-        not lost.finished
-        and lost.lost == [first.next.qubit]
-        and lost.next.qubit != first.next.qubit
-    )
+    assert lost.lost == [first.qubit]
+    assert decoder.next_action(lost).qubit != first.qubit
     # Two losses in a row end it.
     two = decoder.decode([False, False])
-    assert two.finished and not two.success
+    assert decoder.next_action(two) is None and not two.success
     with pytest.raises(ValueError, match="outcomes were given"):
         decoder.decode([True, True, True])
     with pytest.raises(RuntimeError, match="not succeeded"):
@@ -168,16 +166,16 @@ def test_logical_outcome_matches_the_register(pauli, num_vertices, edges):
     for shot in range(150):
         rng = random.Random(shot)
         reg = build(num_vertices, edges, seed=shot)
-        outcomes, results = [], []
-        while not (d := decoder.decode(outcomes)).finished:
+        state, results = decoder.initial_state(), []
+        while (action := decoder.next_action(state)) is not None:
             ok = rng.random() < eta
-            outcomes.append(ok)
+            state = state.apply(action, ok)
             if ok:
-                results.append(reg.measure(d.next.qubit, basis=d.next.basis))
-        if d.success:
+                results.append(reg.measure(action.qubit, action.basis))
+        if state.success:
             wins += 1
-            used.add(d.logical_operator)
-            assert reg.measure(0, basis=input_basis) == d.logical_outcome(results)
+            used.add(state.logical_operator())
+            assert reg.measure(0, basis=input_basis) == state.logical_outcome(results)
         else:
             losses += 1
     assert wins > 0 and losses > 0

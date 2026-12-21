@@ -46,10 +46,7 @@ static vector<VertexIndex> sorted_vector(const NeighborSet &nbs) {
 //! Instantiate a quantum register with 'numQubits' qubits, initally all in
 //! state |0>.
 /*! Random measurement outcomes come from the register's own generator, seeded
-from std::random_device. Call seed() for reproducible outcomes. If randomize
-> -1 the generator is instead seeded with the current time plus the value of
-randomize, as in the original release (useful to get different seeds in
-parallel runs). */
+from std::random_device. Call seed() for reproducible outcomes. */
 // Library-wide default for GraphRegister::fast_cphase.
 static std::atomic<bool> fast_cphase_default(false);
 
@@ -57,14 +54,10 @@ void GraphRegister::set_default_fast_cphase(bool on) { fast_cphase_default = on;
 
 bool GraphRegister::default_fast_cphase() { return fast_cphase_default; }
 
-GraphRegister::GraphRegister(VertexIndex numQubits, int randomize)
+GraphRegister::GraphRegister(VertexIndex numQubits)
     : vertices(numQubits), fast_cphase(fast_cphase_default) {
-    if (randomize > -1) {
-        rng.seed((uint64_t)time(NULL) + (uint64_t)randomize);
-    } else {
-        random_device rd;
-        rng.seed(((uint64_t)rd() << 32) ^ (uint64_t)rd());
-    }
+    random_device rd;
+    rng.seed(((uint64_t)rd() << 32) ^ (uint64_t)rd());
 }
 
 //! Seed the generator used for random measurement outcomes.

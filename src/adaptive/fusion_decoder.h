@@ -64,6 +64,7 @@
 #ifndef GRAPHSIM_FUSION_DECODER_H
 #define GRAPHSIM_FUSION_DECODER_H
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -142,6 +143,18 @@ class FusionState {
     /*! Some way to finish could still succeed, if every untouched qubit were
     fused or measured as needed. False means no policy can succeed from here. */
     bool possible() const;
+    //! success(), or not possible(): nothing is left to decide.
+    bool terminal() const;
+    /*! The state as numbers: the lost code qubits and the X and Z parts of the
+    single-qubit measurements, as masks over the code qubits of A then B, and each
+    fused pair, sorted, as (position of a, position of b, pairing of the basis,
+    flipped parity or 0). Equal keys mean equal states, whatever the order of the
+    actions: the same parities are known, and the same ones are wrong. */
+    struct Key {
+        uint64_t lost, x, z;
+        std::vector<std::array<int, 4>> pairs;
+    };
+    Key key() const;
 
     FusionState fuse(VertexIndex a, VertexIndex b, const FusionBasis &basis, char failure, FusionOutcome outcome,
                      bool flipped = false) const;
@@ -150,7 +163,7 @@ class FusionState {
 
     /*! Every action allowed here: each untouched qubit in X, Y and Z, and
     each pair of untouched qubits (a in A, b in B) in each of the decoder's
-    bases and failure bases. */
+    bases and failure bases. Nothing once terminal(). */
     std::vector<FusionAction> actions() const;
     const std::vector<FusionEvent> &history() const { return history_; }
     //! Code qubits found lost (or erased), as (block, vertex).
@@ -229,6 +242,13 @@ class FusionDecoder {
     FusionState initial_state() const;
     //! What the policy does next, or nothing when the decoding has ended (succeeded, or given up).
     std::optional<FusionAction> next_action(const FusionState &state) const;
+
+    /*! What can come of `action` from `state`, with probabilities, at a
+    transmission per code qubit (A then B) and the decoder's error rates: a
+    fusion succeeds, flips, fails, is erased or loses a photon; a measurement
+    finds its qubit or not. A branch of probability 0 is left out. */
+    std::vector<std::pair<double, FusionState>> branches(const FusionState &state, const FusionAction &action,
+                                                         const std::vector<double> &transmission) const;
 
     /*! Decode once: each attempt draws its outcome from the transmission
     (one per code qubit, A then B) and the error rates. Reproducible from the

@@ -13,7 +13,7 @@ sinter and stim; ``import graphsim`` alone does not.
   ``--custom_decoders_module_function graphsim.circuit:sinter_decoders``).
 * :func:`collect` is a drop-in alternative to ``sinter.collect`` with an
   adaptive batch scheduler, rich progress bars and a resumable CSV checkpoint.
-  It runs loss tasks (:class:`graphsim.Task`) too.
+  It runs loss tasks (:class:`graphsim.LossTask`) too.
 """
 
 from graphsim._sinter._adaptive import collect

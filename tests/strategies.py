@@ -1,7 +1,8 @@
 """Hypothesis strategies for random GraphSim circuits.
 
 A circuit is a list of operations, each a tuple of a GraphRegister method name
-and its arguments, e.g. ("CZ", 0, 3) or ("measure", 2, -1, "X").
+and its arguments, e.g. ("CZ", 0, 3). A measurement is ("measure", qubit, basis,
+force), where force is None (a random outcome), 0 or 1.
 """
 
 from hypothesis import strategies as st
@@ -42,11 +43,11 @@ def circuits(
     if graph_edits:
         single += GRAPH_SINGLE
         double += GRAPH_PAIR
-    force = st.integers(0, 1) if forced_only else st.integers(-1, 1)
+    force = st.sampled_from([0, 1] if forced_only else [None, 0, 1])
 
     options = [
         st.tuples(st.sampled_from(single), qubit),
-        st.tuples(st.just("measure"), qubit, force, st.sampled_from("XYZ")),
+        st.tuples(st.just("measure"), qubit, st.sampled_from("XYZ"), force),
     ]
     if n > 1:
         options.append(st.tuples(st.sampled_from(double), pair).map(_flatten))
@@ -61,4 +62,8 @@ def _flatten(op):
 
 def apply(gr: graphsim.GraphRegister, ops) -> None:
     for name, *args in ops:
-        getattr(gr, name)(*args)
+        if name == "measure":
+            qubit, basis, force = args
+            gr.measure(qubit, basis, force=force)
+        else:
+            getattr(gr, name)(*args)
