@@ -10,9 +10,9 @@ lazily, so ``import graphsim`` itself never loads sinter, stim or a decoder.
   ``sinter.Decoder``).
 * :func:`graphsim_decoders` builds the ``custom_decoders`` mapping for
   ``sinter.collect``.
-* :class:`LossSampler` is a ``sinter.Sampler`` for loss-tolerant decoding of
+* :class:`Decoder` is a ``sinter.Sampler`` for loss-tolerant decoding of
   a graph code: each shot is one adaptive :class:`graphsim.LossDecoder`
-  decoding, and a failed decoding is an error. :func:`loss_task` makes its
+  decoding, and a failed decoding is an error. :class:`Task` makes its
   tasks and :func:`loss_decoders` its ``custom_decoders`` mapping.
 * :func:`collect` is a drop-in alternative to ``sinter.collect``
   with an adaptive batch scheduler, rich progress bars and a resumable CSV
@@ -20,7 +20,7 @@ lazily, so ``import graphsim`` itself never loads sinter, stim or a decoder.
 """
 
 from ._adaptive import collect
-from ._loss import LOSS_PREFIX, LossSampler, loss_circuit, loss_decoders, loss_task
+from ._loss import LOSS_PREFIX, Decoder, Task, loss_circuit, loss_decoders
 from ._sampler import (
     DECODER_PREFIX,
     GraphSimSampler,
@@ -31,12 +31,12 @@ from ._sampler import (
 __all__ = [
     "DECODER_PREFIX",
     "LOSS_PREFIX",
+    "Decoder",
     "GraphSimSampler",
-    "LossSampler",
+    "Task",
     "collect",
     "detector_error_model",
     "graphsim_decoders",
     "loss_circuit",
     "loss_decoders",
-    "loss_task",
 ]

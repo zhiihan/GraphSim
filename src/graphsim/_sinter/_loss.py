@@ -1,4 +1,4 @@
-"""LossSampler: Monte Carlo loss-tolerant decoding of a graph code, as a sinter sampler."""
+"""Decoder: Monte Carlo loss-tolerant decoding of a graph code, as a sinter sampler."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ import graphsim
 
 __all__ = [
     "LOSS_PREFIX",
-    "LossSampler",
+    "Decoder",
+    "Task",
     "loss_circuit",
     "loss_decoders",
-    "loss_task",
 ]
 
 #: Prefix of the decoder names that loss_decoders gives sinter.
@@ -60,30 +60,33 @@ def loss_circuit(
     return circuit
 
 
-def loss_task(
-    code: graphsim.GraphCode,
-    loss: float | Iterable[float],
-    *,
-    json_metadata: Mapping[str, Any] | None = None,
-) -> sinter.Task:
+class Task(sinter.Task):
     """A sinter task that measures a logical qubit of ``code`` under qubit loss.
 
     The circuit is :func:`loss_circuit`. The metadata records the input vertex
-    (which :class:`LossSampler` needs to rebuild the code), ``n`` and, for a
+    (which :class:`Decoder` needs to rebuild the code), ``n`` and, for a
     uniform loss, ``loss``. Entries of ``json_metadata`` are added to it.
     """
-    if code.k != 1:
-        raise ValueError(
-            f"A loss task needs a code with one input, this one has {code.k}."
-        )
-    metadata: dict[str, Any] = {"input": int(code.inputs[0]), "n": code.n}
-    if isinstance(loss, int | float):
-        metadata["loss"] = float(loss)
-    metadata.update(json_metadata or {})
-    return sinter.Task(circuit=loss_circuit(code, loss), json_metadata=metadata)
+
+    def __init__(
+        self,
+        code: graphsim.GraphCode,
+        loss: float | Iterable[float],
+        *,
+        json_metadata: Mapping[str, Any] | None = None,
+    ):
+        if code.k != 1:
+            raise ValueError(
+                f"A loss task needs a code with one input, this one has {code.k}."
+            )
+        metadata: dict[str, Any] = {"input": int(code.inputs[0]), "n": code.n}
+        if isinstance(loss, int | float):
+            metadata["loss"] = float(loss)
+        metadata.update(json_metadata or {})
+        super().__init__(circuit=loss_circuit(code, loss), json_metadata=metadata)
 
 
-class LossSampler(sinter.Sampler):
+class Decoder(sinter.Sampler):
     """A sinter sampler that decodes a graph code's logical measurement under loss.
 
     Each shot is one adaptive decoding by :class:`graphsim.LossDecoder`: the
@@ -94,7 +97,7 @@ class LossSampler(sinter.Sampler):
     own policy decides.
 
     The task's circuit prepares the code from ``|0...0>`` and then applies
-    ``HERALDED_ERASE`` to code qubits; :func:`loss_task` makes one. The code is
+    ``HERALDED_ERASE`` to code qubits; :class:`Task` makes one. The code is
     rebuilt with :meth:`graphsim.GraphCode.from_circuit` from the input vertex
     in the task's metadata (``"input"``, default 0), and each code qubit's
     transmission is read off the circuit.
@@ -127,7 +130,7 @@ class LossSampler(sinter.Sampler):
         self.seed = seed
 
     def compiled_sampler_for_task(self, task: sinter.Task) -> sinter.CompiledSampler:
-        return _CompiledLossSampler(self, task)
+        return _CompiledDecoder(self, task)
 
 
 def loss_decoders(
@@ -135,15 +138,15 @@ def loss_decoders(
     *,
     methods: Iterable[str] = ("greedy",),
     seed: int | None = None,
-) -> dict[str, LossSampler]:
+) -> dict[str, Decoder]:
     """Samplers to pass to ``sinter.collect(custom_decoders=...)``.
 
-    Returns ``{"graphsim+loss-<method>:<basis>": LossSampler(basis, method=method)}``
+    Returns ``{"graphsim+loss-<method>:<basis>": Decoder(basis, method=method)}``
     for each method and basis, so tasks can pick them with, for example,
     ``decoders=["graphsim+loss-greedy:Z"]``.
     """
     return {
-        f"{LOSS_PREFIX}{method}:{basis}": LossSampler(basis, method=method, seed=seed)
+        f"{LOSS_PREFIX}{method}:{basis}": Decoder(basis, method=method, seed=seed)
         for method in methods
         for basis in bases
     }
@@ -165,8 +168,8 @@ def _check_loss_only(circuit: graphsim.Circuit) -> None:
             )
 
 
-class _CompiledLossSampler(sinter.CompiledSampler):
-    def __init__(self, parent: LossSampler, task: sinter.Task):
+class _CompiledDecoder(sinter.CompiledSampler):
+    def __init__(self, parent: Decoder, task: sinter.Task):
         stim_circuit = (
             task.circuit
             if task.circuit is not None

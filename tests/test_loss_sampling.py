@@ -1,4 +1,4 @@
-"""Monte Carlo loss decoding: LossDecoder.sample_shots and graphsim.LossSampler.
+"""Monte Carlo loss decoding: LossDecoder.sample_shots and graphsim.Decoder.
 
 Each shot is one adaptive decoding, so the success rate estimates the success
 probability. On codes of at most 7 qubits the exact value from the decision tree
@@ -100,23 +100,23 @@ def test_loss_circuit_gives_back_the_code():
 
 def test_loss_sampler_matches_the_exact_value():
     code = code_of(5, PENTAGON)
-    task = gs.loss_task(code, 0.3, json_metadata={"code": "pentagon"})
+    task = gs.Task(code, 0.3, json_metadata={"code": "pentagon"})
     assert task.json_metadata == {"input": 0, "n": 4, "loss": 0.3, "code": "pentagon"}
     eta = 0.7
     for basis, exact in (
         ("Z", 2 * eta**2 - eta**4),
         ("arbitrary", 4 * eta**3 - 3 * eta**4),
     ):
-        compiled = gs.LossSampler(basis, seed=3).compiled_sampler_for_task(task)
+        compiled = gs.Decoder(basis, seed=3).compiled_sampler_for_task(task)
         stats = compiled.sample(10_000)
         assert stats.shots == 10_000
         assert_close(1 - stats.errors / stats.shots, exact, stats.shots)
 
 
 def test_loss_sampler_seed_continues_one_stream():
-    task = gs.loss_task(code_of(6, SIX), 0.35)
-    a = gs.LossSampler("Y", seed=5).compiled_sampler_for_task(task)
-    b = gs.LossSampler("Y", seed=5).compiled_sampler_for_task(task)
+    task = gs.Task(code_of(6, SIX), 0.35)
+    a = gs.Decoder("Y", seed=5).compiled_sampler_for_task(task)
+    b = gs.Decoder("Y", seed=5).compiled_sampler_for_task(task)
     first, second = a.sample(400), a.sample(600)
     whole = b.sample(1000)
     assert first.errors + second.errors == whole.errors
@@ -124,7 +124,7 @@ def test_loss_sampler_seed_continues_one_stream():
 
 def test_sinter_collect_with_loss_decoders():
     code = code_of(5, PENTAGON)
-    tasks = [gs.loss_task(code, loss) for loss in (0.1, 0.4)]
+    tasks = [gs.Task(code, loss) for loss in (0.1, 0.4)]
     decoders = gs.loss_decoders(("Z", "arbitrary"), methods=("greedy", "optimal"))
     assert set(decoders) == {
         "graphsim+loss-greedy:Z",
@@ -152,7 +152,7 @@ def test_sinter_collect_with_loss_decoders():
 def test_collect_with_a_loss_sampler():
     code = code_of(5, PENTAGON)
     stats = gs.collect(
-        tasks=[gs.loss_task(code, 0.2)],
+        tasks=[gs.Task(code, 0.2)],
         decoders=["graphsim+loss-greedy:Z"],
         custom_decoders=gs.loss_decoders(),
         num_workers=2,
@@ -168,9 +168,9 @@ def test_collect_with_a_loss_sampler():
 
 def test_loss_sampler_errors():
     with pytest.raises(ValueError, match="basis must be"):
-        gs.LossSampler("W")
+        gs.Decoder("W")
     with pytest.raises(ValueError, match="method must be"):
-        gs.LossSampler("Z", method="bogus")
+        gs.Decoder("Z", method="bogus")
     code = code_of(5, PENTAGON)
     with pytest.raises(ValueError, match="one loss per code qubit"):
         gs.loss_circuit(code, [0.1, 0.2])
@@ -178,5 +178,5 @@ def test_loss_sampler_errors():
     noisy.append("DEPOLARIZE1", [1], 0.01)
     task = sinter.Task(circuit=noisy, json_metadata={"input": 0})
     with pytest.raises(ValueError, match="only apply HERALDED_ERASE"):
-        gs.LossSampler("Z").compiled_sampler_for_task(task)
+        gs.Decoder("Z").compiled_sampler_for_task(task)
     assert isinstance(gs.loss_circuit(code, 0.0), stim.Circuit)

@@ -43,13 +43,13 @@ _SINTER_NAMES = (
     "DECODER_PREFIX",
     "LOSS_PREFIX",
     "GraphSimSampler",
-    "LossSampler",
+    "Decoder",
     "collect",
     "detector_error_model",
     "graphsim_decoders",
     "loss_circuit",
     "loss_decoders",
-    "loss_task",
+    "Task",
 )
 
 
