@@ -257,8 +257,8 @@ def test_canonical_logicals():
     # Another graph for the same state (a neighborhood inversion keeps the
     # state but changes the graph and VOPs) gives the same canonical form.
     other = reg.copy()
-    other.invert_neighborhood(0)
-    other.invert_neighborhood(5)
+    other.lc_rewrite(0)
+    other.lc_rewrite(5)
     assert other.adjacency_list() != reg.adjacency_list()
     assert graphsim.GraphCode(other, [5]).canonical_logicals() == (cx, cz)
 
@@ -356,7 +356,7 @@ def test_random_graph_codes(case):
     assert same_state(choi_generators(code, cx, cz), reg_gens)
     other = reg.copy()
     for v in range(other.num_qubits()):
-        other.invert_neighborhood(v)
+        other.lc_rewrite(v)
     assert graphsim.GraphCode(other, inputs).canonical_logicals() == (cx, cz)
     d = code.distance()
     assert d == brute_force_distance(code)

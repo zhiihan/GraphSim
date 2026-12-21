@@ -24,6 +24,7 @@ set(SOURCES
     src/loccliff.cpp
     src/loss_decoder.cpp
     src/loss_linear.cpp
+    src/loss_state.cpp
     src/stabilizer.cpp
 )
 

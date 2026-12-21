@@ -60,7 +60,7 @@ def test_sample_shots_is_reproducible_in_batches():
     assert not np.array_equal(whole, decoder.sample_shots(eta, 300, seed=12))
     # Shot i is the single-shot sampler with shot_seed.
     for i in (0, 5, 299):
-        d = decoder.sample(eta, graphsim.LossDecoder.shot_seed(11, i))
+        d = decoder.sample(eta, seed=graphsim.LossDecoder.shot_seed(11, i))
         assert d.success == whole[i]
     assert decoder.sample_shots(1.0, 10).all()
     assert not decoder.sample_shots(0.0, 10).any()
@@ -92,8 +92,8 @@ def test_loss_circuit_gives_back_the_code():
     assert circuit.num_qubits == 6 and "HERALDED_ERASE" in str(circuit)
     back = graphsim.GraphCode.from_circuit(graphsim.Circuit(str(circuit)), 0)
     for basis in ("X", "Y", "Z", "arbitrary"):
-        a = graphsim.LossDecoder(code, basis).success_probability(0.8)
-        b = graphsim.LossDecoder(back, basis).success_probability(0.8)
+        a = graphsim.LossDecoder(code, basis, method="enumerate").success_probability(0.8)
+        b = graphsim.LossDecoder(back, basis, method="enumerate").success_probability(0.8)
         assert a == pytest.approx(b, abs=1e-14)
     assert graphsim.Circuit(str(circuit)).transmission()[1:] == pytest.approx(
         [0.9, 0.8, 0.7, 0.6, 0.5]

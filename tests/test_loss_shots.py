@@ -41,20 +41,27 @@ def test_nested_types():
     for name in ["Measurement", "Strategy", "Decoding"]:
         assert not hasattr(graphsim, name)
     code = make_code(5, *PENTAGON[:2])
-    d = graphsim.LossDecoder(code, "Z").decode([])
+    d = graphsim.LossDecoder(code, "Z", method="enumerate").decode([])
     assert isinstance(d, graphsim.LossDecoder.Decoding)
     assert isinstance(d.next, graphsim.LossDecoder.Attempt)
     assert repr(d.next) == "Attempt(qubit=1, basis='Z')"
     assert str(d.next.instruction()) == "M 1"
     assert str(
-        graphsim.LossDecoder(code, "X").decode([]).next.instruction()
+        graphsim.LossDecoder(code, "X", method="enumerate")
+        .decode([])
+        .next.instruction()
     ).startswith("M")
-    assert graphsim.LossDecoder(code, "arbitrary").decode([]).next.instruction() is None
+    assert (
+        graphsim.LossDecoder(code, "arbitrary", method="enumerate")
+        .decode([])
+        .next.instruction()
+        is None
+    )
 
 
 @pytest.mark.parametrize("basis", BASES)
 def test_polynomial_reduces_to_the_uniform_one(code, basis):
-    dec = graphsim.LossDecoder(code, basis)
+    dec = graphsim.LossDecoder(code, basis, method="enumerate")
     poly = dec.success_polynomial()
     assert all(isinstance(m, tuple) for m in poly)
     for eta in [0.0, 0.31, 0.8, 1.0]:
@@ -67,7 +74,7 @@ def test_polynomial_reduces_to_the_uniform_one(code, basis):
 
 @pytest.mark.parametrize("basis", BASES)
 def test_per_qubit_probability_matches_the_leaves(code, basis):
-    dec = graphsim.LossDecoder(code, basis)
+    dec = graphsim.LossDecoder(code, basis, method="enumerate")
     eta = [0.5 + 0.07 * i for i in range(code.n)]
     by_vertex = dict(zip(code.qubits, eta, strict=True))
     total = 0.0
@@ -91,8 +98,8 @@ def test_per_qubit_probability_matches_the_leaves(code, basis):
 
 @pytest.mark.parametrize("basis", BASES)
 def test_uniform_transmission_keeps_the_papers_choices(code, basis):
-    blind = graphsim.LossDecoder(code, basis)
-    uniform = graphsim.LossDecoder(code, basis, transmission=0.7)
+    blind = graphsim.LossDecoder(code, basis, method="enumerate")
+    uniform = graphsim.LossDecoder(code, basis, transmission=0.7, method="enumerate")
     assert uniform.policy == "paper"
     assert uniform.success_leaves() == blind.success_leaves()
     assert blind.transmission is None and uniform.transmission == [0.7] * code.n
@@ -100,10 +107,10 @@ def test_uniform_transmission_keeps_the_papers_choices(code, basis):
 
 @pytest.mark.parametrize("basis", BASES)
 def test_transmission_never_does_worse(code, basis):
-    blind = graphsim.LossDecoder(code, basis)
+    blind = graphsim.LossDecoder(code, basis, method="enumerate")
     for k in range(5):
         eta = [0.45 + ((7 * i + 3 * k) % 10) / 20 for i in range(code.n)]
-        aware = graphsim.LossDecoder(code, basis, transmission=eta)
+        aware = graphsim.LossDecoder(code, basis, transmission=eta, method="enumerate")
         assert aware.success_probability() >= blind.success_probability(eta) - 1e-12
 
 
@@ -111,8 +118,8 @@ def test_transmission_can_help():
     # The five-qubit code with one bad qubit: ranking by transmission helps.
     code = make_code(6, *FIVE_QUBIT[:2])
     eta = [0.9, 0.9, 0.3, 0.9, 0.9]
-    aware = graphsim.LossDecoder(code, "Z", transmission=eta)
-    blind = graphsim.LossDecoder(code, "Z")
+    aware = graphsim.LossDecoder(code, "Z", transmission=eta, method="enumerate")
+    blind = graphsim.LossDecoder(code, "Z", method="enumerate")
     assert aware.policy != "paper"
     assert aware.success_probability() > blind.success_probability(eta) + 0.01
 
@@ -120,22 +127,26 @@ def test_transmission_can_help():
 def test_sample_with_per_qubit_transmission():
     code = make_code(6, *FIVE_QUBIT[:2])
     eta = [0.9, 0.6, 0.8, 0.7, 0.95]
-    dec = graphsim.LossDecoder(code, "X", transmission=eta)
-    a = [dec.sample(eta, s).success for s in range(3000)]
-    assert a == [dec.sample(eta, s).success for s in range(3000)]
+    dec = graphsim.LossDecoder(code, "X", transmission=eta, method="enumerate")
+    a = [dec.sample(eta, seed=s).success for s in range(3000)]
+    assert a == [dec.sample(eta, seed=s).success for s in range(3000)]
     assert sum(a) / len(a) == pytest.approx(dec.success_probability(), abs=0.03)
 
 
 def test_transmission_errors():
     code = make_code(5, *PENTAGON[:2])
     with pytest.raises(ValueError, match="one transmission per code qubit"):
-        graphsim.LossDecoder(code, "Z", transmission=[0.5])
+        graphsim.LossDecoder(code, "Z", transmission=[0.5], method="enumerate")
     with pytest.raises(ValueError, match=r"\[0, 1\]"):
-        graphsim.LossDecoder(code, "Z", transmission=[0.5, 1.5, 0.5, 0.5])
+        graphsim.LossDecoder(
+            code, "Z", transmission=[0.5, 1.5, 0.5, 0.5], method="enumerate"
+        )
     with pytest.raises(ValueError, match="one transmission per code qubit"):
-        graphsim.LossDecoder(code, "Z").success_probability([0.5])
-    with pytest.raises(ValueError, match="built without one"):
-        graphsim.LossDecoder(code, "Z").success_probability()
+        graphsim.LossDecoder(code, "Z", method="enumerate").success_probability([0.5])
+    # Without a transmission anywhere, none means no loss, as in FusionDecoder.
+    assert (
+        graphsim.LossDecoder(code, "Z", method="enumerate").success_probability() == 1.0
+    )
 
 
 def test_circuit_transmission():
@@ -180,7 +191,7 @@ def lossy_circuit(code, basis, value, erase):
 def test_run_reads_the_logical_value_of_a_shot(code, basis, value):
     c = lossy_circuit(code, basis, value, [0.1, 0.3, 0.2])
     eta = [c.transmission()[q] for q in code.qubits]
-    dec = graphsim.LossDecoder(code, basis, transmission=eta)
+    dec = graphsim.LossDecoder(code, basis, transmission=eta, method="enumerate")
     seen = collections.Counter()
     shots = 600
     for seed in range(shots):
@@ -197,10 +208,10 @@ def test_run_reads_the_logical_value_of_a_shot(code, basis, value):
     assert seen[value] / shots == pytest.approx(dec.success_probability(), abs=0.06)
 
 
-def test_step_matches_run():
+def test_one_attempt_at_a_time_matches_run():
     code = make_code(6, *FIVE_QUBIT[:2])
     c = lossy_circuit(code, "Z", 0, [0.4])
-    dec = graphsim.LossDecoder(code, "Z")
+    dec = graphsim.LossDecoder(code, "Z", method="enumerate")
     for seed in range(50):
         shot = c.simulate_shot(seed)
         whole = dec.run(shot.register, shot.lost)
@@ -208,16 +219,23 @@ def test_step_matches_run():
         r = None
         while r is None or not r.finished:
             before = 0 if r is None else len(r.outcomes)
-            r = dec.step(reg, shot.lost, resume=r)
+            r = dec.run(reg, shot.lost, resume=r, max_attempts=1)
             assert len(r.outcomes) in (before, before + 1)
         assert r.outcomes == whole.outcomes
         assert r.logical_outcome == whole.logical_outcome
         assert str(r.circuit) == str(whole.circuit)
+        # The Run's State holds the same decoding.
+        assert [e[1] for e in r.state.history] == r.outcomes
+        assert str(r.state.circuit()) == str(r.circuit)
+        if r.success:
+            assert r.state.success()
+            assert r.state.logical_outcome(r.results) == r.logical_outcome
+        assert r.state.policy_action() is None
 
 
 def test_run_arbitrary_leaves_the_target():
     code = make_code(5, *PENTAGON[:2])
-    dec = graphsim.LossDecoder(code, "arbitrary")
+    dec = graphsim.LossDecoder(code, "arbitrary", method="enumerate")
     shot = lossy_circuit(code, "Z", 0, [0.0]).simulate_shot(0)
     r = dec.run(shot.register, shot.lost)
     assert r.success and r.logical_outcome is None
@@ -229,4 +247,6 @@ def test_run_arbitrary_leaves_the_target():
 def test_run_needs_the_code_qubits():
     code = make_code(5, *PENTAGON[:2])
     with pytest.raises(ValueError, match="not one of them"):
-        graphsim.LossDecoder(code, "Z").run(graphsim.GraphRegister(2), [])
+        graphsim.LossDecoder(code, "Z", method="enumerate").run(
+            graphsim.GraphRegister(2), []
+        )

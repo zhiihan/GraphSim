@@ -17,7 +17,7 @@ cd "$OUT"
 # Firefox 89, Safari 16.4 and Node 16.4.
 em++ -O3 -std=c++17 -DNDEBUG -fexceptions -msimd128 \
   -I "$SRC" \
-  "$SRC/bindings_wasm.cpp" "$SRC/circuit.cpp" "$SRC/graphcode.cpp" "$SRC/graphsim.cpp" "$SRC/lc_equivalence.cpp" "$SRC/loccliff.cpp" "$SRC/loss_decoder.cpp" "$SRC/loss_linear.cpp" "$SRC/stabilizer.cpp" \
+  "$SRC/bindings_wasm.cpp" "$SRC/circuit.cpp" "$SRC/graphcode.cpp" "$SRC/graphsim.cpp" "$SRC/lc_equivalence.cpp" "$SRC/loccliff.cpp" "$SRC/loss_decoder.cpp" "$SRC/loss_linear.cpp" "$SRC/loss_state.cpp" "$SRC/stabilizer.cpp" \
   -lembind \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createGraphSim \
   -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 \

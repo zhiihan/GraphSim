@@ -30,7 +30,7 @@ def hub_graph(n, hubs, hub_degree, sparse_edges, rng):
 
 
 @pytest.mark.parametrize("seed", range(5))
-def test_local_complementation_matches_reference(seed):
+def test_local_complement_matches_reference(seed):
     rng = random.Random(seed)
     n = 3000
     gr = graphsim.GraphRegister(n)
@@ -49,7 +49,7 @@ def test_local_complementation_matches_reference(seed):
         if r < 0.5:
             # Mostly about hubs and their neighbors, so the neighborhoods are big.
             v = rng.choice([u for u in range(n) if len(adj[u]) > 20] or [0])
-            gr.local_complementation(v)
+            gr.local_complement(v)
             nb = sorted(adj[v])
             for i, a in enumerate(nb):
                 for b in nb[i + 1 :]:
@@ -86,7 +86,7 @@ def test_measurements_match_stim(seed):
         r = rng.random()
         q = rng.randrange(n)
         if r < 0.3:
-            gr.invert_neighborhood(q)  # same state, new graph
+            gr.lc_rewrite(q)  # same state, new graph
         elif r < 0.5:
             a, b = rng.sample(range(n), 2)
             gr.CZ(a, b)

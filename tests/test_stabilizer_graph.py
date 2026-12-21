@@ -8,7 +8,7 @@ GraphSim stores (⊗_j C_j)|G>. A qubit can be drawn directly when
 C_j = H^h S^l Z^z X^x up to a global phase; the X goes into signs, since on a
 graph state X_j = Z_N(j). That works for the 16 VOPs whose permutation symbol
 is A, B, C or E. The 8 with D or F need an equivalent graph, found with
-invert_neighborhood (local complementation with compensating Cliffords).
+lc_rewrite (local complementation with compensating Cliffords).
 
 These are the same checks as graphsim-wasm's test/stabilizerGraph.test.ts.
 """
@@ -72,7 +72,7 @@ def rewrite(gr):
             return rewrites
         for v in bad:
             if gr.vop_list()[v] not in DECORATIONS:
-                gr.invert_neighborhood(v)
+                gr.lc_rewrite(v)
                 rewrites.append(v)
     for _ in range(limit):
         bad = undrawable(gr)
@@ -81,11 +81,11 @@ def rewrite(gr):
 
         def cost(v):
             t = copy_register(gr)
-            t.invert_neighborhood(v)
+            t.lc_rewrite(v)
             return len(undrawable(t))
 
         best = min([bad[0], *gr.adjacency_list()[bad[0]]], key=cost)
-        gr.invert_neighborhood(best)
+        gr.lc_rewrite(best)
         rewrites.append(best)
     raise AssertionError("no stabilizer graph found")
 

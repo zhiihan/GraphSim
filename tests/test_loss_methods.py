@@ -142,7 +142,7 @@ def test_optimal_tree_matches_its_value():
             tree += term
         assert d.success_probability() == pytest.approx(tree, abs=1e-14)
         # At least as good as the transmission-aware enumeration.
-        aware = graphsim.LossDecoder(code, basis, transmission=eta)
+        aware = graphsim.LossDecoder(code, basis, transmission=eta, method="enumerate")
         assert d.success_probability() >= aware.success_probability() - 1e-12
 
 
@@ -212,7 +212,7 @@ def test_arbitrary_strategies_leave_a_bell_pair(method):
         kw = {"transmission": eta} if method == "optimal" else {}
         decoder = graphsim.LossDecoder(code, "arbitrary", method=method, **kw)
         for seed in range(20):
-            d = decoder.sample(eta, seed)
+            d = decoder.sample(eta, seed=seed)
             if not d.success:
                 continue
             s = d.strategy
@@ -245,12 +245,12 @@ def test_greedy_decodes_a_large_code_quickly():
     assert code.n == 30
     for basis in ("Z", "arbitrary"):
         d = graphsim.LossDecoder(code, basis, method="greedy")
-        shots = [d.sample(0.85, seed) for seed in range(5)]
+        shots = [d.sample(0.85, seed=seed) for seed in range(5)]
         assert [s.success for s in shots] == [
-            d.sample(0.85, seed).success for seed in range(5)
+            d.sample(0.85, seed=seed).success for seed in range(5)
         ]
         assert any(s.success for s in shots)
-        assert d.sample(1.0, 0).success
+        assert d.sample(1.0, seed=0).success
 
 
 def test_run_on_a_lossy_shot():
@@ -281,7 +281,10 @@ def test_methods_errors():
         graphsim.LossDecoder(code, "arbitrary", method="greedy").strategies()
     with pytest.raises(ValueError, match="outcomes were given"):
         greedy.decode([True, True, True])
-    assert "method='greedy'" in repr(greedy)
+    assert "method=" not in repr(greedy)  # the default
+    assert "method='enumerate'" in repr(
+        graphsim.LossDecoder(code, "X", method="enumerate")
+    )
     huge = code_of(65, [(i, i + 1) for i in range(64)])
     with pytest.raises(ValueError, match="at most 63 code qubits"):
         graphsim.LossDecoder(huge, "X", method="greedy")
@@ -303,7 +306,7 @@ def test_loss_distance_is_not_the_code_distance():
     # A star graph: distance 1, but X survives all losses but one.
     star = code_of(5, [(0, i) for i in range(1, 5)])
     assert star.distance() == 1
-    x = graphsim.LossDecoder(star, "X")
+    x = graphsim.LossDecoder(star, "X", method="enumerate")
     assert x.loss_distance() == 4
     assert x.loss_distance(max_losses=3) is None
     assert x.loss_distance(max_losses=4) == 4
@@ -318,7 +321,7 @@ def test_loss_distance_is_not_the_code_distance():
     five = graphsim.GraphCode(five, [5])
     assert five.distance() == 3
     assert [
-        graphsim.LossDecoder(five, b).loss_distance()
+        graphsim.LossDecoder(five, b, method="enumerate").loss_distance()
         for b in ("X", "Y", "Z", "arbitrary")
     ] == [2, 2, 2, 2]
 
@@ -345,7 +348,7 @@ def test_enumerate_warns_for_more_than_nine_code_qubits():
     ring = [(i, (i + 1) % 11) for i in range(11)]  # input 0 and 10 code qubits
     code = graphsim.GraphCode.from_edges(ring, 0)
     with pytest.warns(RuntimeWarning, match="2\\^n"):
-        graphsim.LossDecoder(code, "Z")
+        graphsim.LossDecoder(code, "Z", method="enumerate")
     graphsim.LossDecoder(code, "Z", method="greedy")  # no warning
 
 

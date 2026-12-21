@@ -15,8 +15,8 @@ policy.
 
 | `method` | Decides by | Cost | Use it for |
 | --- | --- | --- | --- |
-| `"enumerate"` (default) | the paper's ranking of every logical operator or strategy | $2^n$ to build | reproducing the paper |
-| `"greedy"` | linear algebra on the stabilizer generators, plus a heuristic search | polynomial per shot | codes too large to enumerate (up to 63 qubits) |
+| `"enumerate"` | the paper's ranking of every logical operator or strategy | $2^n$ to build | reproducing the paper |
+| `"greedy"` (default) | linear algebra on the stabilizer generators, plus a heuristic search | polynomial per shot | codes too large to enumerate (up to 63 qubits) |
 | `"optimal"` | dynamic programming over the measured and lost qubits | $5^n$ ($6^n$ arbitrary), at most 8 qubits | the best any adaptive policy can do |
 
 The greedy method never lists the stabilizer group. Write $M$ for the qubits

@@ -289,16 +289,29 @@ PYBIND11_MODULE(_core, m) {
                 py::arg("basis") = "Z",
                 "Measure a qubit in the specified basis (X, Y, or Z).")
 
-        // Neighborhood inversion
-        .def("invert_neighborhood", [](GraphRegister &gr, VertexIndex v) {
+        // Local complementation
+        .def("lc_rewrite", [](GraphRegister &gr, VertexIndex v) {
             if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
-            gr.invert_neighborhood(v);
-        }, "Invert the neighborhood of a vertex (Local Complementation). This rewrite rule does not change the state.")
+            gr.lc_rewrite(v);
+        }, R"doc(
+            Rewrite the graph by local complementation about v, keeping the state.
 
-        .def("local_complementation", [](GraphRegister &gr, VertexIndex v) {
+            The edges among v's neighbors are toggled and the VOPs of v and its neighbors
+            absorb the difference, so the state is the same: as a gate this is equivalent to
+            the identity. Only the representation (graph and VOPs) changes. Use it to move
+            between graphs of one state; local_complement changes the state.
+        )doc")
+
+        .def("local_complement", [](GraphRegister &gr, VertexIndex v) {
             if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
-            gr.local_complementation(v);
-        }, "Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).")
+            gr.local_complement(v);
+        }, R"doc(
+            Local complementation of the graph about v: toggle every edge between v's neighbors.
+
+            The VOPs are left alone, so the state changes (to one LC-equivalent to it). This is
+            equivalent to the app's ``LC v`` command. lc_rewrite does the same to the graph but
+            keeps the state.
+        )doc")
 
         // Reduced and canonical forms (arXiv:2109.10210, Section III)
         .def("reduced_form", &GraphRegister::reduced_form, R"doc(
@@ -334,8 +347,8 @@ PYBIND11_MODULE(_core, m) {
         .def("lc_sequence", &GraphRegister::lc_sequence, py::arg("other"), R"doc(
             Local complementations that turn this register's graph into ``other``'s, or None.
 
-            Returns vertices ``v1, v2, ...`` such that ``local_complementation``
-            about each in turn gives ``other``'s edges. Use ``invert_neighborhood``
+            Returns vertices ``v1, v2, ...`` such that ``local_complement``
+            about each in turn gives ``other``'s edges. Use ``lc_rewrite``
             instead to keep the state (it updates the VOPs); ``lc_operation``
             then gives the local Cliffords that are left. Only the graphs are
             compared, VOPs are ignored. Returns None when the graphs are not LC

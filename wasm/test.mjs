@@ -45,7 +45,7 @@ function randomCase(random) {
   const other = shuffle(edges).map(([a, b]) => (random() < 0.5 ? [b, a] : [a, b]));
   const pad = shuffle([...Array(n).keys()]).slice(0, int(0, n));
 
-  const single = ["H", "S", "X", "Z", "invert_neighborhood", "local_complementation"];
+  const single = ["H", "S", "X", "Z", "lc_rewrite", "local_complement"];
   const double = ["CZ", "CX", "add_edge", "del_edge", "toggle_edge"];
   const ops = [];
   for (let i = int(0, 80); i > 0; i--) {
@@ -173,7 +173,7 @@ gr.delete();
   before.delete();
   after.delete();
 
-  const gates = ["H", "S", "X", "Z", "invert_neighborhood"];
+  const gates = ["H", "S", "X", "Z", "lc_rewrite"];
   for (let seed = 0; seed < 200; seed++) {
     const random = rng(1000 + seed);
     const int = (lo, hi) => lo + Math.floor(random() * (hi - lo + 1));
@@ -215,7 +215,7 @@ function check(ok, msg) {
 }
 
 // ---- Reduced and canonical forms (arXiv:2109.10210) ----
-// A random state, rewritten at random with invert_neighborhood (same state,
+// A random state, rewritten at random with lc_rewrite (same state,
 // other graph), must keep its canonical stabilizers and get the same
 // canonical form. The Python tests check the same against Stim.
 {
@@ -225,11 +225,11 @@ function check(ok, msg) {
     const c = randomCase(random);
     const gr = graphState(c.n, c.edges, []);
     for (const [name, ...args] of c.ops) {
-      if (name !== "local_complementation" && !name.endsWith("_edge")) gr[name](...args);
+      if (name !== "local_complement" && !name.endsWith("_edge")) gr[name](...args);
     }
     const stabs = JSON.stringify(gr.canonical_stabilizers());
     const other = gr.copy();
-    for (let i = 0; i < 2 * c.n; i++) other.invert_neighborhood(Math.floor(random() * c.n));
+    for (let i = 0; i < 2 * c.n; i++) other.lc_rewrite(Math.floor(random() * c.n));
     const reduced = gr.reduced_form();
     const canon = gr.canonical_form();
     const otherCanon = other.canonical_form();
@@ -530,7 +530,7 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   for (let v = 0; v < 5; v++) a.H(v);
   for (const [x, y] of PENTAGON) a.CZ(x, y);
   const c = a.copy();
-  c.local_complementation(2);
+  c.local_complement(2);
   check(a.lc_equivalent(c), "LC: a local complementation keeps the class");
   const ops = a.lc_operation(c);
   check(Array.isArray(ops) && ops.length === 5 && ops.every((o) => /^[IXYZ][A-F]$/.test(o)), `lc_operation ${ops}`);
@@ -546,7 +546,7 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   const seq = a.lc_sequence(c);
   check(Array.isArray(seq) && seq.length <= 10, `lc_sequence ${seq}`);
   const e = a.copy();
-  for (const v of seq) e.local_complementation(v);
+  for (const v of seq) e.local_complement(v);
   check(JSON.stringify(e.adjacency_list()) === JSON.stringify(c.adjacency_list()), "lc_sequence gives the other graph");
   e.delete();
   for (const r of [a, c, d, line]) r.delete();
