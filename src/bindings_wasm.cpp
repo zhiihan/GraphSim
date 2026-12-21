@@ -47,12 +47,12 @@
 #include <string>
 #include <vector>
 
-#include "circuit.h"
-#include "graphcode.h"
-#include "graphsim.h"
-#include "loccliff.h"
-#include "loss_decoder.h"
-#include "stabilizer.h"
+#include "circuit/circuit.h"
+#include "adaptive/graphcode.h"
+#include "core/graphsim.h"
+#include "core/loccliff.h"
+#include "adaptive/loss_decoder.h"
+#include "core/stabilizer.h"
 
 using emscripten::val;
 

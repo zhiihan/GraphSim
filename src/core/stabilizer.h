@@ -6,7 +6,7 @@ defines the Stabilizer class */
 #ifndef STABILIZER_H
 #define STABILIZER_H
 
-#include "loccliff.h"
+#include "core/loccliff.h"
 #include <cassert>
 #include <iostream>
 #include <vector>

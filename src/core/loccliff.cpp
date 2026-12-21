@@ -21,7 +21,7 @@
 // http://www.fsf.org/licenses/gpl.html
 // ----------
 
-#include "loccliff.h"
+#include "core/loccliff.h"
 #include <iostream>
 
 using namespace std;

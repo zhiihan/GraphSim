@@ -87,6 +87,6 @@ Notes:
   because a failed shot would then mean something else.
 - Leave `seed` as `None` under sinter, so every worker draws different shots.
   `collect(seed=...)` gives each worker its own stream, as it does for
-  {py:class}`graphsim.circuit.CircuitSampler`.
+  {py:class}`graphsim.circuit.SinterAdapter`.
 - `method="optimal"` and `"enumerate"` work too, for small codes. For them each
   shot is a lookup in a policy that is built once.

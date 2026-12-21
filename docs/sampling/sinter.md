@@ -14,16 +14,16 @@ pip install "graphstatesim[extra]"
 and fusion decoders are at the top level). Importing it loads sinter;
 `import graphsim` alone does not. It has three pieces:
 
-- `CircuitSampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
+- `SinterAdapter(decoder)` is a `sinter.Sampler`. It draws bit-packed
   detection events with {meth}`~graphsim.Circuit.compile_detector_sampler`
   and hands them to the decoder, which sees only the detector error model
   (built by Stim from the same circuit) and the detection events, as with
   sinter's own sampler. The decoder is any name in
   `sinter.BUILT_IN_DECODERS` (`"pymatching"`, `"fusion_blossom"`, ...) or
   your own `sinter.Decoder`.
-- `decoders(["pymatching", "fusion_blossom"])` names those samplers
+- `sinter_decoders(["pymatching", "fusion_blossom"])` names those samplers
   `"graphsim+pymatching"` and so on, for `sinter.collect` and sinter's command
-  line (`--custom_decoders_module_function graphsim.circuit:decoders`).
+  line (`--custom_decoders_module_function graphsim.circuit:sinter_decoders`).
 - `collect(tasks, decoders=[...])` is a drop-in alternative to
   `sinter.collect` with progress bars, described below.
 
@@ -33,7 +33,7 @@ implement `decode_via_files` all work.
 ```python
 >>> import sinter
 >>> import stim
->>> from graphsim.circuit import CircuitSampler, decoders
+>>> from graphsim.circuit import SinterAdapter, sinter_decoders
 
 >>> circuit = stim.Circuit.generated(
 ...     "surface_code:rotated_memory_x",
@@ -42,7 +42,7 @@ implement `decode_via_files` all work.
 ...     after_clifford_depolarization=0.005,
 ... )
 >>> task = sinter.Task(circuit=circuit, json_metadata={"d": 3})
->>> stats = CircuitSampler("pymatching").compiled_sampler_for_task(task).sample(10_000)
+>>> stats = SinterAdapter("pymatching").compiled_sampler_for_task(task).sample(10_000)
 >>> stats.shots
 10000
 >>> 0 < stats.errors < 1000
@@ -52,7 +52,7 @@ True
 ...     num_workers=2,
 ...     tasks=[task],
 ...     decoders=["graphsim+pymatching"],
-...     custom_decoders=decoders(["pymatching"]),
+...     custom_decoders=sinter_decoders(["pymatching"]),
 ...     max_shots=10_000,
 ... )
 >>> stats[0].decoder
@@ -60,7 +60,7 @@ True
 ```
 
 A decoder of your own goes in the same way, as
-`CircuitSampler(MyDecoder())` or `decoders(extra={"mine": MyDecoder()})`.
+`SinterAdapter(MyDecoder())` or `sinter_decoders(extra={"mine": MyDecoder()})`.
 Sinter runs the samplers in worker processes, which import them, so define
 `MyDecoder` in a module rather than in the script or notebook you run, and
 start the collection under `if __name__ == "__main__":`.
@@ -101,7 +101,7 @@ has the distance-3 surface code at two noise rates:
 ...     num_workers=2,
 ...     tasks=tasks,
 ...     decoders=["graphsim+pymatching"],
-...     custom_decoders=decoders(["pymatching"]),
+...     custom_decoders=sinter_decoders(["pymatching"]),
 ...     max_shots=20_000,
 ...     max_errors=50,
 ... )
@@ -151,7 +151,7 @@ This script sweeps rotated surface codes of distance 3, 5 and 7, saves the
 stats in `sinter_threshold.csv` and prints the logical error rates. Save it
 as a file and run it with `python`: the worker processes import it, so it
 can't run from a notebook cell. Add `"fusion_blossom"` (with
-`pip install fusion-blossom`) or your own decoder to `decoders` to compare
+`pip install fusion-blossom`) or your own decoder to `sinter_decoders` to compare
 decoders.
 
 % skip: next

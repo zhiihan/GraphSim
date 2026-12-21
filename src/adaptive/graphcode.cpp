@@ -2,7 +2,7 @@
 //
 // See graphcode.h. GPL-2.0-or-later, like the rest of GraphSim.
 
-#include "graphcode.h"
+#include "adaptive/graphcode.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 
-#include "stabilizer.h"
+#include "core/stabilizer.h"
 
 namespace graphsim {
 

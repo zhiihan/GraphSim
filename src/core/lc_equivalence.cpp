@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "graphsim.h"
+#include "core/graphsim.h"
 
 namespace {
 

@@ -25,8 +25,8 @@
 #include <string>
 #include <vector>
 
-#include "circuit.h"
-#include "graphsim.h"
+#include "circuit/circuit.h"
+#include "core/graphsim.h"
 
 namespace graphsim {
 

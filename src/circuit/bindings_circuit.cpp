@@ -10,7 +10,7 @@
 #include <optional>
 #include <sstream>
 
-#include "circuit.h"
+#include "circuit/circuit.h"
 
 namespace py = pybind11;
 using namespace graphsim;

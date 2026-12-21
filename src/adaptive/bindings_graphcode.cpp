@@ -6,8 +6,8 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include "graphcode.h"
-#include "loss_decoder.h"
+#include "adaptive/graphcode.h"
+#include "adaptive/loss_decoder.h"
 
 namespace py = pybind11;
 using namespace graphsim;

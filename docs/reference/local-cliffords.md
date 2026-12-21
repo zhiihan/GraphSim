@@ -40,5 +40,5 @@ $H$".
 | `IE` | $SHSH$ | `XE` | $SSHS$ | `YE` | $SSSHSH$ | `ZE` | $HS$ |
 | `IF` | $SH$ | `XF` | $SSSH$ | `YF` | $SHSSHSSH$ | `ZF` | $SHSS$ |
 
-`tests/test_local_clifford_mapping.py` checks this table against the
+`tests/core/test_local_clifford_mapping.py` checks this table against the
 matrices.

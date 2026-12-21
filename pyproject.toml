@@ -32,7 +32,7 @@ sdist.exclude = [
     "benchmarks",
     "docs",
     "wasm",
-    "src/*.nb",
+    "src/*/*.nb",
     "src/bindings_wasm.cpp",
 ]
 

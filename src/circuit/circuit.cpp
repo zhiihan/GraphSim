@@ -5,8 +5,8 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
-#include "circuit.h"
-#include "neighborset.h"
+#include "circuit/circuit.h"
+#include "core/neighborset.h"
 
 #include <algorithm>
 #include <cctype>

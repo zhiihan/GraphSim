@@ -81,8 +81,8 @@
 #include <utility>
 #include <vector>
 
-#include "gf2.h"
-#include "graphcode.h"
+#include "adaptive/gf2.h"
+#include "adaptive/graphcode.h"
 
 namespace graphsim {
 

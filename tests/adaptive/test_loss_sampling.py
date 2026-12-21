@@ -90,8 +90,12 @@ def test_loss_circuit_gives_back_the_code():
     assert circuit.num_qubits == 6 and "HERALDED_ERASE" in str(circuit)
     back = graphsim.GraphCode.from_circuit(graphsim.Circuit(str(circuit)), 0)
     for basis in ("X", "Y", "Z", "arbitrary"):
-        a = graphsim.LossDecoder(code, basis, method="enumerate").success_probability(0.8)
-        b = graphsim.LossDecoder(back, basis, method="enumerate").success_probability(0.8)
+        a = graphsim.LossDecoder(code, basis, method="enumerate").success_probability(
+            0.8
+        )
+        b = graphsim.LossDecoder(back, basis, method="enumerate").success_probability(
+            0.8
+        )
         assert a == pytest.approx(b, abs=1e-14)
     assert graphsim.Circuit(str(circuit)).transmission()[1:] == pytest.approx(
         [0.9, 0.8, 0.7, 0.6, 0.5]

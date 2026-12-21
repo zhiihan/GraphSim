@@ -71,7 +71,7 @@
 #include <utility>
 #include <vector>
 
-#include "graphcode.h"
+#include "adaptive/graphcode.h"
 
 namespace graphsim {
 

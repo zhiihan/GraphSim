@@ -116,7 +116,7 @@ Pauli-frame samplers like Stim's: one noiseless GraphSim shot as a reference,
 then bit-packed Pauli frames for the shots, at about Stim's speed. A seed gives
 the same samples on every machine and for any batch size. To decode with
 [sinter](https://pypi.org/project/sinter/), which is installed by default, use the
-`graphsim.circuit` module (`CircuitSampler`, `decoders`, and
+`graphsim.circuit` module (`SinterAdapter`, `sinter_decoders`, and
 `collect`, a sinter.collect alternative with progress bars). `pip install "graphstatesim[extra]"` adds pymatching and matplotlib (for `graphsim.draw`).
 
 The WebAssembly module has the same `Circuit` class. Optional arguments are
@@ -175,23 +175,23 @@ uv run --group dev ruff check .
 
 The tests include:
 
-- **Stim comparison** (`tests/test_compare_stim.py`): random Clifford circuits
+- **Stim comparison** (`tests/circuit/test_compare_stim.py`): random Clifford circuits
   with Pauli measurements run in both GraphSim and
   [Stim](https://github.com/quantumlib/Stim), which must agree.
-- **Local Clifford names** (`tests/test_local_clifford_mapping.py`): the 24
+- **Local Clifford names** (`tests/core/test_local_clifford_mapping.py`): the 24
   vertex operators checked against products of H and S matrices.
-- **Stabilizer graphs** (`tests/test_stabilizer_graph.py`): states drawn in the
+- **Stabilizer graphs** (`tests/core/test_stabilizer_graph.py`): states drawn in the
   notation of Elliott, Eastin and Caves
   ([quant-ph/0703278](https://arxiv.org/abs/quant-ph/0703278)) and checked
   against the stored state. These are the same checks as
   [graphsim-wasm](https://github.com/zhiihan/graphsim-wasm)'s.
-- **Neighbor order** (`tests/test_neighbor_order.py`): the stored graph does
+- **Neighbor order** (`tests/core/test_neighbor_order.py`): the stored graph does
   not depend on the order edges were added in.
-- **Circuits** (`tests/test_circuit.py`): circuit text round-trips through
+- **Circuits** (`tests/circuit/test_circuit.py`): circuit text round-trips through
   Stim; every gate, measurement and reset matches Stim's tableau simulator on
   random circuits; and noisy circuits give the same outcome frequencies as
   Stim's samplers.
-- **Frame samplers** (`tests/test_frame_sampler.py`): the Pauli-frame samplers
+- **Frame samplers** (`tests/circuit/test_frame_sampler.py`): the Pauli-frame samplers
   give the same outcome frequencies as exact per-shot GraphSim simulation, on
   hand-picked and random circuits with every instruction, and a seed's samples
   do not depend on batching or the machine.
@@ -204,13 +204,26 @@ The documentation is organised like a book. Each chapter builds on the one befor
 
 https://graphsim.readthedocs.io/en/latest/
 
+Core:
+
 1. **Start here** (`docs/start/`): install and a five-minute quickstart.
 2. **States** (`docs/states/`): `graphsim.GraphRegister`, `graphsim.draw`, how GraphSim simulates, canonical forms and LC classes.
-3. **Circuits** (`docs/circuits/`): building and running circuits, noise and photon loss.
-4. **Sampling** (`docs/sampling/`): frame samplers and decoding with sinter.
-5. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
-6. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder` and its methods.
-7. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
+
+Adaptive decoding for photonics (top level of `graphsim`):
+
+3. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
+4. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder` and its methods.
+5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
+6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`.
+
+Circuits and QEC, Stim and sinter style (`graphsim.circuit`):
+
+7. **Circuits** (`docs/circuits/`): building and running circuits, noise and photon loss.
+8. **Sampling** (`docs/sampling/`): frame samplers and decoding with sinter.
+
+The C++ sources (`src/core`, `src/circuit`, `src/adaptive`) and the tests
+(`tests/core`, `tests/circuit`, `tests/adaptive`) are split the same way.
+`circuit` never depends on `adaptive`.
 
 Reference pages (`docs/reference/`), the API (`docs/api/`) and the JavaScript
 guides (`docs/javascript/`) come last. The generated 2005 documentation that

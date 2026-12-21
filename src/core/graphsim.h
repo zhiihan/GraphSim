@@ -53,9 +53,9 @@ released under GPL.
 #include <random>
 #include <vector>
 
-#include "loccliff.h"
-#include "neighborset.h"
-#include "stabilizer.h"
+#include "core/loccliff.h"
+#include "core/neighborset.h"
+#include "core/stabilizer.h"
 
 #include <cstdlib>
 #include <cstring>

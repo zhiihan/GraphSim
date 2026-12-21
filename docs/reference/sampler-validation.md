@@ -2,7 +2,7 @@
 
 ## Checked against exact simulation and Stim
 
-`tests/test_frame_sampler.py` compares the samplers with exact per-shot
+`tests/circuit/test_frame_sampler.py` compares the samplers with exact per-shot
 simulation and with Stim. It covers hand-picked noisy and feedback circuits,
 plus 30 random circuits that use every instruction. It also pins one seed's
 output with a checksum, and CI checks that checksum on Linux, macOS, Windows

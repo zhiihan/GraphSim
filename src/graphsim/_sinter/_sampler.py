@@ -1,4 +1,4 @@
-"""CircuitSampler: sample with GraphSim, decode with any sinter decoder."""
+"""SinterAdapter: sample with GraphSim, decode with any sinter decoder."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ import graphsim
 
 __all__ = [
     "DECODER_PREFIX",
-    "CircuitSampler",
-    "decoders",
+    "SinterAdapter",
     "detector_error_model",
+    "sinter_decoders",
 ]
 
-#: Prefix of the decoder names that decoders gives sinter.
+#: Prefix of the decoder names that sinter_decoders gives sinter.
 DECODER_PREFIX = "graphsim+"
 
 
@@ -41,7 +41,7 @@ def _resolve_decoder(decoder: str | sinter.Decoder) -> sinter.Decoder:
     return decoder
 
 
-class CircuitSampler(sinter.Sampler):
+class SinterAdapter(sinter.Sampler):
     """A sinter sampler: GraphSim's frame sampler, then a sinter decoder.
 
     Args:
@@ -77,22 +77,22 @@ class CircuitSampler(sinter.Sampler):
         return _CompiledSampler(self, task)
 
 
-def decoders(
+def sinter_decoders(
     names: tuple[str, ...] | list[str] = ("pymatching",),
     *,
     extra: Mapping[str, sinter.Decoder] | None = None,
     **options,
-) -> dict[str, CircuitSampler]:
+) -> dict[str, SinterAdapter]:
     """Samplers to pass to ``sinter.collect(custom_decoders=...)``.
 
-    Returns ``{"graphsim+<name>": CircuitSampler(<decoder>)}`` for each
+    Returns ``{"graphsim+<name>": SinterAdapter(<decoder>)}`` for each
     built-in decoder in names and each decoder in extra, so tasks can pick
     them with ``decoders=["graphsim+pymatching"]``. Options are passed on to
-    :class:`CircuitSampler`.
+    :class:`SinterAdapter`.
     """
-    out = {DECODER_PREFIX + name: CircuitSampler(name, **options) for name in names}
+    out = {DECODER_PREFIX + name: SinterAdapter(name, **options) for name in names}
     for name, decoder in (extra or {}).items():
-        out[DECODER_PREFIX + name] = CircuitSampler(decoder, **options)
+        out[DECODER_PREFIX + name] = SinterAdapter(decoder, **options)
     return out
 
 
@@ -150,7 +150,7 @@ def detector_error_model(circuit: stim.Circuit) -> stim.DetectorErrorModel:
 
 
 class _CompiledSampler(sinter.CompiledSampler):
-    def __init__(self, parent: CircuitSampler, task: sinter.Task):
+    def __init__(self, parent: SinterAdapter, task: sinter.Task):
         self.parent = parent
         self.task = task
         circuit = (

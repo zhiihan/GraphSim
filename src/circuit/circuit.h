@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-#include "graphsim.h"
+#include "core/graphsim.h"
 
 namespace graphsim {
 

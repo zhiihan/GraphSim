@@ -4,7 +4,7 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
-#include "fusion_decoder.h"
+#include "adaptive/fusion_decoder.h"
 
 #include <algorithm>
 #include <array>
@@ -12,8 +12,8 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "gf2.h"
-#include "loss_decoder.h"
+#include "adaptive/gf2.h"
+#include "adaptive/loss_decoder.h"
 
 namespace graphsim {
 

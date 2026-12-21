@@ -1,6 +1,6 @@
 // graphsim.cpp
 
-#include "graphsim.h"
+#include "core/graphsim.h"
 
 #include <ctime>
 #include <atomic>

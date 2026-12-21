@@ -1,5 +1,5 @@
-#include "stabilizer.h"
-#include "graphsim.h"
+#include "core/stabilizer.h"
+#include "core/graphsim.h"
 #include <cstdlib>
 
 Stabilizer::Stabilizer(const GraphRegister &gr,

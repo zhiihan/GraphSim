@@ -6,7 +6,7 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
-#include "loss_decoder.h"
+#include "adaptive/loss_decoder.h"
 
 #include <algorithm>
 #include <stdexcept>

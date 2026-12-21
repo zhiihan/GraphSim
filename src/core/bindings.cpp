@@ -5,9 +5,9 @@
 #include <optional>
 #include <sstream>
 
-#include "graphsim.h"
-#include "loccliff.h"
-#include "stabilizer.h"
+#include "core/graphsim.h"
+#include "core/loccliff.h"
+#include "core/stabilizer.h"
 
 namespace py = pybind11;
 

@@ -12,7 +12,7 @@ import graphsim
 
 pytest.importorskip("pymatching")
 
-from graphsim.circuit import CircuitSampler, collect, decoders
+from graphsim.circuit import SinterAdapter, collect, sinter_decoders
 
 
 def surface_code(p=0.006, distance=3):
@@ -53,7 +53,7 @@ def logical_errors(sampler, task, shots):
 def test_pymatching_matches_stim_then_decode():
     task = sinter.Task(circuit=surface_code())
     shots = 200_000
-    ours = logical_errors(CircuitSampler("pymatching"), task, shots)
+    ours = logical_errors(SinterAdapter("pymatching"), task, shots)
     # Sinter's own sampler: Stim, then the same decoder.
     decoder = sinter.BUILT_IN_DECODERS["pymatching"]
     d, o = task.circuit.compile_detector_sampler(seed=1).sample(
@@ -117,7 +117,7 @@ def test_any_decoder_plugs_in(decoder):
     # flipped, about as often as the raw observable flip rate.
     task = sinter.Task(circuit=surface_code())
     shots = 20_000
-    errors = logical_errors(CircuitSampler(decoder), task, shots)
+    errors = logical_errors(SinterAdapter(decoder), task, shots)
     _, obs = (
         graphsim.Circuit(str(task.circuit))
         .compile_detector_sampler(seed=1)
@@ -128,16 +128,16 @@ def test_any_decoder_plugs_in(decoder):
 
 
 def test_decoders_names():
-    names = decoders(["pymatching", "vacuous"], extra={"zero": ZeroDecoder()})
+    names = sinter_decoders(["pymatching", "vacuous"], extra={"zero": ZeroDecoder()})
     assert set(names) == {"graphsim+pymatching", "graphsim+vacuous", "graphsim+zero"}
     assert all(isinstance(d, sinter.Sampler) for d in names.values())
 
 
 def test_unknown_decoder():
     with pytest.raises(ValueError, match="Unknown sinter decoder"):
-        CircuitSampler("not_a_decoder")
+        SinterAdapter("not_a_decoder")
     with pytest.raises(TypeError):
-        CircuitSampler(3)
+        SinterAdapter(3)
 
 
 def test_counts_and_postselection():
@@ -148,7 +148,7 @@ def test_counts_and_postselection():
             np.arange(circuit.num_detectors) < 4, bitorder="little"
         ),
     )
-    sampler = CircuitSampler(
+    sampler = SinterAdapter(
         "pymatching", count_detection_events=True, count_observable_error_combos=True
     )
     stats = sampler.compiled_sampler_for_task(task).sample(5000)
@@ -172,7 +172,7 @@ def test_collect_with_workers():
         num_workers=2,
         tasks=[sinter.Task(circuit=surface_code(), json_metadata={"d": 3})],
         decoders=["graphsim+pymatching"],
-        custom_decoders=decoders(),
+        custom_decoders=sinter_decoders(),
         max_shots=20_000,
     )
     assert len(stats) == 1
@@ -252,7 +252,7 @@ def test_collect_custom_decoders(start_method):
         decoders=["zero", "vacuous", "my_sampler"],
         custom_decoders={
             "zero": ZeroDecoder(),
-            "my_sampler": CircuitSampler(ZeroDecoder()),
+            "my_sampler": SinterAdapter(ZeroDecoder()),
         },
         start_method=start_method,
         num_workers=2,

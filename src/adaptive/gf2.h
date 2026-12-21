@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-#include "graphcode.h"
-#include "neighborset.h"
+#include "adaptive/graphcode.h"
+#include "core/neighborset.h"
 
 namespace graphsim {
 namespace gf2 {

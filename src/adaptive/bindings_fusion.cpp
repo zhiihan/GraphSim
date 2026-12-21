@@ -7,7 +7,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include "fusion_decoder.h"
+#include "adaptive/fusion_decoder.h"
 
 namespace py = pybind11;
 using namespace graphsim;

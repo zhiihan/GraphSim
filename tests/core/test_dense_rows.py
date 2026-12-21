@@ -1,7 +1,7 @@
 """Graphs large enough that some adjacency rows are bitsets and others hash sets.
 
 A vertex's neighbor set is stored as a bitset once its degree reaches n/256
-for n qubits, and as a hash set again below n/1024 (src/neighborset.h). In the
+for n qubits, and as a hash set again below n/1024 (src/core/neighborset.h). In the
 other tests n is small, so almost every row is a bitset. Here a few hubs are
 dense and most vertices are sparse, and local complementations and
 measurements move rows between the two forms.
