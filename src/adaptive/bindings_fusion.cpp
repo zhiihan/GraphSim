@@ -112,9 +112,10 @@ void bind_fusion(py::module_ &m) {
 
         A parity is known once the parity times a stabilizer of the two codes is a
         product of what was measured: a GF(2) solve in the stabilizer generators,
-        polynomial in the number of qubits. Flips are errors, not losses: the decoders
-        plan for losses, and a decoding that succeeds is wrong when the operator it reads
-        a parity from contains a flipped parity.
+        polynomial in the number of qubits. Flips are errors, not losses: they do not
+        change which parities are known. A stabilizer of the two codes that was measured
+        is a check on them, and the readout corrects the most likely flips given the
+        checks. ``flip_weight`` makes the policy look for checks and reject doubtful results.
 
         Qubits are named by block and vertex: fusions take a vertex of code_a and one of
         code_b, measurements a block ('A' or 'B') and a vertex. Transmissions are one per
@@ -169,20 +170,21 @@ void bind_fusion(py::module_ &m) {
         .def_property_readonly("zz_recovered", &FusionState::zz_recovered, "Z_a Z_b is known.")
         .def_property_readonly("possible", &FusionState::possible,
              "Whether some way to finish could still succeed. False means no policy can succeed from here.")
-        .def_property_readonly("terminal", &FusionState::terminal, "success, or not possible: nothing is left to decide.")
+        .def_property_readonly("terminal", &FusionState::terminal, "success, or not possible: nothing is left to decide. With a flip_weight (and p_flip > 0), a\n"
+             "success is terminal only once every qubit is used, as more fusions can add checks.")
         .def("key", [](const FusionState &s) {
             const FusionState::Key k = s.key();
             py::tuple pairs(k.pairs.size());
             for (size_t i = 0; i < k.pairs.size(); i++) {
                 const auto &p = k.pairs[i];
-                pairs[i] = py::make_tuple(p[0], p[1], p[2], p[3]);
+                pairs[i] = py::make_tuple(p[0], p[1], p[2], p[3], bool(p[4]));
             }
             return py::make_tuple(k.lost, k.x, k.z, pairs);
         }, R"doc(
             The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
             the X and Z parts of the single-qubit measurements), then the fused pairs, each with
-            the pairing of its basis and the parity that a flip made wrong. Equal keys mean equal
-            states, whatever the order of the actions. For memo tables.
+            the pairing of its basis, the Pauli a failure would have read on a (0, 1, 2 for X, Y,
+            Z) and whether it flipped. Equal keys mean equal states, whatever the order of the actions. For memo tables.
         )doc")
         .def("fuse", [](const FusionState &s, VertexIndex a, VertexIndex b, const py::object &basis,
                         const std::string &failure, const std::string &outcome, bool flipped) {
@@ -239,13 +241,30 @@ void bind_fusion(py::module_ &m) {
         .def("logical_outcomes", &FusionState::logical_outcomes, py::arg("results"), R"doc(
             After success: the logical parities (X_a X_b, Z_a Z_b) as bits (0 for +1).
 
-            ``results`` are the result bits of circuit()'s measurements, in record order.
+            ``results`` are the result bits of circuit()'s measurements, in record order. The
+            most likely flips given the checks are corrected.
         )doc")
         .def("logical_operators", &FusionState::logical_operators,
              "After success: the operators read for X_a X_b and Z_a Z_b, each the parity times a stabilizer,\n"
              "over the code qubits of A then B.")
+        .def("checks", &FusionState::checks, R"doc(
+            After success: the checks on flips, as signed Pauli strings over the code qubits of A then B.
+
+            Each is a stabilizer of the two codes that was measured and that some flip could
+            change, so it must read +1. They are independent; at most 12 are used.
+        )doc")
+        .def("confidence", [](const FusionState &s, const std::optional<std::vector<int>> &results) {
+            return results ? s.confidence(*results) : s.confidence();
+        }, py::arg("results") = py::none(), R"doc(
+            After success: the probability that the corrected parities are right, given the checks.
+
+            The checks' values come from ``results``, the result bits of circuit()'s
+            measurements, or without them from the flips marked in this state.
+        )doc")
+        .def_property_readonly("accepted", &FusionState::accepted,
+             "success, and confidence() is at least w / (1 + w) for the decoder's flip_weight w.")
         .def_property_readonly("logical_error", &FusionState::logical_error,
-                               "After success: whether a flipped fusion makes one of the parities read wrong.")
+             "After success: whether the corrected parities are still wrong, given the flips marked in this state.")
         .def("__repr__", &FusionState::str);
 
     auto transmissions = [](const FusionDecoder &d, const py::object &t) -> std::vector<double> {
@@ -262,7 +281,7 @@ void bind_fusion(py::module_ &m) {
         .def(py::init([](const GraphCode &a, const std::optional<GraphCode> &b, double p_fail, double p_erase,
                          double p_flip, const py::object &t, const std::string &method,
                          const std::optional<std::vector<std::string>> &bases,
-                         const std::optional<std::vector<std::pair<VertexIndex, VertexIndex>>> &pairs) {
+                         const std::optional<std::vector<std::pair<VertexIndex, VertexIndex>>> &pairs, double flip_weight) {
                  const GraphCode &cb = b ? *b : a;
                  std::vector<double> tr;
                  if (!t.is_none()) {
@@ -273,11 +292,12 @@ void bind_fusion(py::module_ &m) {
                      }
                  }
                  return FusionDecoder(a, cb, p_fail, p_erase, p_flip, tr, method, bases ? *bases : std::vector<std::string>{},
-                                      pairs ? *pairs : std::vector<std::pair<VertexIndex, VertexIndex>>{});
+                                      pairs ? *pairs : std::vector<std::pair<VertexIndex, VertexIndex>>{}, flip_weight);
              }),
              py::arg("code_a"), py::arg("code_b") = py::none(), py::kw_only(), py::arg("p_fail") = 0.5,
              py::arg("p_erase") = 0.0, py::arg("p_flip") = 0.0, py::arg("transmission") = py::none(),
              py::arg("method") = "greedy", py::arg("bases") = py::none(), py::arg("pairs") = py::none(),
+             py::arg("flip_weight") = 0.0,
              R"doc(
             A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
 
@@ -304,12 +324,19 @@ void bind_fusion(py::module_ &m) {
             ``bases`` restricts the fusion bases, by name (default: all 36 for greedy and
             optimal, ['XX/ZZ', 'YY/XX'] for bell_fixed_pair and transversal, which lets a
             failure read X, Y or Z on both qubits).
+
+            ``flip_weight`` is how many correct logical fusions one wrong one costs. At 0
+            (default) the policy plans for losses alone. At w > 0 it plans for
+            P(correct) - w P(wrong): it spends spare qubits on checks and rejects a result whose
+            confidence is below w / (1 + w). 'transversal' and 'optimal' maximize that exactly;
+            'greedy' and 'bell_fixed_pair' look one step ahead.
         )doc")
         .def_property_readonly("code_a", &FusionDecoder::code_a)
         .def_property_readonly("code_b", &FusionDecoder::code_b)
         .def_property_readonly("p_fail", &FusionDecoder::p_fail)
         .def_property_readonly("p_erase", &FusionDecoder::p_erase)
         .def_property_readonly("p_flip", &FusionDecoder::p_flip)
+        .def_property_readonly("flip_weight", &FusionDecoder::flip_weight)
         .def_property_readonly("method", &FusionDecoder::method)
         .def_property_readonly("bases", &FusionDecoder::bases, "The allowed fusion bases, by name.")
         .def_property_readonly("pairs", &FusionDecoder::pairs,
@@ -345,8 +372,8 @@ void bind_fusion(py::module_ &m) {
                  return out;
              }, py::arg("transmission"), py::arg("shots"), py::kw_only(), py::arg("seed") = 0, py::arg("first_shot") = 0,
              R"doc(
-            Monte Carlo: per shot 0 (failed), 1 (succeeded) or 2 (succeeded, but a flip made a
-            parity wrong), as a uint8 array.
+            Monte Carlo: per shot 0 (failed), 1 (succeeded), 2 (succeeded, but a parity is
+            wrong even after correction) or 3 (rejected: see State.accepted), as a uint8 array.
 
             Shot i is ``sample(transmission, seed=FusionDecoder.shot_seed(seed, first_shot + i))``,
             so batches split with ``first_shot`` give the same shots, on every machine.
@@ -357,14 +384,16 @@ void bind_fusion(py::module_ &m) {
                  py::dict out;
                  out["success"] = p.success;
                  out["correct"] = p.correct;
+                 out["wrong"] = p.wrong;
                  out["xx"] = p.xx;
                  out["zz"] = p.zz;
                  return out;
              }, py::arg("transmission") = py::none(), R"doc(
             Exact probabilities, by walking the policy's decision tree.
 
-            Returns {'success': both parities known, 'correct': success with no flip error,
-            'xx': X_a X_b known at the end, 'zz': Z_a Z_b known at the end}. The cost grows
+            Returns {'success': both parities known, 'correct': accepted with the right parities,
+            'wrong': accepted with a wrong one, 'xx': X_a X_b known at the end, 'zz': Z_a Z_b
+            known at the end}; success - correct - wrong is rejected. The cost grows
             exponentially with the number of qubits; use sample_shots for large codes.
         )doc")
         .def("success_probability", [transmissions](const FusionDecoder &d, const py::object &t) {

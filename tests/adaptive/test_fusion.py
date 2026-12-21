@@ -199,11 +199,14 @@ def test_flips():
     for v in [2, 3, 4]:
         s1 = s1.fuse(v, v, "XX/ZZ", "Z", outcome="success")
     assert s1.success
-    xx, _ = s1.logical_operators()
-    # The XX read uses the flipped XX parity when its restriction to the pair is XX or YY (= -XX ZZ).
-    uses_flipped_xx = xx[1] in "XY"
-    assert s1.logical_error == uses_flipped_xx
-    # The flipped parity is XX; the ZZ read never uses it.
+    # With one fusion and single-qubit measurements there is no check: a flip goes unnoticed.
+    one = d.initial_state()
+    flipped = False
+    while (act := d.next_action(one)) is not None:
+        one = one.apply(act, "success", flipped=act.is_fusion)
+        flipped |= act.is_fusion
+    assert flipped and one.num_fusions == 1 and one.checks() == []
+    assert one.logical_error and one.accepted
     d2 = graphsim.FusionDecoder(
         code, p_fail=0.2, p_flip=0.2, method="greedy", transmission=0.95
     )
@@ -311,3 +314,149 @@ def test_key_and_terminal():
     while (action := d.next_action(s)) is not None:
         s = s.apply(action, "success" if action.is_fusion else True)
     assert s.success and s.terminal and s.actions() == []
+
+
+FLIP_BASES = ["XX/ZZ", "YY/XX"]
+
+
+def flip_decoder(code, method, eta, weight, p_fail=0.4, p_flip=0.06, **kwargs):
+    if method != "greedy":
+        kwargs["bases"] = FLIP_BASES
+    return graphsim.FusionDecoder(
+        code,
+        p_fail=p_fail,
+        p_flip=p_flip,
+        method=method,
+        transmission=eta,
+        flip_weight=weight,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("make", [pentagon_with_vops, five_qubit], ids=["vops", "five"])
+@pytest.mark.parametrize("method", ["greedy", "bell_fixed_pair", "transversal"])
+def test_flip_correction_on_a_simulator(make, method):
+    """Flip the recorded parities as the state says, and decode the real measurement record."""
+    code = make()
+    d = flip_decoder(code, method, 0.95, 5.0, p_flip=0.2)
+    off = code.n + code.k
+    enc = (
+        str(code.encoder_circuit())
+        + "\n"
+        + shift_circuit(str(code.encoder_circuit()), off)
+    )
+    num_enc = stim.Circuit(enc).num_measurements
+    ina, inb = code.inputs[0], off + code.inputs[0]
+    seen = {"checked": 0, "error": 0, "caught": 0}
+    for seed in range(150):
+        s = d.sample(seed=seed)
+        if not s.success:
+            continue
+        # The parity a flip makes wrong: record r (P_a P_b) or r + 1 (Q_a Q_b) of its MPP.
+        wrong, r = [], 0
+        for act, outcome, flipped in s.history:
+            if act.is_fusion and outcome == "success":
+                if flipped:
+                    reads_p = act.failure == act.basis.pa + act.basis.pb
+                    wrong.append(r + 1 if reads_p else r)
+                r += 2
+            elif act.is_fusion and outcome == "fail":
+                r += 2
+            elif not act.is_fusion and outcome == "success":
+                r += 1
+        prep = f"H {ina}\nCX {ina} {inb}\nZ {ina}\n"  # X_a X_b = -1, Z_a Z_b = +1
+        circ = stim.Circuit(prep + enc + "\n" + str(s.circuit()))
+        for row in circ.compile_sampler(seed=seed).sample(3):
+            clean = [int(v) for v in row[num_enc:]]
+            assert s.logical_outcomes(clean) == (1, 0)
+            results = list(clean)
+            for i in wrong:
+                results[i] ^= 1
+            assert (s.logical_outcomes(results) != (1, 0)) == s.logical_error
+            assert s.confidence(results) == pytest.approx(s.confidence())
+            seen["caught"] += bool(wrong) and s.confidence(results) != s.confidence(
+                clean
+            )
+        seen["checked"] += bool(s.checks())
+        seen["error"] += s.logical_error
+    assert min(seen.values()) > 5, seen
+
+
+@pytest.mark.parametrize("method", ["greedy", "bell_fixed_pair", "transversal"])
+def test_flip_probabilities_match_branches(method):
+    """probabilities() agrees with walking every branch, flips included, one state at a time."""
+    d = flip_decoder(pentagon(), method, 0.9, 10.0)
+    total = {"success": 0.0, "correct": 0.0, "wrong": 0.0}
+    stack = [(1.0, d.initial_state())]
+    while stack:
+        p, s = stack.pop()
+        act = d.next_action(s)
+        if act is not None:
+            stack += [(p * q, t) for q, t in d.branches(s, act)]
+        elif s.success:
+            total["success"] += p
+            if s.accepted:
+                total["wrong" if s.logical_error else "correct"] += p
+    exact = d.probabilities()
+    for k, v in total.items():
+        assert exact[k] == pytest.approx(v, abs=1e-12)
+    assert exact["correct"] + exact["wrong"] < exact["success"]  # some are rejected
+    shots = d.sample_shots(0.9, 4000, seed=3)
+    for code, p in [
+        (0, 1 - exact["success"]),
+        (1, exact["correct"]),
+        (2, exact["wrong"]),
+        (3, exact["success"] - exact["correct"] - exact["wrong"]),
+    ]:
+        assert abs((shots == code).mean() - p) < 4 * np.sqrt(p * (1 - p) / 4000) + 1e-9
+
+
+@pytest.mark.parametrize("eta", [1.0, 0.95])
+def test_flip_weight_pays_off(eta):
+    weight = 20.0
+
+    def value(p):
+        return p["correct"] - weight * p["wrong"]
+
+    def run(method, w):
+        d = flip_decoder(pentagon(), method, eta, w, p_fail=0.25, p_flip=0.015)
+        return d.probabilities()
+
+    best = value(run("optimal", weight))
+    for method in ["greedy", "bell_fixed_pair", "transversal"]:
+        plain, aware = run(method, 0.0), run(method, weight)
+        assert value(aware) > value(plain)
+        assert aware["wrong"] < 0.6 * plain["wrong"]
+        if method != "greedy":  # greedy may use more bases than this optimal one
+            assert value(aware) <= best + 1e-12
+        # Without checks, a success rests on one fusion or more: 2% of them flip.
+        assert plain["wrong"] >= 0.02 * plain["success"] - 1e-12
+    if eta == 1.0:
+        assert value(run("transversal", weight)) == pytest.approx(best)
+
+
+def test_flip_weight_edges():
+    code = pentagon()
+    # Nothing can flip: the weight changes nothing.
+    for method in ["greedy", "bell_fixed_pair", "transversal"]:
+        a = flip_decoder(code, method, 0.9, 0.0, p_flip=0.0)
+        b = flip_decoder(code, method, 0.9, 50.0, p_flip=0.0)
+        assert a.probabilities() == b.probabilities()
+    d = flip_decoder(code, "bell_fixed_pair", 0.9, 7.0)
+    assert d.flip_weight == 7.0
+    for bad in [-1.0, float("nan"), float("inf")]:
+        with pytest.raises(ValueError):
+            graphsim.FusionDecoder(code, flip_weight=bad)
+    s = d.initial_state()
+    assert not s.accepted
+    for f in (s.checks, s.confidence):
+        with pytest.raises(ValueError):
+            f()
+    # The failure basis decides which parity can flip, so it is part of the key.
+    assert s.fuse(1, 1, failure="P").key() != s.fuse(1, 1, failure="Q").key()
+    # After success, a flip-aware decoding can go on until the qubits run out.
+    for v in [1, 2, 3]:
+        s = s.fuse(v, v)
+    assert s.success and not s.terminal and s.actions()
+    s = s.fuse(4, 4)
+    assert s.terminal and s.actions() == [] and d.next_action(s) is None

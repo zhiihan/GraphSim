@@ -1145,9 +1145,10 @@ class FusionDecoder:
     
             A parity is known once the parity times a stabilizer of the two codes is a
             product of what was measured: a GF(2) solve in the stabilizer generators,
-            polynomial in the number of qubits. Flips are errors, not losses: the decoders
-            plan for losses, and a decoding that succeeds is wrong when the operator it reads
-            a parity from contains a flipped parity.
+            polynomial in the number of qubits. Flips are errors, not losses: they do not
+            change which parities are known. A stabilizer of the two codes that was measured
+            is a check on them, and the readout corrects the most likely flips given the
+            checks. ``flip_weight`` makes the policy look for checks and reject doubtful results.
     
             Qubits are named by block and vertex: fusions take a vertex of code_a and one of
             code_b, measurements a block ('A' or 'B') and a vertex. Transmissions are one per
@@ -1234,6 +1235,13 @@ class FusionDecoder:
             The state after an Action: outcome 'success', 'fail', 'erased' or 'lost' (or True/False for a
             measurement).
             """
+        def checks(self) -> list[str]:
+            """
+                        After success: the checks on flips, as signed Pauli strings over the code qubits of A then B.
+            
+                        Each is a stabilizer of the two codes that was measured and that some flip could
+                        change, so it must read +1. They are independent; at most 12 are used.
+            """
         def circuit(self, offset_b: typing.SupportsInt | typing.SupportsIndex | None = None) -> Circuit:
             """
                         The decoding's measurements as a Circuit (valid Stim).
@@ -1242,6 +1250,13 @@ class FusionDecoder:
                         each measurement an MX, MY or M; lost qubits are not measured. Vertex v of code A is
                         qubit v and vertex v of code B is qubit offset_b + v (default: the number of vertices
                         of code A's register). Noiseless: flips are not in it.
+            """
+        def confidence(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex] | None = None) -> float:
+            """
+                        After success: the probability that the corrected parities are right, given the checks.
+            
+                        The checks' values come from ``results``, the result bits of circuit()'s
+                        measurements, or without them from the flips marked in this state.
             """
         def fuse(self, a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P', *, outcome: str = 'success', flipped: bool = False) -> FusionDecoder.State:
             """
@@ -1255,8 +1270,8 @@ class FusionDecoder:
             """
                         The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
                         the X and Z parts of the single-qubit measurements), then the fused pairs, each with
-                        the pairing of its basis and the parity that a flip made wrong. Equal keys mean equal
-                        states, whatever the order of the actions. For memo tables.
+                        the pairing of its basis, the Pauli a failure would have read on a (0, 1, 2 for X, Y,
+                        Z) and whether it flipped. Equal keys mean equal states, whatever the order of the actions. For memo tables.
             """
         def logical_operators(self) -> tuple[str, str]:
             """
@@ -1267,11 +1282,17 @@ class FusionDecoder:
             """
                         After success: the logical parities (X_a X_b, Z_a Z_b) as bits (0 for +1).
             
-                        ``results`` are the result bits of circuit()'s measurements, in record order.
+                        ``results`` are the result bits of circuit()'s measurements, in record order. The
+                        most likely flips given the checks are corrected.
             """
         def measure(self, block: typing.Any, qubit: typing.SupportsInt | typing.SupportsIndex, pauli: str, *, arrived: bool = True) -> FusionDecoder.State:
             """
             The state after measuring a code qubit ('A' or 'B', vertex) in a Pauli, or finding it lost.
+            """
+        @property
+        def accepted(self) -> bool:
+            """
+            success, and confidence() is at least w / (1 + w) for the decoder's flip_weight w.
             """
         @property
         def history(self) -> list:
@@ -1281,7 +1302,7 @@ class FusionDecoder:
         @property
         def logical_error(self) -> bool:
             """
-            After success: whether a flipped fusion makes one of the parities read wrong.
+            After success: whether the corrected parities are still wrong, given the flips marked in this state.
             """
         @property
         def lost(self) -> list:
@@ -1306,7 +1327,8 @@ class FusionDecoder:
         @property
         def terminal(self) -> bool:
             """
-            success, or not possible: nothing is left to decide.
+            success, or not possible: nothing is left to decide. With a flip_weight (and p_flip > 0), a
+            success is terminal only once every qubit is used, as more fusions can add checks.
             """
         @property
         def xx_recovered(self) -> bool:
@@ -1321,7 +1343,7 @@ class FusionDecoder:
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         ...
-    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex = 0.5, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None) -> None:
+    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex = 0.5, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None, flip_weight: typing.SupportsFloat | typing.SupportsIndex = 0.0) -> None:
         """
                     A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
         
@@ -1348,6 +1370,12 @@ class FusionDecoder:
                     ``bases`` restricts the fusion bases, by name (default: all 36 for greedy and
                     optimal, ['XX/ZZ', 'YY/XX'] for bell_fixed_pair and transversal, which lets a
                     failure read X, Y or Z on both qubits).
+        
+                    ``flip_weight`` is how many correct logical fusions one wrong one costs. At 0
+                    (default) the policy plans for losses alone. At w > 0 it plans for
+                    P(correct) - w P(wrong): it spends spare qubits on checks and rejects a result whose
+                    confidence is below w / (1 + w). 'transversal' and 'optimal' maximize that exactly;
+                    'greedy' and 'bell_fixed_pair' look one step ahead.
         """
     def __repr__(self) -> str:
         ...
@@ -1372,8 +1400,9 @@ class FusionDecoder:
         """
                     Exact probabilities, by walking the policy's decision tree.
         
-                    Returns {'success': both parities known, 'correct': success with no flip error,
-                    'xx': X_a X_b known at the end, 'zz': Z_a Z_b known at the end}. The cost grows
+                    Returns {'success': both parities known, 'correct': accepted with the right parities,
+                    'wrong': accepted with a wrong one, 'xx': X_a X_b known at the end, 'zz': Z_a Z_b
+                    known at the end}; success - correct - wrong is rejected. The cost grows
                     exponentially with the number of qubits; use sample_shots for large codes.
         """
     def sample(self, transmission: typing.Any = None, *, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> FusionDecoder.State:
@@ -1382,8 +1411,8 @@ class FusionDecoder:
         """
     def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.uint8]:
         """
-                    Monte Carlo: per shot 0 (failed), 1 (succeeded) or 2 (succeeded, but a flip made a
-                    parity wrong), as a uint8 array.
+                    Monte Carlo: per shot 0 (failed), 1 (succeeded), 2 (succeeded, but a parity is
+                    wrong even after correction) or 3 (rejected: see State.accepted), as a uint8 array.
         
                     Shot i is ``sample(transmission, seed=FusionDecoder.shot_seed(seed, first_shot + i))``,
                     so batches split with ``first_shot`` give the same shots, on every machine.
@@ -1406,6 +1435,9 @@ class FusionDecoder:
         ...
     @property
     def code_b(self) -> GraphCode:
+        ...
+    @property
+    def flip_weight(self) -> float:
         ...
     @property
     def method(self) -> str:

@@ -49,12 +49,20 @@ bool parity4(unsigned v) { return popcount64(v) & 1; }
 
 // The probabilities that differ by less than this are a tie.
 constexpr double kTie = 1e-12;
+// The flip-aware lookahead changes its choice only for at least this gain.
+constexpr double kGain = 1e-9;
 // How many elimination orders the planner tries.
 constexpr size_t kOrders = 4;
 // The most states a cache keeps before it is cleared.
 constexpr size_t kCacheLimit = size_t(1) << 18;
 // The most (assignment, outcome) pairs the transversal search walks.
 constexpr double kMaxTransversalWork = 4e9;
+// The most checks used to decode flips (the probability table has 4 * 2^checks entries).
+constexpr size_t kMaxChecks = 12;
+// Flip decoding takes the flip rate to be at least this, so that it can rank flips even at p_flip = 0.
+constexpr double kMinFlipRate = 1e-6;
+// The most fusions whose outcomes the flip-aware lookahead branches on; it assumes the rest are measurements.
+constexpr int kMaxLookaheadFusions = 5;
 
 const char *outcome_name(FusionOutcome o) {
     switch (o) {
@@ -194,15 +202,31 @@ struct FusionModel {
             return size_t(h.value());
         }
     };
+    // Given logical success, before the syndrome is known: the readout is accepted and right, or
+    // accepted and wrong. The rest is rejected.
+    struct FlipOdds {
+        double correct = 1, wrong = 0;
+    };
+    // What decoding flips needs to know of a state whose parities are both known.
+    struct FlipModel {
+        std::vector<uint64_t> checks;  // stabilizers that were measured, as generator masks
+        // Per fused pair, what its flip changes: bit 0 XX, bit 1 ZZ, bit 2 + i check i.
+        std::vector<uint32_t> effect;
+        std::vector<double> prob;      // probability of each combination of those bits
+    };
+    struct Readout {
+        unsigned correction = 0;  // bit 0: XX was read wrong, bit 1: ZZ
+        double confidence = 1;    // the probability that the corrected parities are right
+    };
     struct OptNode {
-        double p = 0;
+        double value = 0;  // the success probability, or correct - flip_weight * wrong when flip-aware
         bool has_action = false;
         FusionAction action;
     };
 
     GraphCode code_a, code_b;
     size_t na = 0, nb = 0, N = 0;
-    double p_fail = 0, p_erase = 0, p_flip = 0;
+    double p_fail = 0, p_erase = 0, p_flip = 0, flip_weight = 0;
     std::vector<double> eta;  // planning transmission, N entries
     std::vector<double> eta_given;
     std::string method_name;
@@ -216,9 +240,13 @@ struct FusionModel {
 
     // X_a X_b and Z_a Z_b, each times the stabilizers of both codes, over N positions.
     PauliCoset ops[2];
+    PauliCoset stabilizers;  // the same generators, times the identity
+    size_t num_stabilizers = 0;
 
     mutable std::unordered_map<Key, Plan, KeyHash> plan_cache;
     mutable std::unordered_map<Key, OptNode, KeyHash> opt_cache;
+    mutable std::unordered_map<Key, FlipOdds, KeyHash> flip_cache;
+    mutable std::unordered_map<Key, double, KeyHash> estimate_cache;
 
     FusionModel(const GraphCode &a, const GraphCode &b) : code_a(a), code_b(b) {}
 
@@ -244,14 +272,21 @@ struct FusionModel {
         return pauli_index(b.partner('X')) * 9 + pauli_index(b.partner('Y')) * 3 + pauli_index(b.partner('Z'));
     }
 
-    Key key_of(const FusionState &s) const {
+    // Which parities are known does not depend on the failure bases of the fusions that succeeded;
+    // which of them can be wrong does (with_failure).
+    Key key_of(const FusionState &s, bool with_failure = false) const {
         Key k{s.lost_, s.single_, s.sx_, s.sz_, s.fused_, {}};
-        std::vector<std::array<uint8_t, 3>> ps;
-        for (const FusionState::Pair &p : s.pairs_) ps.push_back({p.a, p.b, uint8_t(sigma_of(p.basis))});
+        std::vector<std::array<uint8_t, 4>> ps;
+        for (const FusionState::Pair &p : s.pairs_) {
+            const uint8_t failure = with_failure ? uint8_t(p.failure == 'P' ? p.basis.pa : p.basis.qa) : uint8_t(0);
+            ps.push_back({p.a, p.b, uint8_t(sigma_of(p.basis)), failure});
+        }
         std::sort(ps.begin(), ps.end());
-        for (const auto &p : ps) k.pairs.append(reinterpret_cast<const char *>(p.data()), 3);
+        for (const auto &p : ps) k.pairs.append(reinterpret_cast<const char *>(p.data()), 4);
         return k;
     }
+    // Whether the policy plans for flips.
+    bool flip_aware() const { return flip_weight > 0 && p_flip > 0; }
 
     // ----- Linear algebra -----
 
@@ -316,9 +351,8 @@ struct FusionModel {
         return constrain(a, 0, s, false) && constrain(b, 1, s, false);
     }
 
-    // Whether the solution of operator w uses the parity of pair `pr` that a flip makes wrong.
-    bool uses_flippable(int w, uint64_t c, const FusionState::Pair &pr) const {
-        const Bits o = ops[w].at(c);
+    // Whether operator o uses the parity of pair `pr` that a flip makes wrong.
+    static bool uses_flippable(const Bits &o, const FusionState::Pair &pr) {
         const unsigned r = unsigned((o.x >> pr.a) & 1) | unsigned((o.z >> pr.a) & 1) << 1 |
                            unsigned((o.x >> pr.b) & 1) << 2 | unsigned((o.z >> pr.b) & 1) << 3;
         const unsigned uP = pair_vector(pr.basis.pa, pr.basis.pb), uQ = pair_vector(pr.basis.qa, pr.basis.qb);
@@ -328,6 +362,184 @@ struct FusionModel {
             }
         }
         throw std::logic_error("A fused pair's restriction is outside its span.");
+    }
+
+    // ----- Flips -----
+    //
+    // A stabilizer of the two codes that is a product of measured operators is a check: it must
+    // read +1, so a flip in it shows. Each fused pair flips independently, with the same
+    // probability, and changes a known set of checks and logical parities. Given the checks'
+    // values, the readout corrects the parities by the most likely of the four combinations.
+
+    double flip_rate() const {
+        const double ps = 1 - p_fail - p_erase;
+        const double q = ps > 0 ? p_flip / ps : 0;
+        return std::min(std::max(q, kMinFlipRate), 1 - kMinFlipRate);
+    }
+
+    // For a state whose parities are both known.
+    FlipModel flip_model(const FusionState &s) const {
+        FlipModel f;
+        const size_t n = s.pairs_.size();
+        f.effect.assign(n, 0);
+        auto exposed = [&](const Bits &o) {  // the pairs whose flip changes this operator
+            uint64_t v = 0;
+            for (size_t i = 0; i < n; i++) v |= uint64_t(uses_flippable(o, s.pairs_[i])) << i;
+            return v;
+        };
+        auto record = [&](uint64_t v, size_t bit) {
+            for (; v; v &= v - 1) f.effect[size_t(lowest_bit(v))] |= uint32_t(1) << bit;
+        };
+        Affine known;
+        for (int w = 0; w < 2; w++) {
+            Affine a;
+            if (!constrain(a, w, s, true)) throw std::logic_error("A logical parity is not known.");
+            record(exposed(ops[w].at(a.solution())), size_t(w));
+            if (w == 0) known = std::move(a);
+        }
+        // The measured stabilizers solve the same equations with every right-hand side 0: one per free coefficient.
+        uint64_t pivots = 0;
+        for (const Affine::Row &r : known.rows) pivots |= r.pivot;
+        std::vector<uint64_t> independent;
+        for (size_t g = 0; g < num_stabilizers && f.checks.size() < kMaxChecks; g++) {
+            if ((pivots >> g) & 1) continue;
+            uint64_t c = uint64_t(1) << g;
+            for (const Affine::Row &r : known.rows) {
+                if ((r.c >> g) & 1) c |= r.pivot;
+            }
+            const uint64_t v = exposed(stabilizers.at(c));
+            uint64_t rest = v;
+            for (uint64_t e : independent) rest = std::min(rest, rest ^ e);
+            if (!rest) continue;  // no flip changes it, or the checks so far already tell
+            independent.push_back(rest);
+            record(v, 2 + f.checks.size());
+            f.checks.push_back(c);
+        }
+        const double q = flip_rate();
+        f.prob.assign(size_t(4) << f.checks.size(), 0.0);
+        f.prob[0] = 1;
+        for (uint32_t e : f.effect) {
+            if (!e) continue;
+            for (size_t i = 0; i < f.prob.size(); i++) {
+                const size_t j = i ^ e;
+                if (i > j) continue;
+                const double u = f.prob[i], v = f.prob[j];
+                f.prob[i] = u * (1 - q) + v * q;
+                f.prob[j] = v * (1 - q) + u * q;
+            }
+        }
+        return f;
+    }
+
+    // The most likely combination of wrong parities, given the checks that came out -1.
+    static Readout readout(const FlipModel &f, size_t syndrome) {
+        const double *p = &f.prob[syndrome << 2];
+        const double total = p[0] + p[1] + p[2] + p[3];
+        Readout r;
+        for (unsigned c = 1; c < 4; c++) {
+            if (p[c] > p[r.correction] + kTie * total) r.correction = c;
+        }
+        // A syndrome that no flips give cannot come from this error model.
+        r.confidence = total > 0 ? p[r.correction] / total : 0;
+        return r;
+    }
+
+    // Accepting gains `confidence` and costs flip_weight * (1 - confidence); rejecting is worth 0.
+    bool accept(double confidence) const { return confidence - flip_weight * (1 - confidence) >= -kTie; }
+
+    FlipOdds flip_odds(const FusionState &s) const {
+        if (p_flip == 0) return FlipOdds();
+        const Key key = key_of(s, true);
+        auto it = flip_cache.find(key);
+        if (it != flip_cache.end()) return it->second;
+        if (flip_cache.size() >= kCacheLimit) flip_cache.clear();
+        const FlipModel f = flip_model(s);
+        FlipOdds odds;
+        odds.correct = 0;
+        for (size_t syndrome = 0; syndrome << 2 < f.prob.size(); syndrome++) {
+            const Readout r = readout(f, syndrome);
+            if (!accept(r.confidence)) continue;
+            const double *p = &f.prob[syndrome << 2];
+            for (unsigned c = 0; c < 4; c++) (c == r.correction ? odds.correct : odds.wrong) += p[c];
+        }
+        flip_cache.emplace(key, odds);
+        return odds;
+    }
+
+    // What the flip-aware policies maximize, for a state whose parities are both known.
+    double flip_value(const FusionState &s) const {
+        const FlipOdds o = flip_odds(s);
+        return o.correct - flip_weight * o.wrong;
+    }
+
+    static size_t true_syndrome(const FusionState &s, const FlipModel &f, unsigned *logical = nullptr) {
+        uint32_t e = 0;
+        for (size_t i = 0; i < s.pairs_.size(); i++) {
+            if (s.pairs_[i].flipped) e ^= f.effect[i];
+        }
+        if (logical) *logical = e & 3;
+        return size_t(e >> 2);
+    }
+
+    // The value (0 for +1) of a product O of measured operators, from the results of FusionState::circuit().
+    int read_operator(const FusionState &s, const PauliRow &O, const std::vector<int> &results) const {
+        PauliRow M(N);
+        int bit = 0;
+        size_t r = 0;
+        auto factor = [&](size_t pa, char la, size_t pb, char lb, size_t rec) {
+            if (rec >= results.size()) throw std::invalid_argument("Too few measurement results.");
+            PauliRow f(N);
+            if (la != 'I') f.set(pa, la);
+            if (lb != 'I') f.set(pb, lb);
+            M.multiply_by(f);
+            bit ^= results[rec] & 1;
+        };
+        size_t pair_index = 0;
+        for (const FusionEvent &ev : s.history_) {
+            const FusionAction &a = ev.action;
+            if (a.is_fusion) {
+                const size_t pa = position(0, a.a), pb = position(1, a.b);
+                if (ev.outcome == FusionOutcome::Success) {
+                    const FusionState::Pair &pr = s.pairs_[pair_index++];
+                    const unsigned rv = pair_vector(O.letter(pa), O.letter(pb));
+                    const unsigned uP = pair_vector(pr.basis.pa, pr.basis.pb), uQ = pair_vector(pr.basis.qa, pr.basis.qb);
+                    bool done = false;
+                    for (unsigned alpha = 0; alpha < 2 && !done; alpha++) {
+                        for (unsigned beta = 0; beta < 2 && !done; beta++) {
+                            if (((alpha ? uP : 0) ^ (beta ? uQ : 0)) != rv) continue;
+                            if (alpha) factor(pa, pr.basis.pa, pb, pr.basis.pb, r);
+                            if (beta) factor(pa, pr.basis.qa, pb, pr.basis.qb, r + 1);
+                            done = true;
+                        }
+                    }
+                    if (!done) throw std::logic_error("A fused pair's restriction is outside its span.");
+                    r += 2;
+                } else if (ev.outcome == FusionOutcome::Fail) {
+                    const std::string f = a.failure_paulis();
+                    if (O.letter(pa) != 'I') factor(pa, f[0], pb, 'I', r);
+                    if (O.letter(pb) != 'I') factor(pa, 'I', pb, f[1], r + 1);
+                    r += 2;
+                }
+            } else if (ev.outcome == FusionOutcome::Success) {
+                const size_t p = position(a.block, a.qubit);
+                if (O.letter(p) != 'I') factor(p, a.pauli, p, 'I', r);
+                r += 1;
+            }
+        }
+        for (size_t p = 0; p < N; p++) {
+            if (O.letter(p) != M.letter(p)) throw std::logic_error("The measured operators do not make up the parity.");
+        }
+        const unsigned dphase = (O.phase - M.phase) & 3;
+        if (dphase & 1) throw std::logic_error("The parity came out anti-Hermitian.");
+        return bit ^ int(dphase >> 1);
+    }
+
+    size_t measured_syndrome(const FusionState &s, const FlipModel &f, const std::vector<int> &results) const {
+        size_t syndrome = 0;
+        for (size_t i = 0; i < f.checks.size(); i++) {
+            syndrome |= size_t(read_operator(s, stabilizers.row(f.checks[i]), results)) << i;
+        }
+        return syndrome;
     }
 
     // ----- Planning (bell_fixed_pair and greedy) -----
@@ -346,6 +558,15 @@ struct FusionModel {
     }
 
     void plan_with(const FusionState &s, const Extra *extra, uint64_t seed, Plan &best) const {
+        for_each_plan(s, extra, seed, [&](Plan &p) {
+            p.score = plan_score(p);
+            if (!best.found || p.score < best.score) best = p;
+        });
+    }
+
+    // Calls visit(Plan &) with a plan for each elimination order tried (some may be equal).
+    template <class Visit>
+    void for_each_plan(const FusionState &s, const Extra *extra, uint64_t seed, Visit visit) const {
         uint64_t untouched = all() & ~s.acted();
         if (extra) untouched &= ~((uint64_t(1) << extra->a) | (uint64_t(1) << extra->b));
         {
@@ -372,8 +593,7 @@ struct FusionModel {
                 p.px = x1 | x2;
                 p.pz = z1 | z2;
                 p.pending = p.px | p.pz;
-                p.score = plan_score(p);
-                if (!best.found || p.score < best.score) best = p;
+                visit(p);
             }
         }
     }
@@ -508,8 +728,133 @@ struct FusionModel {
         return *best;
     }
 
+    // ----- Flip-aware lookahead (bell_fixed_pair and greedy) -----
+    //
+    // A plan measures code qubits in given Paulis. Fusing two of them instead, one from each
+    // block, with those Paulis as the failure basis costs nothing without loss: a failure reads
+    // what the plan wanted, and a success may add a check. The lookahead scores each such
+    // fusion, and each measurement, by the value expected after its outcomes, where a state is
+    // worth what its best plan reaches when finished with fusions like these.
+
+    // The qubit of block B to fuse with a, among those in `candidates`, or N for none.
+    size_t mate(size_t a, uint64_t candidates) const {
+        if (method == Method::BellFixedPair) {
+            for (const auto &pr : pairs) {
+                if (pr.first == a) return (candidates >> pr.second) & 1 ? pr.second : N;
+            }
+            return N;
+        }
+        if (a + na < N && ((candidates >> (a + na)) & 1)) return a + na;
+        candidates &= block_mask(1);
+        return candidates ? size_t(lowest_bit(candidates)) : N;
+    }
+
+    // The measurement-only plans from s, without repeats.
+    std::vector<std::pair<uint64_t, uint64_t>> measurement_plans(const FusionState &s) const {
+        std::vector<std::pair<uint64_t, uint64_t>> out;
+        for_each_plan(s, nullptr, KeyHash()(key_of(s)), [&](const Plan &p) {
+            const std::pair<uint64_t, uint64_t> v{p.px, p.pz};
+            if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(v);
+        });
+        return out;
+    }
+
+    const Option *option_failing_in(char fa, char fb) const {
+        for (const Option &o : options) {
+            if (o.fa == fa && o.fb == fb) return &o;
+        }
+        return nullptr;
+    }
+
+    // The value of finishing plan (px, pz) if every photon arrives, fusing up to `fusions` pairs of its qubits.
+    double finish_value(FusionState s, uint64_t px, uint64_t pz, int fusions) const {
+        while (true) {
+            const uint64_t pending = (px | pz) & ~s.acted();
+            if (!pending) return recovered(s, 0) && recovered(s, 1) ? flip_value(s) : 0;
+            const size_t i = size_t(lowest_bit(pending));
+            const size_t j = i < na && fusions > 0 ? mate(i, pending) : N;
+            const Option *o = j < N ? option_failing_in(letter_at(px, pz, i), letter_at(px, pz, j)) : nullptr;
+            if (o) {
+                FusionState won = do_fuse(s, i, j, o->basis, o->failure, FusionOutcome::Success, false);
+                FusionState failed = do_fuse(s, i, j, o->basis, o->failure, FusionOutcome::Fail, false);
+                won.history_.clear();
+                failed.history_.clear();
+                return (1 - p_fail - p_erase) * finish_value(std::move(won), px, pz, fusions - 1) +
+                       p_fail * finish_value(std::move(failed), px, pz, fusions - 1);
+            }
+            set_single(s, i, letter_at(px, pz, i));
+        }
+    }
+
+    double estimate(const FusionState &state) const {
+        if (recovered(state, 0) && recovered(state, 1)) return flip_value(state);
+        if (state.pairs_.empty()) return 0;
+        const Key key = key_of(state, true);
+        auto it = estimate_cache.find(key);
+        if (it != estimate_cache.end()) return it->second;
+        if (estimate_cache.size() >= kCacheLimit) estimate_cache.clear();
+        FusionState s = state;
+        s.history_.clear();
+        double best = 0;
+        for (const auto &[px, pz] : measurement_plans(s)) {
+            double arrive = 1;
+            for (uint64_t m = px | pz; m; m &= m - 1) arrive *= eta[size_t(lowest_bit(m))];
+            if (arrive <= best) continue;
+            best = std::max(best, arrive * finish_value(s, px, pz, kMaxLookaheadFusions));
+            best = std::max(best, arrive * finish_value(s, px, pz, 0));
+        }
+        estimate_cache.emplace(key, best);
+        return best;
+    }
+
+    double lookahead(const FusionState &s, const FusionAction &act) const {
+        auto after = [&](FusionOutcome o) { return estimate(apply(s, act, o, false)); };
+        if (!act.is_fusion) {
+            const double t = eta[position(act.block, act.qubit)];
+            return t * after(FusionOutcome::Success) + (t < 1 ? (1 - t) * after(FusionOutcome::Lost) : 0);
+        }
+        const double t = eta[position(0, act.a)] * eta[position(1, act.b)];
+        const double gone = 1 - t + t * p_erase;
+        return t * (1 - p_fail - p_erase) * after(FusionOutcome::Success) + t * p_fail * after(FusionOutcome::Fail) +
+               (gone > 0 ? gone * after(FusionOutcome::Lost) : 0);
+    }
+
+    /* The flip-aware choice, given what the loss-driven policy would do (`usual`; nothing once
+    both parities are known, where the choice is between stopping and adding checks). */
+    std::optional<FusionAction> next_with_checks(FusionState s, const std::optional<FusionAction> &usual) const {
+        s.history_.clear();
+        const uint64_t untouched = all() & ~s.acted();
+        std::optional<FusionAction> best = usual;
+        double best_value = usual ? lookahead(s, *usual) : flip_value(s);
+        bool best_fuses = !usual || usual->is_fusion;
+        auto consider = [&](const FusionAction &act) {
+            const double v = lookahead(s, act);
+            // On a tie, fuse: the lookahead does not see every check a fusion can lead to.
+            if (v > best_value + kGain || (act.is_fusion && !best_fuses && v > best_value - kGain)) {
+                best = act;
+                best_value = std::max(best_value, v);
+                best_fuses = act.is_fusion;
+            }
+        };
+        if (usual) {
+            for (const auto &[px, pz] : measurement_plans(s)) {
+                for (uint64_t m = px | pz; m; m &= m - 1) {
+                    const size_t p = size_t(lowest_bit(m));
+                    consider(FusionAction::measure(block_of(p), vertex(p), letter_at(px, pz, p)));
+                }
+            }
+        }
+        for (uint64_t ma = untouched & block_mask(0); ma; ma &= ma - 1) {
+            const size_t a = size_t(lowest_bit(ma)), b = mate(a, untouched);
+            if (b == N) continue;
+            for (const Option &o : options) consider(fuse_action(a, b, o));
+        }
+        return best;
+    }
+
     std::optional<FusionAction> next_action(const FusionState &s) const {
-        if (recovered(s, 0) && recovered(s, 1)) return std::nullopt;
+        const bool known = recovered(s, 0) && recovered(s, 1);
+        if (known && !flip_aware()) return std::nullopt;
         if (method == Method::Transversal) {
             const uint64_t untouched = all() & ~s.acted();
             for (size_t i = 0; i < pairs.size(); i++) {
@@ -520,12 +865,19 @@ struct FusionModel {
             }
             return std::nullopt;
         }
-        if (!possible(s)) return std::nullopt;
+        if (!known && !possible(s)) return std::nullopt;
         if (method == Method::Optimal) {
             const OptNode &node = optimal(s);
-            if (!node.has_action || node.p <= 0) return std::nullopt;
+            if (!node.has_action || node.value <= 0) return std::nullopt;
             return node.action;
         }
+        const std::optional<FusionAction> usual = known ? std::nullopt : next_by_plan(s);
+        if (!flip_aware() || s.pairs_.empty() || (!known && !usual)) return usual;
+        return next_with_checks(s, usual);
+    }
+
+    // The loss-driven choice of bell_fixed_pair and greedy.
+    std::optional<FusionAction> next_by_plan(const FusionState &s) const {
         const Plan &plan = best_plan(s);
         if (!plan.found) return std::nullopt;
         if (plan.extra) {
@@ -546,21 +898,21 @@ struct FusionModel {
     // ----- Optimal policy -----
 
     const OptNode &optimal(const FusionState &s) const {
-        const Key key = key_of(s);
+        const Key key = key_of(s, flip_aware());
         auto it = opt_cache.find(key);
         if (it != opt_cache.end()) return it->second;
         OptNode node;
-        if (recovered(s, 0) && recovered(s, 1)) {
-            node.p = 1;
-        } else if (possible(s)) {
+        const bool known = recovered(s, 0) && recovered(s, 1);
+        if (known) node.value = flip_aware() ? flip_value(s) : 1;
+        if (known ? flip_aware() : possible(s)) {
             const uint64_t untouched = all() & ~s.acted();
             for (uint64_t m = untouched; m; m &= m - 1) {
                 const size_t p = size_t(lowest_bit(m));
                 for (char pauli : {'X', 'Y', 'Z'}) {
-                    const double v = eta[p] * optimal(do_measure(s, p, pauli, true)).p +
-                                     (1 - eta[p]) * optimal(do_measure(s, p, pauli, false)).p;
-                    if (v > node.p + kTie) {
-                        node.p = v;
+                    const double v = eta[p] * optimal(do_measure(s, p, pauli, true)).value +
+                                     (1 - eta[p]) * optimal(do_measure(s, p, pauli, false)).value;
+                    if (v > node.value + kTie) {
+                        node.value = v;
                         node.has_action = true;
                         node.action = FusionAction::measure(block_of(p), vertex(p), pauli);
                     }
@@ -573,13 +925,13 @@ struct FusionModel {
                     const double t = eta[a] * eta[b];
                     const double gone = optimal(do_fuse(s, a, b, options[0].basis, options[0].failure,
                                                         FusionOutcome::Lost, false))
-                                            .p;
+                                            .value;
                     for (const Option &o : options) {
                         const double v = (1 - t + t * p_erase) * gone +
-                                         t * p_fail * optimal(do_fuse(s, a, b, o.basis, o.failure, FusionOutcome::Fail, false)).p +
-                                         t * ps * optimal(do_fuse(s, a, b, o.basis, o.failure, FusionOutcome::Success, false)).p;
-                        if (v > node.p + kTie) {
-                            node.p = v;
+                                         t * p_fail * optimal(do_fuse(s, a, b, o.basis, o.failure, FusionOutcome::Fail, false)).value +
+                                         t * ps * optimal(do_fuse(s, a, b, o.basis, o.failure, FusionOutcome::Success, false)).value;
+                        if (v > node.value + kTie) {
+                            node.value = v;
                             node.has_action = true;
                             node.action = fuse_action(a, b, o);
                         }
@@ -601,17 +953,19 @@ struct FusionModel {
             throw std::invalid_argument("The transversal search over " + std::to_string(k) + "^" + std::to_string(m) +
                                         " failure-basis choices is too large; pass fewer bases or pairs.");
         }
-        // Per pair, a status: 0 gone, 1 + j success with pairing j, 1 + #sigmas + o failure with option o.
-        const size_t S = 1 + sigmas.size() + k;
+        // Per pair, a status: 0 gone, 1 + j success with pairing j (or, when flip-aware, with option j),
+        // 1 + J + o failure with option o.
+        const size_t J = flip_aware() ? k : sigmas.size();
+        const size_t S = 1 + J + k;
         std::vector<size_t> success_status(k), fail_status(k);
         for (size_t o = 0; o < k; o++) {
             const size_t j = size_t(std::find(sigmas.begin(), sigmas.end(), options[o].sigma) - sigmas.begin());
-            success_status[o] = 1 + j;
-            fail_status[o] = 1 + sigmas.size() + o;
+            success_status[o] = 1 + (flip_aware() ? o : j);
+            fail_status[o] = 1 + J + o;
         }
         size_t table_size = 1;
         for (size_t i = 0; i < m; i++) table_size *= S;
-        std::vector<uint8_t> table(table_size);
+        std::vector<double> table(table_size);
         std::vector<size_t> digit(m, 0);
         for (size_t idx = 0; idx < table_size; idx++) {
             FusionState s;
@@ -620,16 +974,22 @@ struct FusionModel {
                 const uint64_t bits = (uint64_t(1) << pa) | (uint64_t(1) << pb);
                 if (d == 0) {
                     s.lost_ |= bits;
-                } else if (d <= sigmas.size()) {
+                } else if (d <= J) {
                     s.fused_ |= bits;
-                    s.pairs_.push_back({uint8_t(pa), uint8_t(pb), sigma_basis[d - 1], 'P', false});
+                    if (flip_aware()) {
+                        s.pairs_.push_back(
+                            {uint8_t(pa), uint8_t(pb), options[d - 1].basis, options[d - 1].failure, false});
+                    } else {
+                        s.pairs_.push_back({uint8_t(pa), uint8_t(pb), sigma_basis[d - 1], 'P', false});
+                    }
                 } else {
-                    const Option &o = options[d - 1 - sigmas.size()];
+                    const Option &o = options[d - 1 - J];
                     set_single(s, pa, o.fa);
                     set_single(s, pb, o.fb);
                 }
             }
-            table[idx] = recovered(s, 0) && recovered(s, 1);
+            const bool known = recovered(s, 0) && recovered(s, 1);
+            table[idx] = !known ? 0 : flip_aware() ? flip_value(s) : 1;
             for (size_t i = m; i-- > 0;) {  // the first pair is the most significant digit
                 if (++digit[i] < S) break;
                 digit[i] = 0;
@@ -642,7 +1002,7 @@ struct FusionModel {
         double best = -1;
         std::function<double(size_t, size_t, double)> walk = [&](size_t i, size_t idx, double prob) -> double {
             if (prob == 0) return 0;
-            if (i == m) return table[idx] ? prob : 0;
+            if (i == m) return prob * table[idx];
             const size_t o = choice[i];
             return walk(i + 1, idx * S, prob * (1 - t[i] + t[i] * p_erase)) +
                    walk(i + 1, idx * S + fail_status[o], prob * (t[i] * p_fail)) +
@@ -666,28 +1026,9 @@ struct FusionModel {
 
     // ----- Exact probabilities -----
 
-    // The probability that no flip makes either parity wrong, given success.
-    double correct_given_success(const FusionState &s) const {
-        const double ps = 1 - p_fail - p_erase;
-        const double q = ps > 0 ? p_flip / ps : 0;
-        if (q == 0) return 1;
-        const uint64_t cx = *solution(s, 0), cz = *solution(s, 1);
-        double dp[4] = {1, 0, 0, 0};
-        for (const FusionState::Pair &pr : s.pairs_) {
-            const unsigned flip = unsigned(uses_flippable(0, cx, pr)) | unsigned(uses_flippable(1, cz, pr)) << 1;
-            double nd[4] = {0, 0, 0, 0};
-            for (unsigned st = 0; st < 4; st++) {
-                nd[st] += dp[st] * (1 - q);
-                nd[st ^ flip] += dp[st] * q;
-            }
-            std::copy(nd, nd + 4, dp);
-        }
-        return dp[0];
-    }
-
     FusionDecoder::Probabilities evaluate(const FusionState &s, const std::vector<double> &tr,
                                           std::unordered_map<Key, FusionDecoder::Probabilities, KeyHash> &memo) const {
-        const Key key = key_of(s);
+        const Key key = key_of(s, p_flip > 0);
         auto it = memo.find(key);
         if (it != memo.end()) return it->second;
         FusionDecoder::Probabilities r;
@@ -697,13 +1038,16 @@ struct FusionModel {
             r.zz = recovered(s, 1);
             if (r.xx && r.zz) {
                 r.success = 1;
-                r.correct = correct_given_success(s);
+                const FlipOdds o = flip_odds(s);
+                r.correct = o.correct;
+                r.wrong = o.wrong;
             }
         } else {
             auto add = [&](double w, const FusionDecoder::Probabilities &c) {
                 if (w == 0) return;
                 r.success += w * c.success;
                 r.correct += w * c.correct;
+                r.wrong += w * c.wrong;
                 r.xx += w * c.xx;
                 r.zz += w * c.zz;
             };
@@ -739,15 +1083,19 @@ bool FusionState::success() const { return xx_recovered() && zz_recovered(); }
 bool FusionState::xx_recovered() const { return model(m_).recovered(*this, 0); }
 bool FusionState::zz_recovered() const { return model(m_).recovered(*this, 1); }
 bool FusionState::possible() const { return model(m_).possible(*this); }
-bool FusionState::terminal() const { return success() || !possible(); }
+bool FusionState::terminal() const {
+    const FusionModel &m = model(m_);
+    // More fusions and measurements after success can still add checks.
+    if (success()) return !m.flip_aware() || !(m.all() & ~acted());
+    return !possible();
+}
 
 FusionState::Key FusionState::key() const {
     Key k{lost_, sx_, sz_, {}};
     for (const Pair &p : pairs_) {
-        // The parity that a flip made wrong, as the two-qubit Pauli's bits.
-        const FusionBasis &b = p.basis;
-        const unsigned wrong = !p.flipped ? 0 : p.failure == 'P' ? pair_vector(b.qa, b.qb) : pair_vector(b.pa, b.pb);
-        k.pairs.push_back({int(p.a), int(p.b), FusionModel::sigma_of(b), int(wrong)});
+        const char failure = p.failure == 'P' ? p.basis.pa : p.basis.qa;
+        k.pairs.push_back(
+            {int(p.a), int(p.b), FusionModel::sigma_of(p.basis), pauli_index(failure), int(p.flipped)});
     }
     std::sort(k.pairs.begin(), k.pairs.end());
     return k;
@@ -801,6 +1149,16 @@ std::vector<std::pair<int, VertexIndex>> FusionState::lost() const {
 }
 
 namespace {
+void require_success(const FusionState &s) {
+    if (!s.success()) throw std::invalid_argument("The logical fusion has not succeeded.");
+}
+
+std::string signed_letters(const PauliRow &row, size_t n) {
+    std::string s = (row.phase & 3) == 2 ? "-" : "+";
+    for (size_t p = 0; p < n; p++) s += row.letter(p);
+    return s;
+}
+
 const char *measure_gate(char p) { return p == 'X' ? "MX" : p == 'Y' ? "MY" : "M"; }
 } // namespace
 
@@ -833,88 +1191,58 @@ Circuit FusionState::circuit(std::optional<uint64_t> offset_b) const {
 
 std::pair<int, int> FusionState::logical_outcomes(const std::vector<int> &results) const {
     const FusionModel &m = model(m_);
-    if (!success()) throw std::invalid_argument("The logical fusion has not succeeded.");
-    int bits[2] = {0, 0};
+    require_success(*this);
+    const FusionModel::FlipModel f = m.flip_model(*this);
+    const unsigned correction = FusionModel::readout(f, m.measured_syndrome(*this, f, results)).correction;
+    int bits[2];
     for (int w = 0; w < 2; w++) {
-        const uint64_t c = *m.solution(*this, w);
-        const PauliRow O = m.ops[w].row(c);
-        PauliRow M(m.N);
-        int bit = 0;
-        size_t r = 0;
-        auto factor = [&](size_t pa, char la, size_t pb, char lb, size_t rec) {
-            if (rec >= results.size()) throw std::invalid_argument("Too few measurement results.");
-            PauliRow f(m.N);
-            if (la != 'I') f.set(pa, la);
-            if (lb != 'I') f.set(pb, lb);
-            M.multiply_by(f);
-            bit ^= results[rec] & 1;
-        };
-        size_t pair_index = 0;
-        for (const FusionEvent &ev : history_) {
-            const FusionAction &a = ev.action;
-            if (a.is_fusion) {
-                const size_t pa = m.position(0, a.a), pb = m.position(1, a.b);
-                if (ev.outcome == FusionOutcome::Success) {
-                    const Pair &pr = pairs_[pair_index++];
-                    const unsigned rv = pair_vector(O.letter(pa), O.letter(pb));
-                    const unsigned uP = pair_vector(pr.basis.pa, pr.basis.pb), uQ = pair_vector(pr.basis.qa, pr.basis.qb);
-                    bool done = false;
-                    for (unsigned alpha = 0; alpha < 2 && !done; alpha++) {
-                        for (unsigned beta = 0; beta < 2 && !done; beta++) {
-                            if (((alpha ? uP : 0) ^ (beta ? uQ : 0)) != rv) continue;
-                            if (alpha) factor(pa, pr.basis.pa, pb, pr.basis.pb, r);
-                            if (beta) factor(pa, pr.basis.qa, pb, pr.basis.qb, r + 1);
-                            done = true;
-                        }
-                    }
-                    if (!done) throw std::logic_error("A fused pair's restriction is outside its span.");
-                    r += 2;
-                } else if (ev.outcome == FusionOutcome::Fail) {
-                    const std::string f = a.failure_paulis();
-                    if (O.letter(pa) != 'I') factor(pa, f[0], pb, 'I', r);
-                    if (O.letter(pb) != 'I') factor(pa, 'I', pb, f[1], r + 1);
-                    r += 2;
-                }
-            } else if (ev.outcome == FusionOutcome::Success) {
-                const size_t p = m.position(a.block, a.qubit);
-                if (O.letter(p) != 'I') factor(p, a.pauli, p, 'I', r);
-                r += 1;
-            }
-        }
-        for (size_t p = 0; p < m.N; p++) {
-            if (O.letter(p) != M.letter(p)) throw std::logic_error("The measured operators do not make up the parity.");
-        }
-        const unsigned dphase = (O.phase - M.phase) & 3;
-        if (dphase & 1) throw std::logic_error("The parity came out anti-Hermitian.");
-        bits[w] = bit ^ int(dphase >> 1);
+        bits[w] = m.read_operator(*this, m.ops[w].row(*m.solution(*this, w)), results) ^ int((correction >> w) & 1);
     }
     return {bits[0], bits[1]};
 }
 
+double FusionState::confidence() const {
+    const FusionModel &m = model(m_);
+    require_success(*this);
+    const FusionModel::FlipModel f = m.flip_model(*this);
+    return FusionModel::readout(f, FusionModel::true_syndrome(*this, f)).confidence;
+}
+
+double FusionState::confidence(const std::vector<int> &results) const {
+    const FusionModel &m = model(m_);
+    require_success(*this);
+    const FusionModel::FlipModel f = m.flip_model(*this);
+    return FusionModel::readout(f, m.measured_syndrome(*this, f, results)).confidence;
+}
+
+bool FusionState::accepted() const {
+    return success() && (!model(m_).flip_aware() || model(m_).accept(confidence()));
+}
+
+std::vector<std::string> FusionState::checks() const {
+    const FusionModel &m = model(m_);
+    require_success(*this);
+    std::vector<std::string> out;
+    for (uint64_t c : m.flip_model(*this).checks) out.push_back(signed_letters(m.stabilizers.row(c), m.N));
+    return out;
+}
+
 std::pair<std::string, std::string> FusionState::logical_operators() const {
     const FusionModel &m = model(m_);
-    if (!success()) throw std::invalid_argument("The logical fusion has not succeeded.");
+    require_success(*this);
     std::string out[2];
-    for (int w = 0; w < 2; w++) {
-        const PauliRow O = m.ops[w].row(*m.solution(*this, w));
-        std::string s = (O.phase & 3) == 2 ? "-" : "+";
-        for (size_t p = 0; p < m.N; p++) s += O.letter(p);
-        out[w] = s;
-    }
+    for (int w = 0; w < 2; w++) out[w] = signed_letters(m.ops[w].row(*m.solution(*this, w)), m.N);
     return {out[0], out[1]};
 }
 
 bool FusionState::logical_error() const {
     const FusionModel &m = model(m_);
-    if (!success()) throw std::invalid_argument("The logical fusion has not succeeded.");
-    const uint64_t cx = *m.solution(*this, 0), cz = *m.solution(*this, 1);
-    bool ex = false, ez = false;
-    for (const Pair &pr : pairs_) {
-        if (!pr.flipped) continue;
-        ex ^= m.uses_flippable(0, cx, pr);
-        ez ^= m.uses_flippable(1, cz, pr);
-    }
-    return ex || ez;
+    require_success(*this);
+    if (std::none_of(pairs_.begin(), pairs_.end(), [](const Pair &p) { return p.flipped; })) return false;
+    const FusionModel::FlipModel f = m.flip_model(*this);
+    unsigned logical = 0;
+    const size_t syndrome = FusionModel::true_syndrome(*this, f, &logical);
+    return FusionModel::readout(f, syndrome).correction != logical;
 }
 
 std::string FusionState::str() const {
@@ -933,7 +1261,10 @@ std::string FusionState::str() const {
 FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, double p_fail, double p_erase,
                              double p_flip, const std::vector<double> &transmission, const std::string &method,
                              const std::vector<std::string> &bases,
-                             const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs) {
+                             const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs, double flip_weight) {
+    if (!(flip_weight >= 0) || flip_weight > 1e12) {
+        throw std::invalid_argument("flip_weight must be a number from 0 to 1e12.");
+    }
     if (code_a.k() != 1 || code_b.k() != 1) {
         throw std::invalid_argument("Fusion decoding needs codes with one logical qubit each.");
     }
@@ -954,6 +1285,7 @@ FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, d
     m->p_fail = p_fail;
     m->p_erase = p_erase;
     m->p_flip = p_flip;
+    m->flip_weight = flip_weight;
     if (!transmission.empty() && transmission.size() != m->N) {
         throw std::invalid_argument("Expected one transmission per code qubit of both codes (" + std::to_string(m->N) +
                                     "), got " + std::to_string(transmission.size()) + ".");
@@ -1045,6 +1377,8 @@ FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, d
     for (const std::string &s : code_b.stabilizers()) gens.push_back(embed(s, m->nb, m->na));
     m->ops[0] = PauliCoset(xx, gens, N);
     m->ops[1] = PauliCoset(zz, gens, N);
+    m->stabilizers = PauliCoset(PauliRow(N), gens, N);
+    m->num_stabilizers = gens.size();
     if (m->method == FusionModel::Method::Transversal) m->choose_transversal();
     m_ = m;
 }
@@ -1054,6 +1388,7 @@ const GraphCode &FusionDecoder::code_b() const { return m_->code_b; }
 double FusionDecoder::p_fail() const { return m_->p_fail; }
 double FusionDecoder::p_erase() const { return m_->p_erase; }
 double FusionDecoder::p_flip() const { return m_->p_flip; }
+double FusionDecoder::flip_weight() const { return m_->flip_weight; }
 const std::string &FusionDecoder::method() const { return m_->method_name; }
 const std::vector<double> &FusionDecoder::transmission() const { return m_->eta_given; }
 
@@ -1170,7 +1505,7 @@ std::vector<uint8_t> FusionDecoder::sample_shots(const std::vector<double> &tran
     std::vector<uint8_t> out(shots);
     for (size_t i = 0; i < shots; i++) {
         const FusionState s = sample(transmission, shot_seed(seed, first_shot + i));
-        out[i] = s.success() ? (s.logical_error() ? 2 : 1) : 0;
+        out[i] = !s.success() ? 0 : !s.accepted() ? 3 : s.logical_error() ? 2 : 1;
     }
     return out;
 }
