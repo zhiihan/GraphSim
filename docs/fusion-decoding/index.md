@@ -10,9 +10,10 @@ and reproduces their Fig. 9b.
 ## Fusions and their outcomes
 
 A physical fusion of qubit `a` of code A with qubit `b` of code B measures two
-parities, P_a P_b and Q_a Q_b. With a local Clifford on each side before the
-fusion, (P_a, Q_a) and (P_b, Q_b) can be any ordered pair of different Paulis,
-so there are 36 bases, named `"PaPb/QaQb"`:
+parities, $P_a P_b$ and $Q_a Q_b$. With a local Clifford on each side before the
+fusion, $(P_a, Q_a)$ and $(P_b, Q_b)$ can be any ordered pair of different
+Paulis, $P, Q \in \{X, Y, Z\}$, so there are $6 \times 6 = 36$ bases, named
+`"PaPb/QaQb"`:
 
 ```python
 >>> import graphsim
@@ -27,26 +28,26 @@ Each attempt whose photons both arrive
 
 - succeeds and reads both parities,
 - fails (probability `p_fail`) and reads, on each qubit separately, the
-  failure basis chosen before the attempt: P_a and P_b (`'P'`) or Q_a and Q_b
-  (`'Q'`); the other parity is lost,
+  failure basis chosen before the attempt: $P_a$ and $P_b$ (`'P'`) or $Q_a$ and
+  $Q_b$ (`'Q'`); the other parity is lost,
 - is erased (`p_erase`): nothing is learned,
 - or flips (`p_flip`): both parities are read, but the one the failure basis
-  does not read is wrong. Failure in Z (reading Z_a and Z_b) leaves only XX
-  able to flip, failure in X only ZZ.
+  does not read is wrong. Failure in $Z$ (reading $Z_a$ and $Z_b$) leaves only
+  $X_a X_b$ able to flip, failure in $X$ only $Z_a Z_b$.
 
 If either photon is lost, both qubits are gone. A single-qubit measurement
 either succeeds or finds its qubit lost.
 
 ## When the logical fusion has succeeded
 
-The logical parity X_a X_b (or Z_a Z_b) is known once the parity times some
+The logical parity $X_a X_b$ (or $Z_a Z_b$) is known once the parity times some
 stabilizer of the two codes is a product of what was measured. On a qubit
-measured in P that operator must be I or P, on a lost or untouched qubit I, and
-on a fused pair it must lie in span{P_a P_b, Q_a Q_b}. Each condition is one or
-two linear equations over GF(2) on the coefficients of the stabilizer, so the
-question is a Gaussian elimination, as for {doc}`loss decoding
-<../loss-decoding/methods>`. The logical fusion succeeds when both parities are
-known.
+measured in $P$ that operator must be $I$ or $P$, on a lost or untouched qubit
+$I$, and on a fused pair it must lie in $\mathrm{span}\{P_a P_b, Q_a Q_b\}$. Each
+condition is one or two linear equations over $\mathrm{GF}(2)$ on the
+coefficients of the stabilizer, so the question is a Gaussian elimination, as
+for {doc}`loss decoding <../loss-decoding/methods>`. The logical fusion succeeds
+when both parities are known.
 
 ## Stepping a decoding
 
@@ -89,11 +90,11 @@ action, one per distinct pairing and failure for each pair of untouched qubits.
 
 ## Methods
 
-- `"bell_fixed_pair"` is Bell et al.'s adaptive fusion: only qubit i of A is fused
-  with qubit i of B (or the given `pairs`), in XX/ZZ, with failure in X, Y or Z.
-  It looks for the cheapest way to finish, one more fusion plus single-qubit
-  measurements, fuses first and measures the rest, and plans again after every
-  loss or failure.
+- `"bell_fixed_pair"` is Bell et al.'s adaptive fusion: only qubit $i$ of A is
+  fused with qubit $i$ of B (or the given `pairs`), in $XX/ZZ$, with failure in
+  $X$, $Y$ or $Z$. It looks for the cheapest way to finish, one more fusion plus
+  single-qubit measurements, fuses first and measures the rest, and plans again
+  after every loss or failure.
 - `"greedy"` searches every pair and every allowed basis, and ranks plans by the
   probability that they complete at the decoder's `transmission`.
 - `"transversal"` is Bell et al.'s non-adaptive fusion: every pair is fused, with
@@ -104,8 +105,8 @@ action, one per distinct pairing and failure for each pair of untouched qubits.
   two codes together; restrict `bases` to keep it fast.
 
 `bases` restricts the fusion bases (default: all 36 for greedy and optimal,
-`["XX/ZZ", "YY/XX"]` for the other two, which lets a failure read X, Y or Z on
-both qubits).
+`["XX/ZZ", "YY/XX"]` for the other two, which lets a failure read $X$, $Y$ or
+$Z$ on both qubits).
 
 ```python
 >>> dec.success_probability(0.9)  # exact, by walking the decision tree
@@ -139,10 +140,10 @@ reads a parity from contains an odd number of flipped parities.
 ## Reproducing Bell et al. Fig. 9b
 
 `benchmarks/fusion_bell_fig9b.py` fuses two copies of each graph code of their
-Fig. 5(d) (n = 4 to 9 code qubits) with 50% fusions, where a fusion needs both
-photons. Solid lines are `bell_fixed_pair`, dashed lines `transversal`
-(re-optimized at every loss rate), and the dotted line is the best boosted fusion.
-The adaptive curves agree with the published figure to within 0.02 at every
-point checked (0.836 against their 0.84 for n = 9 at 10% loss).
+Fig. 5(d) ($n = 4$ to $9$ code qubits) with $50\%$ fusions, where a fusion needs
+both photons. Solid lines are `bell_fixed_pair`, dashed lines `transversal`
+(re-optimized at every loss rate), and the dotted line is the best boosted
+fusion. The adaptive curves agree with the published figure to within $0.02$ at
+every point checked ($0.836$ against their $0.84$ for $n = 9$ at $10\%$ loss).
 
 ![Logical fusion success probability against physical loss, for n = 4 to 9](../images/fusion-decoding/fusion_fig9b.png)
