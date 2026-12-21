@@ -1,4 +1,4 @@
-# Sampling
+# Circuit Sampling 
 
 Run a circuit many times, fast, and collect logical error rates with sinter.
 
