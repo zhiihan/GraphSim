@@ -1,6 +1,6 @@
 # LossDecoder in JavaScript
 
-The WebAssembly module has [`LossDecoder`](/loss-decoding/index.md) with method `"register"` only. The
+The WebAssembly module has [`LossDecoder`](/loss-decoding/index.md) with method `"greedy"` only. The
 calls that walk the whole decision tree (`success_probability`,
 `success_polynomial`, `outcome_counts`, `break_even_loss`) and the ones only
 `"enumerate"` has (`logical_operators`, `strategies`) are left out. Results

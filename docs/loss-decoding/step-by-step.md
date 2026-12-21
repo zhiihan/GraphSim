@@ -156,10 +156,10 @@ measurements can fail after two losses:
 
 `loss_distance` follows the decision tree along every path with at most $t$
 losses, for $t = 0, 1, \ldots$, so it costs about $n^t$ decodings. That is cheap
-when the answer is small, even for a large code with `method="register"`.
+when the answer is small, even for a large code with `method="greedy"`.
 `max_losses` stops the search early: the call returns `None` once it knows the
 decoder survives every pattern of that many losses.
 
 ## Where next
 
-- [Choosing a method](/loss-decoding/methods.md): enumerate, register or optimal.
+- [Choosing a method](/loss-decoding/methods.md): enumerate, greedy or optimal.

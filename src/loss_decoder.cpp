@@ -93,12 +93,12 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
     : code_(code), basis_(basis), logical_(logical), transmission_(transmission) {
     if (method == "enumerate") {
         method_ = Method::Enumerate;
-    } else if (method == "register") {
-        method_ = Method::Register;
+    } else if (method == "greedy" || method == "register") {  // "register": the old name
+        method_ = Method::Greedy;
     } else if (method == "optimal") {
         method_ = Method::Optimal;
     } else {
-        throw std::invalid_argument("The method must be 'enumerate', 'register' or 'optimal', not '" + method + "'.");
+        throw std::invalid_argument("The method must be 'enumerate', 'greedy' or 'optimal', not '" + method + "'.");
     }
     if (basis != "X" && basis != "Y" && basis != "Z" && basis != "arbitrary") {
         throw std::invalid_argument("The basis must be 'X', 'Y', 'Z' or 'arbitrary', not '" + basis + "'.");
@@ -212,7 +212,7 @@ void LossDecoder::choose_policy() {
 std::string LossDecoder::method() const {
     switch (method_) {
     case Method::Enumerate: return "enumerate";
-    case Method::Register: return "register";
+    case Method::Greedy: return "greedy";
     case Method::Optimal: return "optimal";
     }
     return "";

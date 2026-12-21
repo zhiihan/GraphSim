@@ -7,7 +7,7 @@ implementation is [LTdecode](https://github.com/tomjbell/LTdecode)). It is
 written in C++. By default it enumerates every logical operator, which costs
 time exponential in the number of code qubits (see
 [Notes and limits](/reference/loss-decoder-notes.md)): 7 code qubits take milliseconds.
-`method="register"` decodes larger codes without enumerating, and
+`method="greedy"` decodes larger codes without enumerating, and
 `method="optimal"` gives the best possible policy for small ones (see
 [Choosing a method](/loss-decoding/methods.md)). It continues [Graph codes](/codes/graph-codes.md), which builds the codes
 used here.

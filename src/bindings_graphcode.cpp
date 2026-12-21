@@ -131,7 +131,7 @@ void bind_graphcode(py::module_ &m) {
         for a measurement in an arbitrary basis of a code with one logical qubit, by stabilizer
         pathfinding (Algorithm 2). With the default method, 'enumerate', building the decoder
         takes time and memory exponential in the number of code qubits: milliseconds at 7,
-        doubling (or worse) with each qubit added. method='register' needs no enumeration and
+        doubling (or worse) with each qubit added. method='greedy' needs no enumeration and
         method='optimal' is the best possible policy for small codes. Walking the decision tree
         is exponential for every method. The hard limit is 63 code qubits.
 
@@ -272,7 +272,7 @@ void bind_graphcode(py::module_ &m) {
                      const std::string msg = "LossDecoder(method='enumerate') costs 2^n in time and memory, and this code has " +
                                              std::to_string(code.n()) +
                                              " code qubits. Building it may be slow or run out of memory; "
-                                             "method='register' scales polynomially.";
+                                             "method='greedy' scales polynomially.";
                      if (PyErr_WarnEx(PyExc_RuntimeWarning, msg.c_str(), 1) != 0) throw py::error_already_set();
                  }
                  return LossDecoder(code, basis, logical, tr, method);
@@ -295,7 +295,7 @@ void bind_graphcode(py::module_ &m) {
             - 'enumerate' (the default) lists every logical operator or strategy and ranks
               them as the paper does. Building it costs 2^n, so it warns (RuntimeWarning)
               for codes of more than 9 code qubits.
-            - 'register' lists nothing. Whether decoding has succeeded, and for a Pauli
+            - 'greedy' lists nothing. Whether decoding has succeeded, and for a Pauli
               whether it still can, are linear systems over GF(2) in the stabilizer
               generators, solved in polynomial time; the operator to try next comes from a
               seeded heuristic search. It is for codes too large to enumerate (up to 63
@@ -306,7 +306,7 @@ void bind_graphcode(py::module_ &m) {
               (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
               reference to measure the other two against.
         )doc")
-        .def_property_readonly("method", &LossDecoder::method, "'enumerate', 'register' or 'optimal'.")
+        .def_property_readonly("method", &LossDecoder::method, "'enumerate', 'greedy' or 'optimal'.")
         .def_property_readonly("basis", &LossDecoder::basis)
         .def_property_readonly("logical", &LossDecoder::logical)
         .def_property_readonly("code", &LossDecoder::code)
@@ -345,7 +345,7 @@ void bind_graphcode(py::module_ &m) {
             Monte Carlo: decode ``shots`` independent shots and return which succeeded, as a bool array.
 
             Each shot costs one decoding, polynomial in the number of code qubits for
-            method='register', so this estimates the success probability of a code whose
+            method='greedy', so this estimates the success probability of a code whose
             decision tree is too large to walk. The standard error is sqrt(p (1 - p) / shots).
 
             Shot i is ``sample(transmission, seed=LossDecoder.shot_seed(seed, first_shot + i))``,

@@ -4,7 +4,7 @@ The exact numbers in the loss-decoding pages come from walking the decoder's
 whole decision tree, which doubles in size with every code qubit. For a code
 with dozens of qubits, sample instead. Run many shots, each of them one adaptive
 decoding in which every attempted qubit is lost at random. The fraction that
-succeeds estimates the success probability. With `method="register"` a shot
+succeeds estimates the success probability. With `method="greedy"` a shot
 costs polynomial time, so this works up to the decoder's limit of 63 code
 qubits.
 
@@ -24,7 +24,7 @@ Start with the pentagon code, whose exact value is known:
 >>> import math
 
 >>> pentagon = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], input=0)
->>> decoder = graphsim.LossDecoder(pentagon, "Z", method="register")
+>>> decoder = graphsim.LossDecoder(pentagon, "Z", method="greedy")
 >>> eta = 0.8
 >>> ok = decoder.sample_shots(eta, 100_000, seed=1)
 >>> ok.shape, ok.dtype
@@ -44,7 +44,7 @@ one float, or one per code qubit.
 ## A code too large to enumerate
 
 A 60-qubit code has $2^{59}$ logical operators per Pauli, far too many to list.
-The register method never lists them, and a shot takes well under a
+the greedy method never lists them, and a shot takes well under a
 millisecond:
 
 ```python
@@ -53,7 +53,7 @@ millisecond:
 >>> big = graphsim.GraphCode.from_edges(edges, input=0)
 >>> big.n
 60
->>> z = graphsim.LossDecoder(big, "Z", method="register")
+>>> z = graphsim.LossDecoder(big, "Z", method="greedy")
 >>> rate = z.sample_shots(0.9, 2_000, seed=1).mean()
 >>> bool(0.9 < rate <= 1.0)
 True

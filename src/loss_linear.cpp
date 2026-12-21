@@ -1,6 +1,6 @@
 // loss_linear.cpp
 //
-// LossDecoder methods "register" and "optimal": decoding without listing the
+// LossDecoder methods "greedy" and "optimal": decoding without listing the
 // stabilizer group. See loss_decoder.h.
 //
 // Every question the decoder asks is whether some element of a stabilizer
@@ -57,7 +57,7 @@ constexpr size_t kArbitraryOrders = 4;
 // Up to this many code qubits every target is searched with all the orders.
 constexpr size_t kFullScanQubits = 16;
 
-// The most states the register method remembers its answers for, per cache.
+// The most states the greedy method remembers its answers for, per cache.
 constexpr size_t kCacheLimit = size_t(1) << 18;
 
 // Probabilities that differ by less than this are a tie.

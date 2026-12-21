@@ -380,7 +380,7 @@ def methods_figure():
     fig, ax = plt.subplots(figsize=(5.6, 3.8))
     for method, color, ls, label in (
         ("enumerate", BLUE, "-", "enumerate (the paper's ranking)"),
-        ("register", ORANGE, "--", "register"),
+        ("greedy", ORANGE, "--", "greedy"),
         ("optimal", AQUA, ":", "optimal"),
     ):
         ys = []
