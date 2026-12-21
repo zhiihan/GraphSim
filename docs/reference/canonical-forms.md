@@ -58,7 +58,7 @@ graph, but most stabilizer graphs are not canonical.
 
 ## How they are computed
 
-The rewrites only use {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` (local complementation with
+The rewrites only use {py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>` (local complementation with
 compensating VOPs) and pivots, which are three of them: $x, y, x$ on an edge
 $(x, y)$. GraphSim's own VOP tables keep track of every change, so the state is
 exact at each step.
@@ -67,7 +67,7 @@ It is easiest to follow the VOPs up to Pauli operators. The 24 VOPs fall into
 6 classes, $C$ times a Pauli, named $I$, $S$, $H$, $SH$, $HS$ and $HSH$. Up to
 Paulis:
 
-- {py:obj}`invert_neighborhood(v) <graphsim.GraphRegister.invert_neighborhood>` multiplies $v$'s VOP by $HSH$, and each neighbor's
+- {py:obj}`lc_rewrite(v) <graphsim.GraphRegister.lc_rewrite>` multiplies $v$'s VOP by $HSH$, and each neighbor's
   by $S$;
 - a pivot on $(x, y)$ multiplies the VOPs of $x$ and $y$ by $H$, and leaves
   the rest.
@@ -111,14 +111,14 @@ does not use them; its gates work as before.
 `tests/test_canonical_form.py` runs the forms against
 [Stim](https://github.com/quantumlib/Stim). Random circuits are drawn with
 [Hypothesis](https://hypothesis.readthedocs.io/): single-qubit Cliffords, CZ,
-CX, {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` and $X$, $Y$ and $Z$ measurements, run in GraphSim and in a
+CX, {py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>` and $X$, $Y$ and $Z$ measurements, run in GraphSim and in a
 Stim `TableauSimulator` side by side, as in `tests/test_compare_stim.py`.
 
 | Test | Checks |
 | --- | --- |
 | `test_forms_keep_the_state` | On random circuits of up to 12 qubits, {py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>` and {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` are in their forms and hold Stim's state, and {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` equals Stim's exactly |
 | `test_forms_keep_the_state_large` | The same on 30 to 60 qubits and 500 to 1500 operations |
-| `test_canonical_form_is_unique` | Random {py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` rewrites (same state, other graph) give the same canonical form |
+| `test_canonical_form_is_unique` | Random {py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>` rewrites (same state, other graph) give the same canonical form |
 | `test_copies_and_idempotent` | {py:obj}`reduced_form() <graphsim.GraphRegister.reduced_form>` and {py:obj}`canonical_form() <graphsim.GraphRegister.canonical_form>` keep the state, and a canonical register stays the same |
 | `test_all_small_states` | Builds every stabilizer state on 1, 2 and 3 qubits (6, 60 and 1080): every canonical form is different, and every {py:obj}`canonical_stabilizers() <graphsim.GraphRegister.canonical_stabilizers>` matches Stim |
 | `test_paper_figure_1` | The canonical state in Fig. 1 of the paper is recognised, and recovered from a rewritten graph |

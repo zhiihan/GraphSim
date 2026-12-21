@@ -662,7 +662,7 @@ int GraphRegister::measure(VertexIndex v, LocCliffOp basis, bool *determined,
 //! Do a neighborhood inversion (i.e. local complementation) about vertex v.
 /* This changes the state's graph representation but not the state itself, as
 the necessary correction to the VOps are applied. */
-void GraphRegister::invert_neighborhood(VertexIndex v) {
+void GraphRegister::lc_rewrite(VertexIndex v) {
 // Invert the neighborhood:
     const vector<VertexIndex> vn = to_vector(vertices[v].neighbors);
     toggle_clique(vn);
@@ -675,7 +675,7 @@ void GraphRegister::invert_neighborhood(VertexIndex v) {
 }
 
 //! Do local complementation about vertex v, only changing the edges (not local Cliffords).
-void GraphRegister::local_complementation(VertexIndex v) {
+void GraphRegister::local_complement(VertexIndex v) {
     toggle_clique(to_vector(vertices[v].neighbors));
 }
 
@@ -703,11 +703,11 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
     for (int pos = strlen(comp) - 1; pos >= 0; pos--) {
         if (comp[pos] == 'U') {
             // A U will vanish if we do an inversion on v
-            invert_neighborhood(v);
+            lc_rewrite(v);
         } else {
             assert(comp[pos] == 'V');
             // For this we need to invert on a neighbor of v
-            invert_neighborhood(vb);
+            lc_rewrite(vb);
         }
     }
     // Now, we should have lco_Id left
@@ -726,7 +726,7 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
 // every neighbor of a qubit whose c is H has a higher index. The canonical
 // form of a state is unique (Theorem III.4).
 //
-// The rewrites only use invert_neighborhood, which keeps the state, so the
+// The rewrites only use lc_rewrite, which keeps the state, so the
 // state is the same before and after. Which vertex is rewritten is always
 // decided by index, so the result does not depend on hash-set order.
 // ---------------------------------------------------------------------------
@@ -778,14 +778,14 @@ multiplied (on the right) by H, and no other VOP changes. This is Theorem III.11
 of arXiv:2109.10210 (Elliott et al.). */
 void GraphRegister::pivot(VertexIndex x, VertexIndex y) {
     assert(vertices[x].neighbors.count(y));
-    invert_neighborhood(x);
-    invert_neighborhood(y);
-    invert_neighborhood(x);
+    lc_rewrite(x);
+    lc_rewrite(y);
+    lc_rewrite(x);
 }
 
 //! Rewrite the graph until every VOP is in the coset of I, S or H and no edge
 //! joins two vertices in the coset of H.
-/* Up to Paulis, invert_neighborhood(v) multiplies v's VOP by HSH and each
+/* Up to Paulis, lc_rewrite(v) multiplies v's VOP by HSH and each
 neighbor's by S. A pivot on (x, y) multiplies x's and y's by H. */
 void GraphRegister::reduce_cosets() {
     const VertexIndex n = vertices.size();
@@ -798,7 +798,7 @@ void GraphRegister::reduce_cosets() {
         for (VertexIndex v = 0; v < n; v++) {
             int c = coset(vertices[v]);
             if (c == CO_HS || c == CO_HSH) {
-                invert_neighborhood(v);
+                lc_rewrite(v);
                 changed = true;
             }
         }
@@ -825,7 +825,7 @@ void GraphRegister::reduce_cosets() {
             if (found) {
                 pivot(v, y);
             } else {
-                invert_neighborhood(v);
+                lc_rewrite(v);
             }
         }
     }
@@ -918,7 +918,7 @@ GraphRegister GraphRegister::canonical_form() const {
             }
             if (!found) continue;
             assert(coset(out.vertices[y]) == CO_I || coset(out.vertices[y]) == CO_S);
-            if (coset(out.vertices[y]) == CO_S) out.invert_neighborhood(x);
+            if (coset(out.vertices[y]) == CO_S) out.lc_rewrite(x);
             out.pivot(x, y);
             changed = true;
         }

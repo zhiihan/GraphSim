@@ -71,10 +71,10 @@ the outcome, that is what comes back.
 The rewrite that does the work is *local complementation*: at a vertex $v$, toggle
 every edge between two neighbors of $v$. On its own it changes the state; with
 the right Cliffords on $v$ and its neighbors, it doesn't.
-{py:obj}`invert_neighborhood() <graphsim.GraphRegister.invert_neighborhood>` is
+{py:obj}`lc_rewrite() <graphsim.GraphRegister.lc_rewrite>` is
 that compensated version:
 
-![A star graph and the same state after invert_neighborhood(0), drawn with its vertex operators](/images/graphregister/local-complementation.png)
+![A star graph and the same state after lc_rewrite(0), drawn with its vertex operators](/images/graphregister/local-complementation.png)
 
 It is why one state has many descriptions, and why [canonical forms](/states/canonical.md)
 are needed to compare them. All graphs one local complementation apart are in

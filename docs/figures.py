@@ -92,7 +92,7 @@ def measurement_figure():
     save(fig, "graphregister/measurement-yx.png")
 
 
-def local_complementation_figure():
+def local_complement_figure():
     """The same state drawn as two graphs: local complementation with VOPs."""
     fig, axes = plt.subplots(1, 2, figsize=(6, 3))
     pos = [(0.0, 0.0), (0.0, -1.0), (-0.87, 0.5), (0.87, 0.5)]
@@ -103,8 +103,8 @@ def local_complementation_figure():
         reg.CZ(0, leaf)
     draw_graph(axes[0], reg, "star graph", positions=pos)
     other = reg.copy()
-    other.invert_neighborhood(0)
-    draw_graph(axes[1], other, "after invert_neighborhood(0)", positions=pos)
+    other.lc_rewrite(0)
+    draw_graph(axes[1], other, "after lc_rewrite(0)", positions=pos)
     assert reg.canonical_key() == other.canonical_key()
     save(fig, "graphregister/local-complementation.png")
 
@@ -115,12 +115,12 @@ def canonical_figure():
     reg = circuit.simulate_shot(seed=0).register
     canon = reg.canonical_form()
     other = reg.copy()
-    other.invert_neighborhood(1)
+    other.lc_rewrite(1)
     assert other.canonical_key() == reg.canonical_key()
     fig, axes = plt.subplots(1, 3, figsize=(9, 3))
     pos = circle(4, start=-135)
     draw_graph(axes[0], reg, "as simulated", positions=pos)
-    draw_graph(axes[1], other, "after invert_neighborhood(1)", positions=pos)
+    draw_graph(axes[1], other, "after lc_rewrite(1)", positions=pos)
     draw_graph(axes[2], canon, "canonical_form()", positions=pos)
     save(fig, "canonical/same-state.png")
 
@@ -327,8 +327,8 @@ def loss_figure():
     for v in range(5):
         reg.CZ(v, (v + 1) % 5)
     code = graphsim.GraphCode(reg, inputs=[0])
-    pauli = graphsim.LossDecoder(code, "Z")
-    arbitrary = graphsim.LossDecoder(code, "arbitrary")
+    pauli = graphsim.LossDecoder(code, "Z", method="enumerate")
+    arbitrary = graphsim.LossDecoder(code, "arbitrary", method="enumerate")
     loss = np.linspace(0, 1, 201)
     eta = 1 - loss
     fig, ax = plt.subplots(figsize=(5.6, 3.8))
@@ -441,7 +441,7 @@ def noise_figure():
 if __name__ == "__main__":
     measurement_figure()
     modes_figure()
-    local_complementation_figure()
+    local_complement_figure()
     canonical_figure()
     code_figure()
     lc_class_figure()

@@ -35,12 +35,12 @@
 //
 // Three methods choose the measurements:
 //
-//  - "enumerate" (the default) lists every logical operator or strategy and
+//  - "enumerate" lists every logical operator or strategy and
 //    ranks them as the paper does. Building it takes time and memory 2^n: a
 //    few milliseconds at 7 code qubits, doubling with every qubit (the
 //    arbitrary basis grows faster still).
 //
-//  - "greedy" lists nothing. Whether decoding has succeeded, and for a
+//  - "greedy" (the default) lists nothing. Whether decoding has succeeded, and for a
 //    Pauli whether it still can, are linear systems over GF(2) in the
 //    stabilizer generators (of the code, or for the arbitrary basis of the
 //    register with its input), solved by elimination in O(n^2) word
@@ -81,6 +81,7 @@
 #include <utility>
 #include <vector>
 
+#include "gf2.h"
 #include "graphcode.h"
 
 namespace graphsim {
@@ -129,20 +130,7 @@ struct LossDecoding {
     std::vector<size_t> measured_positions;
 };
 
-/*! A decoding run on a register (LossDecoder::run): the decoding, the
-outcome of every attempt and the result of every successful measurement. Pass
-it back to run to carry on from where it stopped. */
-struct LossRun {
-    LossDecoding decoding;
-    std::vector<bool> outcomes;  //!< one per attempt: whether its qubit was there
-    /*! One per entry of decoding.measured: the measurement result as a bit (0
-    for +1), or -1 for the target of an arbitrary-basis measurement, which run
-    leaves unmeasured. */
-    std::vector<int> results;
-    Circuit circuit;  //!< the measurements run performed, in order (lost qubits are not measured)
-    //! Pauli bases, on success: the value of the logical measurement as a bit (0 for +1).
-    std::optional<int> logical_outcome;
-};
+struct LossRun;
 
 class LossDecoder {
   public:
@@ -168,12 +156,13 @@ class LossDecoder {
     the paper's when they tie (as they do for a uniform transmission). Without
     a transmission the choices are the paper's.
 
-    `method` is "enumerate" (above), "greedy" (no enumeration; the
+    `method` is "greedy" (the default: no enumeration; the
     transmission, if given, ranks its choices and the least reliable qubit of
-    an operator is tried first) or "optimal" (the best adaptive policy at
-    `transmission`, which it needs; at most kMaxOptimalQubits code qubits). */
+    an operator is tried first), "enumerate" (the paper's policy, above) or
+    "optimal" (the best adaptive policy at `transmission`, which it needs; at
+    most kMaxOptimalQubits code qubits). */
     LossDecoder(const GraphCode &code, const std::string &basis, size_t logical = 0,
-                const std::vector<double> &transmission = {}, const std::string &method = "enumerate");
+                const std::vector<double> &transmission = {}, const std::string &method = "greedy");
 
     const std::string &basis() const { return basis_; }
     size_t logical() const { return logical_; }
@@ -327,18 +316,8 @@ class LossDecoder {
         std::vector<uint64_t> colx, colz;
         Bits at(uint64_t c) const;
     };
-    //! Linear equations over GF(2) on the coefficients, in reduced row echelon form.
-    struct Affine {
-        struct Row {
-            uint64_t c, pivot;
-            bool rhs;
-        };
-        std::vector<Row> rows;
-        //! Add the equation c . coefficients = rhs. False, leaving it unchanged, if it contradicts the others.
-        bool add(uint64_t c, bool rhs);
-        //! One solution: the free coefficients set to 0.
-        uint64_t solution() const;
-    };
+    //! Linear equations over GF(2) on the coefficients (gf2.h).
+    using Affine = gf2::Affine;
     /* Constrain position q: 'I' identity, 'X'/'Y'/'Z' exactly that letter,
     'x'/'y'/'z' the identity or that letter. False if no solution is left. */
     static bool constrain(Affine &a, const LinearSpace &sp, size_t q, char what);
@@ -539,6 +518,14 @@ class LossDecoder::State {
     std::optional<std::string> logical_operator() const;
     //! Arbitrary basis, on success: a strategy that is complete.
     std::optional<LossStrategy> strategy() const;
+    /*! The measurements so far as a circuit: MX, MY or M for each Pauli
+    attempt whose qubit arrived, in order, on the code qubits' vertices.
+    Lost qubits and arbitrary-basis attempts are not in it. Valid Stim. */
+    Circuit circuit() const;
+    /*! Pauli, on success: the value of the logical measurement as a bit (0
+    for eigenvalue +1), from the result bits of circuit()'s measurements, in
+    order. */
+    int logical_outcome(const std::vector<int> &results) const;
     std::string str() const;
 
     //! Keeps the decoder alive, for the Python bindings.
@@ -560,6 +547,23 @@ class LossDecoder::State {
         Memory mem;
     };
     mutable std::optional<Proposal> proposal_;
+};
+
+/*! A decoding run on a register (LossDecoder::run): the decoding, the
+outcome of every attempt and the result of every successful measurement. Pass
+it back to run to carry on from where it stopped. */
+struct LossRun {
+    LossDecoding decoding;
+    std::vector<bool> outcomes;  //!< one per attempt: whether its qubit was there
+    /*! One per entry of decoding.measured: the measurement result as a bit (0
+    for +1), or -1 for the target of an arbitrary-basis measurement, which run
+    leaves unmeasured. */
+    std::vector<int> results;
+    Circuit circuit;  //!< the measurements run performed, in order (lost qubits are not measured)
+    //! Pauli bases, on success: the value of the logical measurement as a bit (0 for +1).
+    std::optional<int> logical_outcome;
+    //! Where the decoding has got to, to step on from (with the decoder's policy or any other).
+    LossDecoder::State state;
 };
 
 } // namespace graphsim

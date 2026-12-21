@@ -118,7 +118,7 @@ def test_canonical_form_is_unique(case, rnd):
     gr, _ = run_both(n, ops)
     other = gr.copy()
     for _ in range(rnd.randint(0, 3 * n)):
-        other.invert_neighborhood(rnd.randrange(n))
+        other.lc_rewrite(rnd.randrange(n))
     assert other.canonical_key() == gr.canonical_key()
     assert other.canonical_form().vop_list() == gr.canonical_form().vop_list()
     assert edges(other.canonical_form()) == edges(gr.canonical_form())
@@ -217,7 +217,7 @@ def test_paper_figure_1():
     # The same state, built another way, gets the same form.
     other = gr.copy()
     for v in [2, 0, 5, 3, 6, 1]:
-        other.invert_neighborhood(v)
+        other.lc_rewrite(v)
     assert not other.is_canonical()
     other = other.canonical_form()
     assert (other.vop_list(), edges(other)) == before

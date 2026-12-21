@@ -134,7 +134,7 @@ def test_large_register_after_random_local_operations():
     )
     b = a.copy()
     for _ in range(40):
-        b.local_complementation(rng.randrange(n))
+        b.local_complement(rng.randrange(n))
         getattr(b, rng.choice("HSXZ"))(rng.randrange(n))
     ops = a.lc_operation(b)
     assert ops is not None
@@ -154,9 +154,9 @@ def follow(reg, seq, keep_state):
     out = reg.copy()
     for v in seq:
         if keep_state:
-            out.invert_neighborhood(v)
+            out.lc_rewrite(v)
         else:
-            out.local_complementation(v)
+            out.local_complement(v)
     return out
 
 
@@ -188,7 +188,7 @@ def test_lc_sequence_random(n):
         seq = a.lc_sequence(b)
         assert seq is not None and len(seq) <= 2 * n
         assert edges_of(follow(a, seq, False)) == h
-        # invert_neighborhood keeps the state; the rest is local Cliffords.
+        # lc_rewrite keeps the state; the rest is local Cliffords.
         kept = follow(a, seq, True)
         assert kept.canonical_key() == a.canonical_key()
         assert edges_of(kept) == h

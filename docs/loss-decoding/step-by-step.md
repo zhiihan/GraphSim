@@ -15,8 +15,8 @@ at its own rate, and separates the code distance from the loss distance.
 ...     reg.CZ(v, (v + 1) % 5)
 ...
 >>> pentagon = graphsim.GraphCode(reg, inputs=[0])
->>> pauli = graphsim.LossDecoder(pentagon, "Z")
->>> arbitrary = graphsim.LossDecoder(pentagon, "arbitrary")
+>>> pauli = graphsim.LossDecoder(pentagon, "Z", method="enumerate")
+>>> arbitrary = graphsim.LossDecoder(pentagon, "arbitrary", method="enumerate")
 ```
 
 ## Decode as qubits are measured
@@ -46,7 +46,7 @@ For a Pauli, `logical_operator` is the operator that was read out and
 outcome bits of the successful measurements into the value of the logical Pauli,
 signs included. For an arbitrary basis, `strategy` is the completed strategy
 (signs and Pauli corrections are not tracked: the decoder decides what to
-measure, not what to apply afterwards). {py:obj}`sample(transmission, seed) <graphsim.LossDecoder.sample>`
+measure, not what to apply afterwards). {py:obj}`sample(transmission, seed=seed) <graphsim.LossDecoder.sample>`
 runs a whole decoding in which each attempt succeeds with the given probability.
 
 `d.next` is a {py:class}`LossDecoder.Attempt <graphsim.LossDecoder.Attempt>`;
@@ -96,10 +96,10 @@ own transmission:
 ...
 >>> five = graphsim.GraphCode(five, inputs=[5])
 >>> eta = [0.5, 0.95, 0.6, 0.95, 0.7]
->>> aware = graphsim.LossDecoder(five, "Z", transmission=eta)
+>>> aware = graphsim.LossDecoder(five, "Z", transmission=eta, method="enumerate")
 >>> aware.policy
 'ranked, least reliable first'
->>> round(graphsim.LossDecoder(five, "Z").success_probability(eta), 4), round(aware.success_probability(), 4)
+>>> round(graphsim.LossDecoder(five, "Z", method="enumerate").success_probability(eta), 4), round(aware.success_probability(), 4)
 (0.6812, 0.8688)
 ```
 
@@ -126,7 +126,7 @@ distance in every basis. One lost qubit never defeats the decoder, but two can:
 ```python
 >>> pentagon.distance()
 2
->>> [graphsim.LossDecoder(pentagon, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
+>>> [graphsim.LossDecoder(pentagon, b, method="enumerate").loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
 [2, 2, 2, 2]
 ```
 
@@ -144,13 +144,13 @@ measurements can fail after two losses:
 ...     star.CZ(0, v)
 ...
 >>> star = graphsim.GraphCode(star, inputs=[0])
->>> star.distance(), [graphsim.LossDecoder(star, b).loss_distance() for b in "XYZ"]
+>>> star.distance(), [graphsim.LossDecoder(star, b, method="enumerate").loss_distance() for b in "XYZ"]
 (1, [4, 1, 1])
 
 >>> five = graphsim.GraphCode.from_edges(
 ...     [(i, (i + 1) % 5) for i in range(5)] + [(5, i) for i in range(5)], input=5
 ... )
->>> five.distance(), [graphsim.LossDecoder(five, b).loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
+>>> five.distance(), [graphsim.LossDecoder(five, b, method="enumerate").loss_distance() for b in ("X", "Y", "Z", "arbitrary")]
 (3, [2, 2, 2, 2])
 ```
 

@@ -34,7 +34,7 @@ measurement results, the logical value and the measurements made, as a
 >>> c += pentagon.encoder_circuit()
 >>> c.append("HERALDED_ERASE", [1], 1.0)              # qubit 1 is lost
 >>> eta = [c.transmission()[q] for q in pentagon.qubits]
->>> z = graphsim.LossDecoder(pentagon, "Z", transmission=eta)
+>>> z = graphsim.LossDecoder(pentagon, "Z", transmission=eta, method="enumerate")
 >>> shot = c.simulate_shot(seed=0)
 >>> r = z.run(shot.register, shot.lost)
 >>> r.success, r.logical_outcome, r.decoding.lost
@@ -46,8 +46,9 @@ MY 3
 
 Qubit 1 was lost, so it was not measured, and the decoder read $\bar Z$
 from $Y_2 Y_3$ instead. To go one
-attempt at a time, call {py:obj}`step <graphsim.LossDecoder.step>` and pass the
-last `Run` back as `resume`. An arbitrary-basis target is not measured: `run`
+attempt at a time, call `run` with `max_attempts=1` and pass the last `Run`
+back as `resume`; its `state` is a [State](/loss-decoding/state.md) to step on
+from with any policy. An arbitrary-basis target is not measured: `run`
 records it as there unless lost and leaves the measurement in the arbitrary
 basis to you.
 

@@ -1,7 +1,7 @@
 # Comparing states with canonical forms
 
 A stabilizer state has many descriptions as a graph plus vertex operators
-(VOPs). Local complementation with compensating VOPs ({py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>`)
+(VOPs). Local complementation with compensating VOPs ({py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>`)
 changes the graph without changing the state, and which description GraphSim
 ends up storing depends on the order of the operations. So two registers can
 hold the same state and look different.
@@ -62,7 +62,7 @@ hold the same state:
 
 ```python
 >>> other = gr.copy()
->>> other.invert_neighborhood(0)  # another graph for the same state
+>>> other.lc_rewrite(0)  # another graph for the same state
 >>> other.adjacency_list() == gr.adjacency_list()
 False
 >>> other.canonical_key() == gr.canonical_key()

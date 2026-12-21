@@ -15,16 +15,10 @@ namespace graphsim {
 
 namespace {
 
-int lowest_bit(uint64_t v) {
-    int i = 0;
-    while (!((v >> i) & 1)) i++;
-    return i;
-}
-
-char letter_at(uint64_t x, uint64_t z, size_t q) {
-    const bool xb = (x >> q) & 1, zb = (z >> q) & 1;
-    return xb ? (zb ? 'Y' : 'X') : (zb ? 'Z' : 'I');
-}
+using gf2::letter_at;
+using gf2::lowest_bit;
+using gf2::popcount64;
+using gf2::splitmix64;
 
 std::string basis_name(char b) { return b == 'A' ? "arbitrary" : std::string(1, b); }
 
@@ -299,6 +293,36 @@ std::optional<LossStrategy> LossDecoder::State::strategy() const {
     const std::optional<ArbPlan> plan = d.arb_success(m_.arbitrary());
     if (!plan) return std::nullopt;
     return d.export_plan(*plan);
+}
+
+Circuit LossDecoder::State::circuit() const {
+    Circuit c;
+    for (const Event &e : history_) {
+        if (!e.arrived) continue;
+        if (const std::optional<Instruction> ins = e.attempt.instruction()) c.instructions.push_back(*ins);
+    }
+    return c;
+}
+
+int LossDecoder::State::logical_outcome(const std::vector<int> &results) const {
+    const LossDecoder &d = decoder();
+    if (!d.is_pauli()) throw std::logic_error("Only a Pauli decoding has a logical outcome.");
+    const std::optional<Op> op = d.pauli_solution(m_.pauli(), true);
+    if (!op) throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
+    std::vector<size_t> positions;
+    for (const Event &e : history_) {
+        if (e.arrived) positions.push_back(d.position(e.attempt.qubit));
+    }
+    if (results.size() != positions.size()) {
+        throw std::invalid_argument("Expected " + std::to_string(positions.size()) +
+                                    " results, one per measurement of circuit(), got " +
+                                    std::to_string(results.size()) + ".");
+    }
+    int bit = (op->phase >> 1) & 1;
+    for (size_t i = 0; i < results.size(); i++) {
+        if ((op->support() >> positions[i]) & 1) bit ^= results[i] & 1;
+    }
+    return bit;
 }
 
 std::string LossDecoder::State::str() const {

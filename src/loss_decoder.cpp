@@ -11,51 +11,17 @@ namespace graphsim {
 
 namespace {
 
-int popcount64(uint64_t v) {
-    int c = 0;
-    for (; v; v &= v - 1) c++;
-    return c;
-}
-
-int lowest_bit(uint64_t v) {
-    int i = 0;
-    while (!((v >> i) & 1)) i++;
-    return i;
-}
-
-// A Pauli string such as "+XZI" or "-iYI" over n qubits.
-PauliRow parse_row(const std::string &s, size_t n) {
-    PauliRow row(n);
-    size_t i = 0;
-    unsigned phase = 0;
-    if (i < s.size() && (s[i] == '+' || s[i] == '-')) phase = s[i++] == '-' ? 2 : 0;
-    if (i < s.size() && s[i] == 'i') {
-        phase += 1;
-        i++;
-    }
-    for (size_t q = 0; i < s.size(); i++, q++) row.set(q, s[i]);
-    row.phase = phase & 3;
-    return row;
-}
+using gf2::letter_at;
+using gf2::lowest_bit;
+using gf2::popcount64;
+using gf2::splitmix64;
+using gf2::parse_row;
 
 // base^exponent by repeated multiplication, so the result is the same on every platform.
 double power(double base, size_t exponent) {
     double r = 1.0;
     for (size_t i = 0; i < exponent; i++) r *= base;
     return r;
-}
-
-uint64_t splitmix64(uint64_t &state) {
-    uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return z ^ (z >> 31);
-}
-
-// 'I', 'X', 'Y' or 'Z' for the bits at position q.
-char letter_at(uint64_t x, uint64_t z, size_t q) {
-    const bool xb = (x >> q) & 1, zb = (z >> q) & 1;
-    return xb ? (zb ? 'Y' : 'X') : (zb ? 'Z' : 'I');
 }
 
 } // namespace
@@ -687,29 +653,26 @@ LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, c
         }
     }
     LossRun r = resume ? *resume : LossRun{};
-    // Replay the attempts of `resume`, then make up to max_attempts new ones on the register.
-    size_t replayed = 0, attempts = 0;
-    r.decoding = decode_with([&](const LossAttempt &a) {
-        if (replayed < r.outcomes.size()) return int(r.outcomes[replayed++]);
-        if (attempts == max_attempts) return -1;
-        attempts++;
-        const bool there = !(a.qubit < lost.size() && lost[a.qubit]);
+    if (!resume) r.state = initial_state();
+    if (r.state.dec_ != this) throw std::invalid_argument("The run to resume belongs to another decoder.");
+    // Step the state with the decoder's policy, measuring on the register, up to max_attempts times.
+    for (size_t attempts = 0; attempts < max_attempts; attempts++) {
+        const std::optional<LossAttempt> a = r.state.policy_action();
+        if (!a) break;
+        const bool there = !(a->qubit < lost.size() && lost[a->qubit]);
         if (there) {
-            if (a.basis == "arbitrary") {
+            if (a->basis == "arbitrary") {
                 r.results.push_back(-1);
             } else {
-                const LocCliffOp b = a.basis == "X" ? lco_X : a.basis == "Y" ? lco_Y : lco_Z;
-                r.results.push_back(reg.measure(a.qubit, b));
-                r.circuit.instructions.push_back(*a.instruction());
+                const LocCliffOp b = a->basis == "X" ? lco_X : a->basis == "Y" ? lco_Y : lco_Z;
+                r.results.push_back(reg.measure(a->qubit, b));
+                r.circuit.instructions.push_back(*a->instruction());
             }
         }
         r.outcomes.push_back(there);
-        replayed++;
-        return int(there);
-    });
-    if (r.decoding.finished && replayed != r.outcomes.size()) {
-        throw std::invalid_argument("The run to resume has more attempts than its decoding.");
+        r.state = r.state.apply(*a, there);
     }
+    r.decoding = decode(r.outcomes);
     r.logical_outcome.reset();
     if (r.decoding.finished && r.decoding.success && is_pauli()) {
         r.logical_outcome = r.decoding.logical_outcome(r.results);

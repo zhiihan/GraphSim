@@ -125,8 +125,8 @@ class GraphRegister {
     void cnot(VertexIndex vc, VertexIndex vt);
     int measure(VertexIndex v, LocCliffOp basis = lco_Z,
                 bool *determined = NULL, int force = -1);
-    void invert_neighborhood(VertexIndex v);
-    void local_complementation(VertexIndex v);
+    void lc_rewrite(VertexIndex v);
+    void local_complement(VertexIndex v);
     void print_adj_list(ostream &os = cout) const;
     void print_adj_list_line(ostream &os, VertexIndex i) const;
     void add_edge(VertexIndex v1, VertexIndex v2);
@@ -151,7 +151,7 @@ class GraphRegister {
     //! Whether lc_operation(other) finds local Cliffords.
     bool lc_equivalent(const GraphRegister &other) const;
     /*! Vertices v1, v2, ... such that local complementation about each in
-    turn (local_complementation, or invert_neighborhood to keep the state)
+    turn (local_complement, or lc_rewrite to keep the state)
     turns this register's graph into other's. Only the graphs are compared:
     VOPs are ignored. Empty when the graphs are not LC equivalent. At most 2n
     steps (short, not always the shortest), found from Bouchet's solutions in

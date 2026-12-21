@@ -155,8 +155,8 @@ def test_force_measurement():
     "opname",
     [
         ("measure", (2,)),
-        ("invert_neighborhood", (2,)),
-        ("local_complementation", (2,)),
+        ("lc_rewrite", (2,)),
+        ("local_complement", (2,)),
     ],
 )
 def test_out_of_bounds(opname: tuple[str, tuple[int]]):
@@ -270,7 +270,7 @@ def test_negative_size_register():
         graphsim.GraphRegister(2.5)
 
 
-def test_local_complementation_only_edges():
+def test_local_complement_only_edges():
     # Setup a state 1 - 0 - 2
     g = graphsim.GraphRegister(3)
     g.H(0)
@@ -283,7 +283,7 @@ def test_local_complementation_only_edges():
     original_vops = g.vop_list()
 
     # Perform local complementation on 0
-    g.local_complementation(0)
+    g.local_complement(0)
 
     # Check edges: 1 and 2 should now be connected
     assert g.adjacency_list() == [{1, 2}, {0, 2}, {0, 1}]
@@ -291,14 +291,14 @@ def test_local_complementation_only_edges():
     # Check VOPs: should be unchanged
     assert g.vop_list() == original_vops
 
-    # Compare with invert_neighborhood (which adjusts VOPs)
+    # Compare with lc_rewrite (which adjusts VOPs)
     g2 = graphsim.GraphRegister(3)
     g2.H(0)
     g2.H(1)
     g2.H(2)
     g2.CZ(0, 1)
     g2.CZ(0, 2)
-    g2.invert_neighborhood(0)
+    g2.lc_rewrite(0)
 
     # Adjacencies should be the same
     assert g2.adjacency_list() == g.adjacency_list()

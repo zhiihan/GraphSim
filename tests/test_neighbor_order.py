@@ -4,7 +4,7 @@ When GraphSim has to pick a neighbor (X measurements, CZ gates), it picks the
 lowest-numbered one. It used to take the first one in a hash set, and that
 order differs between C++ standard libraries, so the Linux, macOS, Windows and
 WebAssembly builds could store different (equivalent) graphs. Graph edits such
-as toggle_edge or local_complementation then gave different states.
+as toggle_edge or local_complement then gave different states.
 
 On one machine, hash-set order still depends on the order elements were
 inserted and on how many buckets the set has. So: build the same graph state

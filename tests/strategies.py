@@ -11,7 +11,7 @@ import graphsim
 SINGLE_GATES = ["H", "S", "X", "Z"]
 PAIR_GATES = ["CZ", "CX"]
 # Change the graph without being a quantum operation on the state.
-GRAPH_SINGLE = ["local_complementation"]
+GRAPH_SINGLE = ["local_complement"]
 GRAPH_PAIR = ["add_edge", "del_edge", "toggle_edge"]
 
 
@@ -37,7 +37,7 @@ def circuits(
     n = draw(st.integers(min_qubits, max_qubits))
     qubit = st.integers(0, n - 1)
     pair = st.lists(qubit, min_size=2, max_size=2, unique=True).map(tuple)
-    single = [*SINGLE_GATES, "invert_neighborhood"]
+    single = [*SINGLE_GATES, "lc_rewrite"]
     double = list(PAIR_GATES)
     if graph_edits:
         single += GRAPH_SINGLE

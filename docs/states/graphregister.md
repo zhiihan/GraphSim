@@ -183,15 +183,15 @@ These methods work on the stored representation rather than applying a gate:
 
 | Method | Effect | State |
 | --- | --- | --- |
-| {py:obj}`invert_neighborhood(v) <graphsim.GraphRegister.invert_neighborhood>` | local complementation on `v`, with VOPs adjusted to compensate | unchanged |
-| {py:obj}`local_complementation(v) <graphsim.GraphRegister.local_complementation>` | toggle every edge between neighbors of `v`; VOPs unchanged | changed |
+| {py:obj}`lc_rewrite(v) <graphsim.GraphRegister.lc_rewrite>` | local complementation on `v`, with VOPs adjusted to compensate | unchanged |
+| {py:obj}`local_complement(v) <graphsim.GraphRegister.local_complement>` | toggle every edge between neighbors of `v`; VOPs unchanged | changed |
 | {py:obj}`add_edge(a, b) <graphsim.GraphRegister.add_edge>`, {py:obj}`del_edge(a, b) <graphsim.GraphRegister.del_edge>`, {py:obj}`toggle_edge(a, b) <graphsim.GraphRegister.toggle_edge>` | edit one edge; VOPs unchanged (self-loops raise `ValueError`) | changed |
 
-{py:obj}`invert_neighborhood <graphsim.GraphRegister.invert_neighborhood>` gives another way to write the same state, which is how
+{py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>` gives another way to write the same state, which is how
 GraphSim simplifies VOPs before a CZ. The others are for building states from
 a graph you already have.
 
-![A star graph and the same state after invert_neighborhood(0), drawn with its vertex operators](/images/graphregister/local-complementation.png)
+![A star graph and the same state after lc_rewrite(0), drawn with its vertex operators](/images/graphregister/local-complementation.png)
 
 The picture shows one state drawn as two graphs: the edges between the center's
 neighbors flip, and the neighbors' vertex operators compensate. With identity
@@ -209,7 +209,7 @@ directly:
 >>> star.stabilizer_list()
 ['+XZZZ', '+ZXII', '+ZIXI', '+ZIIX']
 
->>> star.local_complementation(0)
+>>> star.local_complement(0)
 >>> star.adjacency_list()
 [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 ```

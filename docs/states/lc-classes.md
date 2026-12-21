@@ -48,14 +48,14 @@ False
 
 {py:obj}`lc_operation() <graphsim.GraphRegister.lc_operation>` is not the
 local complementation itself but the local Cliffords that relate the two
-states. {py:obj}`local_complementation() <graphsim.GraphRegister.local_complementation>`
+states. {py:obj}`local_complement() <graphsim.GraphRegister.local_complement>`
 toggles the edges and leaves the vertex operators alone, which gives another
 member of the class:
 
 ```python
 >>> ghz = graph(4, [(0, 1), (0, 2), (0, 3)])
 >>> other = ghz.copy()
->>> other.local_complementation(0)  # the center: a star becomes K4
+>>> other.local_complement(0)  # the center: a star becomes K4
 >>> other.adjacency_list()
 [{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}]
 >>> ghz.lc_equivalent(other)
@@ -79,21 +79,21 @@ O(n^4) and at most 2n steps. It is short but not always the shortest:
 >>> line = graph(4, [(0, 1), (1, 2), (2, 3)])
 >>> other = line.copy()
 >>> for v in [1, 2, 1]:
-...     other.local_complementation(v)
+...     other.local_complement(v)
 >>> other.adjacency_list()  # a pivot on the edge 1-2: the line becomes a square
 [{2, 3}, {2, 3}, {0, 1}, {0, 1}]
 >>> seq = line.lc_sequence(other)
 >>> seq
 [1, 2, 1]
 >>> for v in seq:
-...     line.invert_neighborhood(v)  # keeps the state
+...     line.lc_rewrite(v)  # keeps the state
 >>> line.adjacency_list() == other.adjacency_list()
 True
 >>> [op.get_name() for op in line.lc_operation(other)]  # what is left
 ['ZA', 'IC', 'IC', 'ZA']
 ```
 
-{py:obj}`invert_neighborhood() <graphsim.GraphRegister.invert_neighborhood>`
+{py:obj}`lc_rewrite() <graphsim.GraphRegister.lc_rewrite>`
 is the local complementation that keeps the state (it updates the vertex
 operators), so after the sequence the graphs agree and
 {py:obj}`lc_operation() <graphsim.GraphRegister.lc_operation>` gives the local

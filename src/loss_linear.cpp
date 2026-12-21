@@ -22,31 +22,11 @@ namespace graphsim {
 
 namespace {
 
-int popcount64(uint64_t v) {
-    int c = 0;
-    for (; v; v &= v - 1) c++;
-    return c;
-}
-
-int lowest_bit(uint64_t v) {
-    int i = 0;
-    while (!((v >> i) & 1)) i++;
-    return i;
-}
-
-uint64_t splitmix64(uint64_t &state) {
-    uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return z ^ (z >> 31);
-}
-
-char letter_at(uint64_t x, uint64_t z, size_t q) {
-    const bool xb = (x >> q) & 1, zb = (z >> q) & 1;
-    return xb ? (zb ? 'Y' : 'X') : (zb ? 'Z' : 'I');
-}
-
-char lower(char c) { return char(c - 'A' + 'a'); }
+using gf2::letter_at;
+using gf2::lowest_bit;
+using gf2::popcount64;
+using gf2::splitmix64;
+using gf2::lower;
 
 // The letters of the nine (input, target) combinations of a check, X < Y < Z.
 constexpr char kLetters[3] = {'X', 'Y', 'Z'};
@@ -75,33 +55,6 @@ LossDecoder::Bits LossDecoder::LinearSpace::at(uint64_t c) const {
         b.z ^= g.z;
     }
     return b;
-}
-
-bool LossDecoder::Affine::add(uint64_t c, bool rhs) {
-    for (const Row &r : rows) {
-        if (c & r.pivot) {
-            c ^= r.c;
-            rhs ^= r.rhs;
-        }
-    }
-    if (!c) return !rhs;
-    const uint64_t pivot = c & (~c + 1);
-    for (Row &r : rows) {
-        if (r.c & pivot) {
-            r.c ^= c;
-            r.rhs ^= rhs;
-        }
-    }
-    rows.push_back({c, pivot, rhs});
-    return true;
-}
-
-uint64_t LossDecoder::Affine::solution() const {
-    uint64_t c = 0;
-    for (const Row &r : rows) {
-        if (r.rhs) c |= r.pivot;
-    }
-    return c;
 }
 
 bool LossDecoder::constrain(Affine &a, const LinearSpace &sp, size_t q, char what) {

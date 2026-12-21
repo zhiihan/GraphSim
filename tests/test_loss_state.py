@@ -50,8 +50,8 @@ def decoders(code, basis, seed=0):
     rng = random.Random(seed)
     n = code.n
     uneven = [rng.uniform(0.5, 0.95) for _ in range(n)]
-    yield graphsim.LossDecoder(code, basis)
-    yield graphsim.LossDecoder(code, basis, transmission=uneven)
+    yield graphsim.LossDecoder(code, basis, method="enumerate")
+    yield graphsim.LossDecoder(code, basis, transmission=uneven, method="enumerate")
     yield graphsim.LossDecoder(code, basis, method="greedy")
     yield graphsim.LossDecoder(code, basis, method="greedy", transmission=uneven)
     if basis != "arbitrary" or n <= 6:
@@ -129,7 +129,7 @@ def brute_possible(ops, status, code):
 def test_pauli_masks_match_enumeration(basis):
     rng = random.Random(3)
     for code in [pentagon(), *random_codes(5, seed=2)]:
-        decoder = graphsim.LossDecoder(code, basis)
+        decoder = graphsim.LossDecoder(code, basis, method="enumerate")
         ops = decoder.logical_operators()
         for _ in range(30):
             state = decoder.initial_state()
@@ -195,7 +195,7 @@ def test_states_are_values():
 
 
 def test_key_ignores_order():
-    decoder = graphsim.LossDecoder(pentagon(), "X")
+    decoder = graphsim.LossDecoder(pentagon(), "X", method="enumerate")
     a = decoder.initial_state().measure(0, "X").measure(2, "Z", arrived=False)
     b = decoder.initial_state().measure(2, "Y", arrived=False).measure(0, "X")
     assert a.key() == b.key()
@@ -205,7 +205,7 @@ def test_key_ignores_order():
 
 
 def test_step_round():
-    decoder = graphsim.LossDecoder(pentagon(), "arbitrary")
+    decoder = graphsim.LossDecoder(pentagon(), "arbitrary", method="enumerate")
     s = decoder.initial_state().step_round([(0, "arbitrary", True), (1, "Z", False)])
     assert s.round == 1
     assert [(e[0].qubit, e[0].basis, e[1], e[2]) for e in s.history] == [
@@ -221,7 +221,9 @@ def test_step_round():
     with pytest.raises(ValueError, match="not a code qubit"):
         s.measure(5, "X")
     with pytest.raises(ValueError, match="basis"):
-        graphsim.LossDecoder(pentagon(), "X").initial_state().measure(0, "arbitrary")
+        graphsim.LossDecoder(
+            pentagon(), "X", method="enumerate"
+        ).initial_state().measure(0, "arbitrary")
 
 
 def test_policy_action_methods():
@@ -235,7 +237,9 @@ def test_policy_action_methods():
     with pytest.raises(ValueError, match="method"):
         s.policy_action("best")
     # An enumerate decoder with a transmission can run all three.
-    decoder = graphsim.LossDecoder(pentagon(), "Y", transmission=0.8)
+    decoder = graphsim.LossDecoder(
+        pentagon(), "Y", transmission=0.8, method="enumerate"
+    )
     s = decoder.initial_state()
     for method in ("enumerate", "greedy", "optimal"):
         assert s.policy_action(method) is not None
@@ -263,7 +267,7 @@ def test_optimal_policy_success_matches_decoder():
 
 
 def test_state_keeps_decoder_alive():
-    state = graphsim.LossDecoder(pentagon(), "X").initial_state()
+    state = graphsim.LossDecoder(pentagon(), "X", method="enumerate").initial_state()
     import gc
 
     gc.collect()
@@ -273,7 +277,7 @@ def test_state_keeps_decoder_alive():
 
 
 def test_observation():
-    decoder = graphsim.LossDecoder(pentagon(), "arbitrary")
+    decoder = graphsim.LossDecoder(pentagon(), "arbitrary", method="enumerate")
     obs = decoder.initial_state().measure(0, "arbitrary").observation()
     assert obs["status"].tolist() == [5, 0, 0, 0, 0]
     assert obs["adjacency"].shape == (5, 5) and obs["adjacency"].sum() == 10

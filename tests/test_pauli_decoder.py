@@ -38,7 +38,7 @@ def pentagon_success(eta):
 
 @pytest.mark.parametrize("pauli", "XYZ")
 def test_pentagon_code(pauli):
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), pauli)
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), pauli, method="enumerate")
     # Success after 2 measurements, after 2 measurements and one loss, or 3 and one loss.
     assert decoder.outcome_counts() == {(2, 0): 1, (2, 1): 1, (3, 1): 1}
     for i in range(101):
@@ -50,7 +50,7 @@ def test_pentagon_code(pauli):
 
 @pytest.mark.parametrize("pauli", "XYZ")
 def test_pentagon_break_even_is_38_percent(pauli):
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), pauli)
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), pauli, method="enumerate")
     loss = decoder.break_even_loss()
     # eta^2 + eta - 1 = 0: the golden ratio conjugate, a loss of (3 - sqrt(5)) / 2.
     assert loss == pytest.approx((3 - math.sqrt(5)) / 2, abs=1e-9)
@@ -61,7 +61,7 @@ def test_pentagon_break_even_is_38_percent(pauli):
 
 
 def test_pentagon_logical_loss_scales_as_four_loss_squared():
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "Z")
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "Z", method="enumerate")
     loss = 1e-3
     logical_loss = 1 - decoder.success_probability(1 - loss)
     assert logical_loss == pytest.approx(4 * loss**2, rel=2e-3)
@@ -86,13 +86,13 @@ def test_star_graph_is_optimal_for_one_pauli(n):
     code = star(n)
     for loss in (0.1, 0.3, 0.6):
         eta = 1 - loss
-        assert graphsim.LossDecoder(code, "X").success_probability(
+        assert graphsim.LossDecoder(code, "X", method="enumerate").success_probability(
             eta
         ) == pytest.approx(1 - loss**n)
-        assert graphsim.LossDecoder(code, "Z").success_probability(
+        assert graphsim.LossDecoder(code, "Z", method="enumerate").success_probability(
             eta
         ) == pytest.approx(eta**n)
-        assert graphsim.LossDecoder(code, "Y").success_probability(
+        assert graphsim.LossDecoder(code, "Y", method="enumerate").success_probability(
             eta
         ) == pytest.approx(eta**n)
 
@@ -102,13 +102,13 @@ def test_complete_graph_is_optimal_for_y(n):
     code = complete(n)
     for loss in (0.1, 0.3, 0.6):
         eta = 1 - loss
-        assert graphsim.LossDecoder(code, "Y").success_probability(
+        assert graphsim.LossDecoder(code, "Y", method="enumerate").success_probability(
             eta
         ) == pytest.approx(1 - loss**n)
 
 
 def test_decode_follows_the_outcomes():
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "X")
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "X", method="enumerate")
     first = decoder.decode([])
     assert not first.finished and first.next is not None
     assert first.lost == [] and first.measured == []
@@ -133,11 +133,11 @@ def test_decode_follows_the_outcomes():
 
 def test_logical_operators_are_the_logical_coset():
     code = code_of(5, PENTAGON)
-    ops = graphsim.LossDecoder(code, "X").logical_operators()
+    ops = graphsim.LossDecoder(code, "X", method="enumerate").logical_operators()
     assert len(ops) == 2 ** (code.n - code.k)
     assert code.logical_x()[0] in ops
     assert len(set(ops)) == len(ops)
-    y_ops = graphsim.LossDecoder(code, "Y").logical_operators()
+    y_ops = graphsim.LossDecoder(code, "Y", method="enumerate").logical_operators()
     assert all(s[0] in "+-" for s in y_ops)
 
 
@@ -161,7 +161,7 @@ def test_logical_outcome_matches_the_register(pauli, num_vertices, edges):
     """
     input_basis = {"X": "Z", "Y": "Y", "Z": "X"}[pauli]
     code = code_of(num_vertices, edges)
-    decoder = graphsim.LossDecoder(code, pauli)
+    decoder = graphsim.LossDecoder(code, pauli, method="enumerate")
     eta = 0.7
     wins = losses = 0
     used = set()
@@ -185,15 +185,15 @@ def test_logical_outcome_matches_the_register(pauli, num_vertices, edges):
 
 
 def test_sample_is_reproducible_and_agrees_with_the_exact_value():
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "Y")
-    assert decoder.sample(0.8, 5).lost == decoder.sample(0.8, 5).lost
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "Y", method="enumerate")
+    assert decoder.sample(0.8, seed=5).lost == decoder.sample(0.8, seed=5).lost
     shots = 4000
-    wins = sum(decoder.sample(0.8, seed).success for seed in range(shots))
+    wins = sum(decoder.sample(0.8, seed=seed).success for seed in range(shots))
     assert wins / shots == pytest.approx(decoder.success_probability(0.8), abs=0.03)
-    assert decoder.sample(1.0, 1).success
-    assert not decoder.sample(0.0, 1).success
+    assert decoder.sample(1.0, seed=1).success
+    assert not decoder.sample(0.0, seed=1).success
     with pytest.raises(ValueError, match="transmission"):
-        decoder.sample(1.5, 1)
+        decoder.sample(1.5, seed=1)
     with pytest.raises(ValueError, match="transmission"):
         decoder.success_probability(-0.1)
 
@@ -217,7 +217,7 @@ def test_second_logical_qubit():
     )
     code = graphsim.GraphCode(reg, [0, 1])
     for logical in (0, 1):
-        decoder = graphsim.LossDecoder(code, "Z", logical)
+        decoder = graphsim.LossDecoder(code, "Z", logical, method="enumerate")
         assert decoder.logical == logical
         assert decoder.logical_operators()[0] == code.logical_z()[logical]
         assert decoder.success_probability(1.0) == 1
@@ -225,7 +225,7 @@ def test_second_logical_qubit():
 
 def test_never_better_than_a_bare_qubit():
     """A code qubit that is just the input's neighbor, measured, is no better than a bare qubit."""
-    decoder = graphsim.LossDecoder(code_of(2, [(0, 1)]), "X")
+    decoder = graphsim.LossDecoder(code_of(2, [(0, 1)]), "X", method="enumerate")
     assert decoder.break_even_loss() is None
     assert decoder.success_probability(0.3) == pytest.approx(0.3)
 
@@ -233,13 +233,13 @@ def test_never_better_than_a_bare_qubit():
 def test_limits_and_errors():
     code = code_of(5, PENTAGON)
     with pytest.raises(ValueError, match="basis must be"):
-        graphsim.LossDecoder(code, "I")
+        graphsim.LossDecoder(code, "I", method="enumerate")
     with pytest.raises(ValueError, match="out of range"):
-        graphsim.LossDecoder(code, "X", 1)
+        graphsim.LossDecoder(code, "X", 1, method="enumerate")
     # Rejected before anything is enumerated, so this is cheap.
     huge = code_of(65, [(i, i + 1) for i in range(64)])
     assert huge.n == 64
     with pytest.raises(ValueError, match="at most 63 code qubits"):
-        graphsim.LossDecoder(huge, "X")
+        graphsim.LossDecoder(huge, "X", method="enumerate")
     seven = code_of(8, [(i, i + 1) for i in range(7)] + [(0, 7)])
-    assert graphsim.LossDecoder(seven, "Z").outcome_counts()
+    assert graphsim.LossDecoder(seven, "Z", method="enumerate").outcome_counts()
