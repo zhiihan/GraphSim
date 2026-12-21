@@ -1,6 +1,6 @@
-"""Tests for the LossDecoder methods that do not enumerate: "register" and "optimal".
+"""Tests for the LossDecoder methods that do not enumerate: "greedy" and "optimal".
 
-"register" answers whether decoding has succeeded (and, for a Pauli, whether it
+"greedy" answers whether decoding has succeeded (and, for a Pauli, whether it
 still can) by linear algebra on the stabilizer generators, and picks the next
 operator heuristically. "optimal" is the best adaptive policy at a given
 transmission, by dynamic programming over the measured and lost qubits. Both are
@@ -72,11 +72,11 @@ def test_pentagon_is_exact_for_every_method(basis):
     def expected(eta):
         return 4 * eta**3 - 3 * eta**4 if basis == "arbitrary" else 2 * eta**2 - eta**4
 
-    register = graphsim.LossDecoder(code, basis, method="register")
-    assert register.method == "register" and register.policy == "register"
+    greedy = graphsim.LossDecoder(code, basis, method="greedy")
+    assert greedy.method == "greedy" and greedy.policy == "greedy"
     for i in range(101):
         eta = i / 100
-        assert register.success_probability(eta) == pytest.approx(
+        assert greedy.success_probability(eta) == pytest.approx(
             expected(eta), abs=1e-14
         )
     for eta in (0.5, 0.7, 0.9):
@@ -90,7 +90,7 @@ def test_star_and_complete_graphs(n):
     complete = code_of(n + 1, list(itertools.combinations(range(n + 1), 2)))
     for loss in (0.1, 0.4):
         eta = 1 - loss
-        for method in ("register", "optimal"):
+        for method in ("greedy", "optimal"):
             kw = {"transmission": eta} if method == "optimal" else {}
             assert graphsim.LossDecoder(
                 star, "X", method=method, **kw
@@ -105,9 +105,9 @@ def test_star_and_complete_graphs(n):
 
 @pytest.mark.parametrize("basis", ["X", "Y", "Z", "arbitrary"])
 def test_optimal_is_never_beaten(basis):
-    """The optimal policy succeeds at least as often as the paper's and the register heuristic."""
+    """The optimal policy succeeds at least as often as the paper's and the greedy heuristic."""
     eta = 0.75
-    gaps = {"enumerate": [], "register": []}
+    gaps = {"enumerate": [], "greedy": []}
     for nv, edges in GRAPHS:
         code = code_of(nv, edges)
         best = graphsim.LossDecoder(
@@ -176,7 +176,7 @@ def test_optimal_arbitrary_basis_is_local_clifford_invariant():
             )
 
 
-@pytest.mark.parametrize("method", ["register", "optimal"])
+@pytest.mark.parametrize("method", ["greedy", "optimal"])
 @pytest.mark.parametrize("pauli", "XYZ")
 def test_logical_outcome_matches_the_register(method, pauli):
     """After a successful decoding the input is in the right eigenstate, with the value the decoder read."""
@@ -202,7 +202,7 @@ def test_logical_outcome_matches_the_register(method, pauli):
     assert len(used) > 3
 
 
-@pytest.mark.parametrize("method", ["register", "optimal"])
+@pytest.mark.parametrize("method", ["greedy", "optimal"])
 def test_arbitrary_strategies_leave_a_bell_pair(method):
     """Measuring a completed strategy's pattern leaves the input and the target joined only to each other."""
     eta = 0.7
@@ -229,7 +229,7 @@ def test_arbitrary_strategies_leave_a_bell_pair(method):
     assert checked > 20
 
 
-def test_register_decodes_a_large_code_quickly():
+def test_greedy_decodes_a_large_code_quickly():
     """No enumeration: a 30-qubit code builds at once and decodes reproducibly."""
     rng = random.Random(3)
     nv = 31
@@ -244,7 +244,7 @@ def test_register_decodes_a_large_code_quickly():
     code = code_of(nv, edges)
     assert code.n == 30
     for basis in ("Z", "arbitrary"):
-        d = graphsim.LossDecoder(code, basis, method="register")
+        d = graphsim.LossDecoder(code, basis, method="greedy")
         shots = [d.sample(0.85, seed) for seed in range(5)]
         assert [s.success for s in shots] == [
             d.sample(0.85, seed).success for seed in range(5)
@@ -254,12 +254,12 @@ def test_register_decodes_a_large_code_quickly():
 
 
 def test_run_on_a_lossy_shot():
-    """The register method plugs into run like the others."""
+    """the greedy method plugs into run like the others."""
     code = code_of(5, PENTAGON)
     c = graphsim.Circuit()
     c += code.encoder_circuit()
     c.append("HERALDED_ERASE", [1], 1.0)
-    decoder = graphsim.LossDecoder(code, "Z", method="register")
+    decoder = graphsim.LossDecoder(code, "Z", method="greedy")
     shot = c.simulate_shot(seed=0)
     r = decoder.run(shot.register, shot.lost)
     assert r.decoding.success and r.decoding.lost == [1] and r.logical_outcome == 0
@@ -268,23 +268,23 @@ def test_run_on_a_lossy_shot():
 def test_methods_errors():
     code = code_of(5, PENTAGON)
     with pytest.raises(ValueError, match="method must be"):
-        graphsim.LossDecoder(code, "X", method="greedy")
+        graphsim.LossDecoder(code, "X", method="bogus")
     with pytest.raises(ValueError, match="pass one"):
         graphsim.LossDecoder(code, "X", method="optimal")
     nine = code_of(10, [(i, i + 1) for i in range(9)])
     with pytest.raises(ValueError, match="limited to 8 code qubits"):
         graphsim.LossDecoder(nine, "X", method="optimal", transmission=0.9)
-    register = graphsim.LossDecoder(code, "X", method="register")
+    greedy = graphsim.LossDecoder(code, "X", method="greedy")
     with pytest.raises(RuntimeError, match="Only method 'enumerate'"):
-        register.logical_operators()
+        greedy.logical_operators()
     with pytest.raises(RuntimeError, match="Only method 'enumerate'"):
-        graphsim.LossDecoder(code, "arbitrary", method="register").strategies()
+        graphsim.LossDecoder(code, "arbitrary", method="greedy").strategies()
     with pytest.raises(ValueError, match="outcomes were given"):
-        register.decode([True, True, True])
-    assert "method='register'" in repr(register)
+        greedy.decode([True, True, True])
+    assert "method='greedy'" in repr(greedy)
     huge = code_of(65, [(i, i + 1) for i in range(64)])
     with pytest.raises(ValueError, match="at most 63 code qubits"):
-        graphsim.LossDecoder(huge, "X", method="register")
+        graphsim.LossDecoder(huge, "X", method="greedy")
 
 
 def test_loss_distance_is_not_the_code_distance():
@@ -292,7 +292,7 @@ def test_loss_distance_is_not_the_code_distance():
     pentagon = code_of(5, PENTAGON)
     assert pentagon.distance() == 2
     for basis in ("X", "Y", "Z", "arbitrary"):
-        for method in ("enumerate", "register", "optimal"):
+        for method in ("enumerate", "greedy", "optimal"):
             kw = {"transmission": 0.8} if method == "optimal" else {}
             assert (
                 graphsim.LossDecoder(
@@ -307,7 +307,7 @@ def test_loss_distance_is_not_the_code_distance():
     assert x.loss_distance() == 4
     assert x.loss_distance(max_losses=3) is None
     assert x.loss_distance(max_losses=4) == 4
-    assert graphsim.LossDecoder(star, "Z", method="register").loss_distance() == 1
+    assert graphsim.LossDecoder(star, "Z", method="greedy").loss_distance() == 1
     # The [[5, 1, 3]] code: distance 3, but two losses can stop each logical measurement.
     five = graphsim.GraphRegister(6)
     for v in range(6):
@@ -328,7 +328,7 @@ def test_loss_distance_agrees_with_the_tree():
     for nv, edges in GRAPHS[:6]:
         code = code_of(nv, edges)
         for basis in ("Z", "arbitrary"):
-            d = graphsim.LossDecoder(code, basis, method="register")
+            d = graphsim.LossDecoder(code, basis, method="greedy")
             fewest = None
             stack = [[]]
             while stack:
@@ -346,4 +346,9 @@ def test_enumerate_warns_for_more_than_nine_code_qubits():
     code = graphsim.GraphCode.from_edges(ring, 0)
     with pytest.warns(RuntimeWarning, match="2\\^n"):
         graphsim.LossDecoder(code, "Z")
-    graphsim.LossDecoder(code, "Z", method="register")  # no warning
+    graphsim.LossDecoder(code, "Z", method="greedy")  # no warning
+
+
+def test_register_is_an_alias_for_greedy():
+    code = code_of(5, PENTAGON)
+    assert graphsim.LossDecoder(code, "Z", method="register").method == "greedy"

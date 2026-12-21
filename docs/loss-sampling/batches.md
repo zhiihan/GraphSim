@@ -6,7 +6,7 @@ Large sampling runs are worth repeating exactly, and spreading across cores.
 >>> import graphsim
 
 >>> pentagon = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], input=0)
->>> decoder = graphsim.LossDecoder(pentagon, "Z", method="register")
+>>> decoder = graphsim.LossDecoder(pentagon, "Z", method="greedy")
 >>> eta = 0.8
 ```
 
@@ -39,7 +39,7 @@ logical loss rate.
 - {py:class}`graphsim_sinter.LossSampler` is the `sinter.Sampler` that decodes
   such a task, for one basis and one method.
 - {py:func}`graphsim_sinter.loss_decoders` names samplers for
-  `custom_decoders`, for example `"graphsim+loss-register:Z"`.
+  `custom_decoders`, for example `"graphsim+loss-greedy:Z"`.
 
 One compiled sampler, run by hand:
 
@@ -69,7 +69,7 @@ def main():
     stats = sinter.collect(
         num_workers=4,
         tasks=tasks,
-        decoders=["graphsim+loss-register:Z", "graphsim+loss-register:arbitrary"],
+        decoders=["graphsim+loss-greedy:Z", "graphsim+loss-greedy:arbitrary"],
         custom_decoders=gs.loss_decoders(("Z", "arbitrary")),
         max_shots=100_000,
         max_errors=1_000,

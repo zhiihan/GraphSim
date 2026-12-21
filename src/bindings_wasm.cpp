@@ -25,7 +25,7 @@
 // qubit, to apply with VOP(v, name), or null. lc_sequence(other) returns the
 // vertices of local complementations that turn this graph into other's, or null.
 //
-// LossDecoder mirrors graphsim.LossDecoder with method "register" only (the
+// LossDecoder mirrors graphsim.LossDecoder with method "greedy" only (the
 // tree-walking methods and calls, enumerate, optimal, success_probability,
 // success_polynomial, outcome_counts and break_even_loss, are left out: their
 // cost is exponential; so are logical_operators and strategies, which only
@@ -537,7 +537,7 @@ struct LossDecoderJS {
         if (!logical.isUndefined() && !logical.isNull()) lg = (size_t)js_seed(logical.as<double>());
         std::vector<double> tr;
         if (!transmission.isUndefined() && !transmission.isNull()) tr = js_transmission(transmission, code.code.n());
-        return js_errors([&] { return graphsim::LossDecoder(code.code, basis, lg, tr, "register"); });
+        return js_errors([&] { return graphsim::LossDecoder(code.code, basis, lg, tr, "greedy"); });
     }
     LossDecoderJS(const GraphCodeJS &code, const std::string &basis)
         : d(make(code, basis, val::undefined(), val::undefined())) {}

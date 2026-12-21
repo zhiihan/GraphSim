@@ -40,7 +40,7 @@
 //    few milliseconds at 7 code qubits, doubling with every qubit (the
 //    arbitrary basis grows faster still).
 //
-//  - "register" lists nothing. Whether decoding has succeeded, and for a
+//  - "greedy" lists nothing. Whether decoding has succeeded, and for a
 //    Pauli whether it still can, are linear systems over GF(2) in the
 //    stabilizer generators (of the code, or for the arbitrary basis of the
 //    register with its input), solved by elimination in O(n^2) word
@@ -166,7 +166,7 @@ class LossDecoder {
     the paper's when they tie (as they do for a uniform transmission). Without
     a transmission the choices are the paper's.
 
-    `method` is "enumerate" (above), "register" (no enumeration; the
+    `method` is "enumerate" (above), "greedy" (no enumeration; the
     transmission, if given, ranks its choices and the least reliable qubit of
     an operator is tried first) or "optimal" (the best adaptive policy at
     `transmission`, which it needs; at most kMaxOptimalQubits code qubits). */
@@ -179,7 +179,7 @@ class LossDecoder {
     bool is_pauli() const { return basis_ != "arbitrary"; }
     //! The per-qubit transmission the decoder was built for, or empty.
     const std::vector<double> &transmission() const { return transmission_; }
-    //! "enumerate", "register" or "optimal".
+    //! "enumerate", "greedy" or "optimal".
     std::string method() const;
     //! The policy in use: "paper", "ranked" or "ranked, least reliable first" (enumerate), else the method.
     std::string policy() const;
@@ -202,7 +202,7 @@ class LossDecoder {
     /*! Monte Carlo: decode `shots` independent shots and say which succeeded.
     Shot i is sample(transmission, shot_seed(seed, first_shot + i)), so a
     batch split in two (with first_shot) gives the same shots, on every
-    machine. Each shot costs one decoding, polynomial for method "register",
+    machine. Each shot costs one decoding, polynomial for method "greedy",
     so this estimates the success probability of codes whose decision tree is
     too large to walk. */
     std::vector<uint8_t> sample_shots(const std::vector<double> &transmission, size_t shots, uint64_t seed,
@@ -303,7 +303,7 @@ class LossDecoder {
     size_t pick(const ArbState &s, int current) const;
     LossDecoding decode_arbitrary(const Oracle &oracle) const;
 
-    // ----- Without enumeration: methods "register" and "optimal" (loss_linear.cpp) -----
+    // ----- Without enumeration: methods "greedy" and "optimal" (loss_linear.cpp) -----
     struct Bits {
         uint64_t x = 0, z = 0;
     };
@@ -383,7 +383,7 @@ class LossDecoder {
     uint64_t minimize(Affine &a, const LinearSpace &sp, const std::vector<size_t> &order, size_t shift) const;
 
     // ----- Shared -----
-    enum class Method { Enumerate, Register, Optimal };
+    enum class Method { Enumerate, Greedy, Optimal };
     enum class Policy { Paper, Rank, RankLeastReliableFirst };
     void choose_policy();
     size_t position(VertexIndex v) const;  //!< index of a code qubit in code.qubits()
@@ -399,7 +399,7 @@ class LossDecoder {
     Method method_ = Method::Enumerate;
     LinearSpace space_;  //!< register and optimal: the code (Pauli) or the register with its input (arbitrary)
     mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
-    // Register method, arbitrary basis: answers already found, by state.
+    // Greedy method, arbitrary basis: answers already found, by state.
     mutable std::unordered_map<Key, std::optional<ArbPlan>, KeyHash> success_cache_;
     mutable std::unordered_map<PlanKey, ArbPlan, KeyHash> plan_cache_;
     std::vector<Op> ops_;                  //!< Pauli bases

@@ -24,7 +24,7 @@ __all__ = [
 LOSS_PREFIX = "graphsim+loss-"
 
 _BASES = ("X", "Y", "Z", "arbitrary")
-_METHODS = ("enumerate", "register", "optimal")
+_METHODS = ("enumerate", "greedy", "optimal")
 
 
 def loss_circuit(
@@ -101,7 +101,7 @@ class LossSampler(sinter.Sampler):
 
     Args:
         basis: ``"X"``, ``"Y"``, ``"Z"`` or ``"arbitrary"``.
-        method: The decoder's method. ``"register"`` (the default) costs
+        method: The decoder's method. ``"greedy"`` (the default) costs
             polynomial time per shot, so it suits codes too large to enumerate.
             ``"enumerate"`` is the paper's policy and ``"optimal"`` the best
             possible one, both for small codes.
@@ -112,7 +112,7 @@ class LossSampler(sinter.Sampler):
     """
 
     def __init__(
-        self, basis: str = "Z", *, method: str = "register", seed: int | None = None
+        self, basis: str = "Z", *, method: str = "greedy", seed: int | None = None
     ):
         if basis not in _BASES:
             raise ValueError(
@@ -133,14 +133,14 @@ class LossSampler(sinter.Sampler):
 def loss_decoders(
     bases: Iterable[str] = ("Z",),
     *,
-    methods: Iterable[str] = ("register",),
+    methods: Iterable[str] = ("greedy",),
     seed: int | None = None,
 ) -> dict[str, LossSampler]:
     """Samplers to pass to ``sinter.collect(custom_decoders=...)``.
 
     Returns ``{"graphsim+loss-<method>:<basis>": LossSampler(basis, method=method)}``
     for each method and basis, so tasks can pick them with, for example,
-    ``decoders=["graphsim+loss-register:Z"]``.
+    ``decoders=["graphsim+loss-greedy:Z"]``.
     """
     return {
         f"{LOSS_PREFIX}{method}:{basis}": LossSampler(basis, method=method, seed=seed)

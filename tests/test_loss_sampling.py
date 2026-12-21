@@ -37,7 +37,7 @@ def assert_close(rate, p, shots):
     assert abs(rate - p) <= 5 * math.sqrt(p * (1 - p) / shots) + 2 / shots
 
 
-@pytest.mark.parametrize("method", ["enumerate", "register"])
+@pytest.mark.parametrize("method", ["enumerate", "greedy"])
 @pytest.mark.parametrize("basis", ["Z", "Y", "arbitrary"])
 def test_sample_shots_estimates_the_exact_value(method, basis):
     code = code_of(6, SIX)
@@ -50,7 +50,7 @@ def test_sample_shots_estimates_the_exact_value(method, basis):
 
 
 def test_sample_shots_is_reproducible_in_batches():
-    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "arbitrary", method="register")
+    decoder = graphsim.LossDecoder(code_of(5, PENTAGON), "arbitrary", method="greedy")
     eta = [0.9, 0.5, 0.7, 0.6]
     whole = decoder.sample_shots(eta, 300, seed=11)
     parts = [
@@ -76,7 +76,7 @@ def test_sample_shots_on_a_large_code():
     ]
     code = code_of(nv, edges)
     assert code.n == 60
-    ok = graphsim.LossDecoder(code, "Z", method="register").sample_shots(
+    ok = graphsim.LossDecoder(code, "Z", method="greedy").sample_shots(
         0.9, 200, seed=1
     )
     assert 0 < ok.sum() <= 200
@@ -127,17 +127,17 @@ def test_loss_sampler_seed_continues_one_stream():
 def test_sinter_collect_with_loss_decoders():
     code = code_of(5, PENTAGON)
     tasks = [gs.loss_task(code, loss) for loss in (0.1, 0.4)]
-    decoders = gs.loss_decoders(("Z", "arbitrary"), methods=("register", "optimal"))
+    decoders = gs.loss_decoders(("Z", "arbitrary"), methods=("greedy", "optimal"))
     assert set(decoders) == {
-        "graphsim+loss-register:Z",
-        "graphsim+loss-register:arbitrary",
+        "graphsim+loss-greedy:Z",
+        "graphsim+loss-greedy:arbitrary",
         "graphsim+loss-optimal:Z",
         "graphsim+loss-optimal:arbitrary",
     }
     stats = sinter.collect(
         num_workers=2,
         tasks=tasks,
-        decoders=["graphsim+loss-register:Z", "graphsim+loss-optimal:arbitrary"],
+        decoders=["graphsim+loss-greedy:Z", "graphsim+loss-optimal:arbitrary"],
         custom_decoders=decoders,
         max_shots=5_000,
     )
@@ -155,7 +155,7 @@ def test_adaptive_collect_with_a_loss_sampler():
     code = code_of(5, PENTAGON)
     stats = gs.adaptive_collect(
         tasks=[gs.loss_task(code, 0.2)],
-        decoders=["graphsim+loss-register:Z"],
+        decoders=["graphsim+loss-greedy:Z"],
         custom_decoders=gs.loss_decoders(),
         num_workers=2,
         max_shots=4_000,
@@ -164,7 +164,7 @@ def test_adaptive_collect_with_a_loss_sampler():
     )
     (s,) = stats
     eta = 0.8
-    assert s.decoder == "graphsim+loss-register:Z" and s.shots >= 4_000
+    assert s.decoder == "graphsim+loss-greedy:Z" and s.shots >= 4_000
     assert_close(1 - s.errors / s.shots, 2 * eta**2 - eta**4, s.shots)
 
 
@@ -172,7 +172,7 @@ def test_loss_sampler_errors():
     with pytest.raises(ValueError, match="basis must be"):
         gs.LossSampler("W")
     with pytest.raises(ValueError, match="method must be"):
-        gs.LossSampler("Z", method="greedy")
+        gs.LossSampler("Z", method="bogus")
     code = code_of(5, PENTAGON)
     with pytest.raises(ValueError, match="one loss per code qubit"):
         gs.loss_circuit(code, [0.1, 0.2])
