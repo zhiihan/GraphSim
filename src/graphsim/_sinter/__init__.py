@@ -1,8 +1,8 @@
 """Sample sinter tasks with GraphSim and decode them with any sinter decoder.
 
 sinter comes with graphstatesim, and ``pip install "graphstatesim[extra]"``
-adds pymatching. This package sits next to ``graphsim`` rather than inside
-it, so ``import graphsim`` never loads sinter, stim or a decoder.
+adds pymatching. Everything here is available as ``graphsim.<name>``; it loads
+lazily, so ``import graphsim`` itself never loads sinter, stim or a decoder.
 
 * :class:`GraphSimSampler` is a ``sinter.Sampler``: GraphSim's Pauli-frame
   detector sampler plus a decoder you name (``"pymatching"``,

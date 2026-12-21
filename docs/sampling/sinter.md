@@ -1,8 +1,8 @@
 # Decoding with sinter
 
 [Sinter](https://pypi.org/project/sinter/), Stim's tool for collecting
-logical error rates, samples with Stim by default. The
-`graphsim_sinter` package samples with GraphSim instead and decodes with any
+logical error rates, samples with Stim by default.
+`graphsim` samples with GraphSim instead and decodes with any
 sinter decoder. It is installed with graphsim, together with sinter, Stim and rich.
 The `extra` extra adds pymatching, sinter's usual decoder (and matplotlib, for `graphsim.draw`):
 
@@ -10,7 +10,7 @@ The `extra` extra adds pymatching, sinter's usual decoder (and matplotlib, for `
 pip install "graphstatesim[extra]"
 ```
 
-`graphsim_sinter` is a package next to `graphsim`, not inside it, so
+These live in `graphsim` and load sinter on first use, so
 `import graphsim` itself never imports sinter. It has three pieces:
 
 - `GraphSimSampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
@@ -22,7 +22,7 @@ pip install "graphstatesim[extra]"
   your own `sinter.Decoder`.
 - `graphsim_decoders(["pymatching", "fusion_blossom"])` names those samplers
   `"graphsim+pymatching"` and so on, for `sinter.collect` and sinter's command
-  line (`--custom_decoders_module_function graphsim_sinter:graphsim_decoders`).
+  line (`--custom_decoders_module_function graphsim:graphsim_decoders`).
 - `adaptive_collect(tasks, decoders=[...])` is a drop-in alternative to
   `sinter.collect` with progress bars, described below.
 
@@ -32,7 +32,7 @@ implement `decode_via_files` all work.
 ```python
 >>> import sinter
 >>> import stim
->>> from graphsim_sinter import GraphSimSampler, graphsim_decoders
+>>> from graphsim import GraphSimSampler, graphsim_decoders
 
 >>> circuit = stim.Circuit.generated(
 ...     "surface_code:rotated_memory_x",
@@ -159,7 +159,7 @@ decoders.
 import sinter
 import stim
 
-from graphsim_sinter import adaptive_collect
+from graphsim import adaptive_collect
 
 
 def tasks():

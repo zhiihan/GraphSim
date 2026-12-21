@@ -1,4 +1,4 @@
-"""Monte Carlo loss decoding: LossDecoder.sample_shots and graphsim_sinter.LossSampler.
+"""Monte Carlo loss decoding: LossDecoder.sample_shots and graphsim.LossSampler.
 
 Each shot is one adaptive decoding, so the success rate estimates the success
 probability. On codes of at most 7 qubits the exact value from the decision tree
@@ -13,7 +13,7 @@ import sinter
 import stim
 
 import graphsim
-import graphsim_sinter as gs
+import graphsim as gs
 
 PENTAGON = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]
 SIX = [(0, 1), (0, 5), (1, 2), (2, 3), (2, 4), (3, 4), (3, 5)]
@@ -76,9 +76,7 @@ def test_sample_shots_on_a_large_code():
     ]
     code = code_of(nv, edges)
     assert code.n == 60
-    ok = graphsim.LossDecoder(code, "Z", method="greedy").sample_shots(
-        0.9, 200, seed=1
-    )
+    ok = graphsim.LossDecoder(code, "Z", method="greedy").sample_shots(0.9, 200, seed=1)
     assert 0 < ok.sum() <= 200
 
 

@@ -1,4 +1,4 @@
-"""Tests for graphsim_sinter: GraphSim's frame sampler in sinter."""
+"""Tests for graphsim: GraphSim's frame sampler in sinter."""
 
 import pathlib
 import time
@@ -12,7 +12,7 @@ import graphsim
 
 pytest.importorskip("pymatching")
 
-from graphsim_sinter import (
+from graphsim import (
     GraphSimSampler,
     adaptive_collect,
     graphsim_decoders,
@@ -278,7 +278,7 @@ def test_adaptive_collect_custom_decoders(start_method):
 def test_adaptive_collect_progress_bars():
     from rich.console import Console
 
-    from graphsim_sinter._adaptive import (
+    from graphsim._sinter._adaptive import (
         _Bars,
         _prepare_states,
         _resolve_samplers,
@@ -327,7 +327,7 @@ def test_adaptive_collect_progress_bars():
 
 
 def test_adaptive_window_holds_finished_rows():
-    from graphsim_sinter._adaptive import _prepare_states, _resolve_samplers, _Window
+    from graphsim._sinter._adaptive import _prepare_states, _resolve_samplers, _Window
 
     samplers = _resolve_samplers(["pymatching"], {}, {})
     states = _prepare_states(surface_tasks(), ["pymatching"], samplers, 1000, None)

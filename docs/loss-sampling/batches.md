@@ -27,24 +27,24 @@ True
 
 ## With sinter
 
-{py:mod}`graphsim_sinter` runs loss decoding as sinter tasks, so
-`sinter.collect` or {py:func}`graphsim_sinter.adaptive_collect` can spread the
+{py:mod}`graphsim` runs loss decoding as sinter tasks, so
+`sinter.collect` or {py:func}`graphsim.adaptive_collect` can spread the
 shots over worker processes, stop at a target number of errors and save the
 stats. An *error* is a shot whose decoding failed, so sinter's error rate is the
 logical loss rate.
 
-- {py:func}`graphsim_sinter.loss_task` makes a task. Its circuit prepares the
+- {py:func}`graphsim.loss_task` makes a task. Its circuit prepares the
   code's register and then applies `HERALDED_ERASE` to the code qubits, so the
   circuit carries the whole noise model. Its metadata records the input vertex.
-- {py:class}`graphsim_sinter.LossSampler` is the `sinter.Sampler` that decodes
+- {py:class}`graphsim.LossSampler` is the `sinter.Sampler` that decodes
   such a task, for one basis and one method.
-- {py:func}`graphsim_sinter.loss_decoders` names samplers for
+- {py:func}`graphsim.loss_decoders` names samplers for
   `custom_decoders`, for example `"graphsim+loss-greedy:Z"`.
 
 One compiled sampler, run by hand:
 
 ```python
->>> import graphsim_sinter as gs
+>>> import graphsim as gs
 >>> task = gs.loss_task(pentagon, 0.2, json_metadata={"code": "pentagon"})
 >>> task.json_metadata
 {'input': 0, 'n': 4, 'loss': 0.2, 'code': 'pentagon'}
@@ -61,7 +61,7 @@ with a main guard:
 ```python
 import sinter
 import graphsim
-import graphsim_sinter as gs
+import graphsim as gs
 
 def main():
     code = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], input=0)
@@ -87,6 +87,6 @@ Notes:
   because a failed shot would then mean something else.
 - Leave `seed` as `None` under sinter, so every worker draws different shots.
   `adaptive_collect(seed=...)` gives each worker its own stream, as it does for
-  {py:class}`~graphsim_sinter.GraphSimSampler`.
+  {py:class}`~graphsim.GraphSimSampler`.
 - `method="optimal"` and `"enumerate"` work too, for small codes. For them each
   shot is a lookup in a policy that is built once.

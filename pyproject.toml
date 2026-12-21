@@ -22,7 +22,7 @@ extra = [
 [tool.scikit-build]
 minimum-version = "build-system.requires"
 build-dir = "build/{wheel_tag}"
-wheel.packages = ["src/graphsim", "src/graphsim_sinter"]
+wheel.packages = ["src/graphsim"]
 # Keep the source package to what's needed to build and test the module.
 sdist.exclude = [
     ".DS_Store",
