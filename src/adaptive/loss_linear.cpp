@@ -77,9 +77,7 @@ gf2::PauliCoset LossDecoder::register_group() const {
 // ----- Pauli bases -----
 
 LossDecoder::Op LossDecoder::pauli_op(uint64_t c) const {
-    const PauliRow r = coset_.row(c);
-    const Bits b = gf2::to_bits(r, code_.n());
-    return {b.x, b.z, r.phase & 3};
+    return to_op(coset_.row(c));
 }
 
 std::optional<LossDecoder::Op> LossDecoder::pauli_solution(const PauliState &s, bool unmeasured_identity) const {
@@ -149,10 +147,13 @@ const LossDecoder::OptNode &LossDecoder::optimal_pauli(const PauliState &s) cons
     auto it = optimal_.find(key);
     if (it != optimal_.end()) return it->second;
     OptNode node;
-    if (pauli_solution(s, true)) {
+    const bool success = bool(pauli_solution(s, true));
+    if (success && !noisy_) {
         node.p = 1;
-    } else if (pauli_solution(s, false)) {
-        double best_p = -1, best_e = 0;
+    } else if (success || pauli_solution(s, false)) {
+        // With Pauli noise a success is worth the chance that its outcome is right, and
+        // measuring more must beat stopping there.
+        double best_p = success ? correct_probability(s) : -1, best_e = 0;
         for (size_t q = 0; q < code_.n(); q++) {
             const uint64_t bit = uint64_t(1) << q;
             if ((s.lost | s.measured) & bit) continue;
@@ -200,6 +201,13 @@ LossDecoder::Next LossDecoder::next_linear_pauli(Method m, const Masks &ms, Memo
     const PauliState s = ms.pauli();
     Next next;
     if (const std::optional<Op> done = pauli_solution(s, true)) {
+        // With Pauli noise the optimal policy may go on, to complete checks.
+        const OptNode *node = noisy_ && m == Method::Optimal ? &optimal_pauli(s) : nullptr;
+        if (node && node->qubit >= 0) {
+            next.qubit = node->qubit;
+            next.basis = node->basis;
+            return next;
+        }
         next.finished = true;
         next.success = true;
         next.op = *done;

@@ -20,7 +20,7 @@ em++ -O3 -std=c++17 -DNDEBUG -fexceptions -msimd128 \
   "$SRC/bindings_wasm.cpp" \
   "$SRC/core/graphsim.cpp" "$SRC/core/lc_equivalence.cpp" "$SRC/core/loccliff.cpp" "$SRC/core/stabilizer.cpp" \
   "$SRC/circuit/circuit.cpp" \
-  "$SRC/adaptive/graphcode.cpp" "$SRC/adaptive/loss_decoder.cpp" "$SRC/adaptive/loss_linear.cpp" "$SRC/adaptive/loss_state.cpp" \
+  "$SRC/adaptive/graphcode.cpp" "$SRC/adaptive/loss_decoder.cpp" "$SRC/adaptive/loss_flips.cpp" "$SRC/adaptive/loss_linear.cpp" "$SRC/adaptive/loss_state.cpp" \
   -lembind \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createGraphSim \
   -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 \

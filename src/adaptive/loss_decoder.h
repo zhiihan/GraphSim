@@ -60,6 +60,14 @@
 //    (6^n for the arbitrary basis), so it is limited to kMaxOptimalQubits. It
 //    is the reference the other two are measured against.
 //
+// With Pauli noise (`pauli`), an outcome can also be wrong, which nothing
+// announces. A logical Pauli measurement then goes on after a logical operator
+// is measured: the qubits left complete stabilizers, whose known parities
+// reveal flips, and the outcome is corrected by maximum likelihood (Sec. III and
+// Appendix A 2 of the paper; loss_flips.cpp). "enumerate" and "greedy" secure the
+// logical operator first and then choose checks with the same heuristic;
+// "optimal" maximizes the chance that the measurement is both there and right.
+//
 // Qubit sets are 64-bit masks over the input and the code qubits, hence at
 // most 63 code qubits.
 //
@@ -110,6 +118,9 @@ struct LossStrategy {
 
 class LossDecoder {
   public:
+    //! The probabilities of an X, a Y and a Z error on a qubit.
+    using PauliNoise = std::array<double, 3>;
+
     /*! The most code qubits a decoder can hold (64-bit masks over the input and
     the code qubits). Not a practical size: the cost is exponential in n. */
     static constexpr size_t kMaxCodeQubits = 63;
@@ -136,9 +147,13 @@ class LossDecoder {
     transmission, if given, ranks its choices and the least reliable qubit of
     an operator is tried first), "enumerate" (the paper's policy, above) or
     "optimal" (the best adaptive policy at `transmission`, which it needs; at
-    most kMaxOptimalQubits code qubits). */
+    most kMaxOptimalQubits code qubits).
+
+    `pauli` is the Pauli noise on each code qubit before it is measured, one
+    (px, py, pz) per code qubit, or empty for none. It needs a Pauli basis. */
     LossDecoder(const GraphCode &code, const std::string &basis, size_t logical = 0,
-                const std::vector<double> &transmission = {}, const std::string &method = "greedy");
+                const std::vector<double> &transmission = {}, const std::string &method = "greedy",
+                const std::vector<PauliNoise> &pauli = {});
 
     const std::string &basis() const { return basis_; }
     size_t logical() const { return logical_; }
@@ -146,6 +161,8 @@ class LossDecoder {
     bool is_pauli() const { return basis_ != "arbitrary"; }
     //! The per-qubit transmission the decoder was built for, or empty.
     const std::vector<double> &transmission() const { return transmission_; }
+    //! The Pauli noise the decoder was built for, one (px, py, pz) per code qubit, or empty.
+    const std::vector<PauliNoise> &pauli() const { return pauli_; }
     //! "enumerate", "greedy" or "optimal".
     std::string method() const;
     //! The policy in use: "paper", "ranked" or "ranked, least reliable first" (enumerate), else the method.
@@ -221,6 +238,17 @@ class LossDecoder {
     double success_probability(double transmission) const;
     //! The same with one transmission per code qubit (in the order of code.qubits()).
     double success_probability(const std::vector<double> &transmission) const;
+
+    /*! Pauli bases: the exact probability that the logical measurement fails,
+    because no logical operator could be measured or because its corrected
+    outcome is wrong, at the decoder's Pauli noise. Without noise it is
+    1 - success_probability. Walks the whole decision tree. */
+    double fault_probability(const std::vector<double> &transmission) const;
+    /*! Monte Carlo with Pauli noise: for each shot 0 if the logical outcome is
+    right, 1 if it is lost and 2 if it is wrong. The shots are those of
+    sample_shots, which says 0 exactly where this says 1. */
+    std::vector<uint8_t> sample_faults(const std::vector<double> &transmission, size_t shots, uint64_t seed,
+                                       uint64_t first_shot = 0) const;
 
     /*! The loss distance of this decoder: the fewest lost qubits that can make
     it fail, whichever qubits they are. Any loss_distance() - 1 losses are
@@ -331,6 +359,33 @@ class LossDecoder {
     const OptNode &optimal_arbitrary(const ArbState &s) const;
     LossStrategy export_plan(const ArbPlan &p) const;
 
+    // ----- Pauli noise (loss_flips.cpp) -----
+    struct Correction {
+        int outcome = 0;   //!< the corrected logical outcome
+        double error = 0;  //!< the probability that it is wrong all the same
+    };
+    struct Leaf {
+        uint64_t ok, gone;
+        double correct;
+    };
+    void set_pauli(const std::vector<PauliNoise> &pauli);
+    //! The chance that each outcome is wrong, for qubits measured as (px, pz) says.
+    std::vector<double> flip_rates(uint64_t px, uint64_t pz) const;
+    Op to_op(const PauliRow &r) const;
+    Affine compatible_stabilizers(const PauliState &s, bool unmeasured_identity) const;
+    //! Independent generators of the stabilizers whose value the measurements give.
+    std::vector<Op> completed_checks(const PauliState &s) const;
+    //! Whether measuring more qubits could complete another check.
+    bool checks_left(const PauliState &s) const;
+    //! Whether some check still possible has this letter on qubit q.
+    bool in_a_check(const PauliState &s, size_t q, char basis) const;
+    //! The chance that the logical outcome is there and right after correction, over the outcomes.
+    double correct_probability(const PauliState &s) const;
+    std::optional<Op> plan_check(const PauliState &s) const;
+    /*! Correct the logical outcome. Bit q of `results` is the outcome of code
+    position q. With signs = false they are flips relative to noiseless outcomes. */
+    Correction correct(const PauliState &s, uint64_t results, bool signs) const;
+
     // ----- Shared -----
     enum class Policy { Paper, Rank, RankLeastReliableFirst };
     void choose_policy();
@@ -360,6 +415,7 @@ class LossDecoder {
         size_t strat = 0;               //!< enumerate, arbitrary basis: the strategy, an index of strategies_
         bool target_measured = false;   //!< enumerate, arbitrary basis
         std::optional<Op> op;           //!< greedy, Pauli: the operator being measured
+        std::optional<Op> check;        //!< Pauli noise: the check being measured
         ArbPlan plan;                   //!< greedy, arbitrary basis: the strategy being measured
     };
     //! A policy's answer: the next attempt, or that decoding has finished.
@@ -371,6 +427,8 @@ class LossDecoder {
         std::optional<LossStrategy> strategy;  //!< arbitrary basis, on success
     };
     Next policy_next(Method m, const Masks &s, Memory &mem) const;
+    //! Pauli noise: the next check qubit after the logical operator is measured, or `done` if no check helps.
+    Next next_check(Next done, const Masks &s, Memory &mem) const;
     Next next_enumerate_pauli(const Masks &s) const;
     Next next_linear_pauli(Method m, const Masks &s, Memory &mem) const;
     Next next_enumerate_arbitrary(const Masks &s, Memory &mem) const;
@@ -393,11 +451,18 @@ class LossDecoder {
     std::string basis_;
     size_t logical_;
     std::vector<double> transmission_;  //!< empty: choices that ignore the transmission
+    std::vector<PauliNoise> pauli_;     //!< empty: none
+    bool noisy_ = false;                //!< some Pauli error has a probability above 0
     Policy policy_ = Policy::Paper;
     Method method_ = Method::Enumerate;
     //! The logical operator times the code's stabilizers (Pauli), or the register's stabilizer group (arbitrary).
     gf2::PauliCoset coset_;
+    gf2::PauliCoset stabilizers_;  //!< Pauli bases: the code's stabilizers alone
     mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
+    // Pauli noise: answers already found, by state.
+    mutable std::unordered_map<Key, double, KeyHash> correct_cache_;
+    mutable std::unordered_map<Key, std::optional<Op>, KeyHash> check_cache_;
+    mutable std::optional<std::vector<Leaf>> faults_;
     // Greedy method, arbitrary basis: answers already found, by state.
     mutable std::unordered_map<Key, std::optional<ArbPlan>, KeyHash> success_cache_;
     mutable std::unordered_map<PlanKey, ArbPlan, KeyHash> plan_cache_;
@@ -441,7 +506,9 @@ class LossDecoder::State {
     True means one may be (two checks exist, but may disagree on qubits not yet
     measured). */
     bool possible() const;
-    //! success(), or not possible(), or no code qubit left to measure.
+    /*! success(), or not possible(), or no code qubit left to measure. With
+    Pauli noise a success is not terminal while more checks can be completed;
+    the decoder's own policy may stop before, when none of them helps. */
     bool terminal() const;
     //! Rounds so far.
     size_t round() const { return round_; }
@@ -458,7 +525,8 @@ class LossDecoder::State {
 
     /*! Every attempt that keeps the decoding possible() if its qubit arrives,
     by qubit and then basis (X, Y, Z, arbitrary). Nothing once terminal(). A
-    lost qubit is the same whatever basis was tried, so that does not count. */
+    lost qubit is the same whatever basis was tried, so that does not count.
+    With Pauli noise, once success(): the attempts that are part of a check. */
     std::vector<LossAction> actions() const;
     /*! The same as a mask: entry 4 q + b is 1 if basis b (X, Y, Z, arbitrary) of
     code qubit q (in the order of code.qubits()) is in actions(). */
@@ -496,8 +564,11 @@ class LossDecoder::State {
     Circuit circuit() const;
     /*! Pauli, on success: the value of the logical measurement as a bit (0
     for eigenvalue +1), from the result bits of circuit()'s measurements, in
-    order. */
+    order. With Pauli noise it is corrected by maximum likelihood. */
     int logical_outcome(const std::vector<int> &results) const;
+    /*! Pauli, on success: the probability that logical_outcome(results) is
+    wrong, given the results and the decoder's Pauli noise (0 without noise). */
+    double error_probability(const std::vector<int> &results) const;
     std::string str() const;
 
     //! Keeps the decoder alive, for the Python bindings.
@@ -505,6 +576,7 @@ class LossDecoder::State {
 
   private:
     friend class LossDecoder;
+    Correction correction(const std::vector<int> &results) const;
     State apply_one(size_t pos, char basis, bool arrived, bool keep_memory) const;
     //! Make the attempt, in place: the masks and the history, not the round or the memory.
     void push(size_t pos, char basis, bool arrived);

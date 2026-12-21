@@ -799,7 +799,8 @@ class LossDecoder:
         def actions(self) -> list[LossDecoder.Action]:
             """
                         The attempts worth making: each untouched code qubit in each basis after which,
-                        if the qubit arrives, decoding is still possible. Empty once terminal.
+                        if the qubit arrives, decoding is still possible. Empty once terminal. With Pauli
+                        noise, after success: the attempts that are part of a check.
             """
         def apply(self, action: LossDecoder.Action, arrived: bool) -> LossDecoder.State:
             """
@@ -811,6 +812,12 @@ class LossDecoder:
                         The measurements so far as a Circuit: MX, MY or M for each Pauli attempt whose qubit
                         arrived, in order, on the code qubits' vertices. Lost qubits and arbitrary-basis
                         attempts are not in it. Valid Stim.
+            """
+        def error_probability(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> float:
+            """
+                        Pauli, on success: the probability that logical_outcome(results) is wrong all the same.
+            
+                        It depends on this shot's results and on the decoder's Pauli noise; 0 without noise.
             """
         def key(self) -> tuple[int, int, int, int]:
             """
@@ -827,6 +834,9 @@ class LossDecoder:
             """
                         Pauli, on success: the value of the logical measurement as a bit (0 for +1), from
                         the result bits of circuit()'s measurements, in order.
+            
+                        With Pauli noise, corrected by maximum likelihood from the checks that the results
+                        complete; error_probability(results) says how sure it is.
             """
         def measure(self, qubit: typing.SupportsInt | typing.SupportsIndex, basis: str, *, arrived: bool = True) -> LossDecoder.State:
             """
@@ -908,14 +918,17 @@ class LossDecoder:
         @property
         def terminal(self) -> bool:
             """
-            success, or not possible, or every code qubit attempted.
+                        success, or not possible, or every code qubit attempted.
+            
+                        With Pauli noise, a success is not terminal while more checks can be completed. The
+                        decoder's own policy may stop before that, when no check would help.
             """
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         """
         The seed that sample_shots(..., seed=seed) uses for shot number `shot`.
         """
-    def __init__(self, code: GraphCode, basis: str, logical: typing.SupportsInt | typing.SupportsIndex = 0, *, transmission: typing.Any = None, method: str = 'greedy') -> None:
+    def __init__(self, code: GraphCode, basis: str, logical: typing.SupportsInt | typing.SupportsIndex = 0, *, transmission: typing.Any = None, method: str = 'greedy', pauli: typing.Any = None) -> None:
         """
                     A decoder for a logical measurement of logical qubit `logical` of the code, in `basis`.
         
@@ -942,6 +955,14 @@ class LossDecoder:
                       dynamic programming over the measured and lost qubits. Its cost grows as 5^n
                       (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
                       reference to measure the other two against.
+        
+                    `pauli` is the Pauli noise on each code qubit before it is measured, for the bases
+                    'X', 'Y' and 'Z': (px, py, pz) for every code qubit, or a list with one per code
+                    qubit. An outcome in X is then wrong with probability py + pz, and so on. The
+                    decoder goes on after a logical operator is measured, to complete checks
+                    (stabilizers) that reveal flips, and State.logical_outcome corrects the outcome by
+                    maximum likelihood. 'optimal' then maximizes the chance that the logical outcome is
+                    there and right; the other two secure the logical operator first.
         """
     def __repr__(self) -> str:
         ...
@@ -964,6 +985,14 @@ class LossDecoder:
                     outcomes[i] says whether the qubit of the i-th attempt the decoder asked for was there
                     (True) or lost (False). next_action of the State says what to attempt next, or None
                     once decoding has ended.
+        """
+    def fault_probability(self, transmission: typing.Any = None) -> float:
+        """
+                    Exact probability that a logical X, Y or Z measurement fails: lost, or wrong after correction.
+        
+                    Uses the decoder's Pauli noise. Without noise it is 1 - success_probability. It walks
+                    the decision tree, so it is for small codes; sample_faults estimates it for others.
+                    ``transmission`` is as in success_probability.
         """
     def initial_state(self) -> LossDecoder.State:
         """
@@ -1019,6 +1048,14 @@ class LossDecoder:
         Decode once, each qubit there with probability `transmission` (a float or one per code qubit;
         None: the decoder's own, or 1), and return the final State. Reproducible from the seed.
         """
+    def sample_faults(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.uint8]:
+        """
+                    Monte Carlo with loss and the decoder's Pauli noise, for the bases 'X', 'Y' and 'Z'.
+        
+                    Returns a uint8 array with one entry per shot: 0 if the logical outcome is right, 1 if
+                    it is lost, 2 if it is there but wrong after correction. The shots are those of
+                    sample_shots, which returns False exactly where this returns 1.
+        """
     def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.bool]:
         """
                     Monte Carlo: decode ``shots`` independent shots and return which succeeded, as a bool array.
@@ -1068,6 +1105,11 @@ class LossDecoder:
     def method(self) -> str:
         """
         'enumerate', 'greedy' or 'optimal'.
+        """
+    @property
+    def pauli(self) -> typing.Any:
+        """
+        The Pauli noise the decoder was built for, one (px, py, pz) per code qubit, or None.
         """
     @property
     def policy(self) -> str:

@@ -83,6 +83,11 @@ def test_metadata():
 def test_other_tasks_are_refused():
     with pytest.raises(ValueError, match="FusionTask"):
         compiled(gs.LossTask(code(PENTAGON), loss=0.1))
+    # Flips are p_flip, so Pauli noise in the circuit would be ignored.
+    task = gs.FusionTask(code(PENTAGON), p_fail=0.5)
+    task.circuit.append("X_ERROR", [1], 0.1)
+    with pytest.raises(ValueError, match="only apply HERALDED_ERASE, but"):
+        compiled(task)
 
 
 def test_collect_with_sinter():

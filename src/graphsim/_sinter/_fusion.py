@@ -14,7 +14,7 @@ import stim
 
 import graphsim
 
-from ._loss import _check_loss_only
+from ._loss import _check_noise
 from ._sampler import SeededSampler
 
 __all__ = ["FusionTask", "fusion_decoders"]
@@ -189,7 +189,7 @@ class _CompiledFusionSampler(sinter.CompiledSampler):
             raise ValueError(
                 "A fusion sampler needs a task made by graphsim.FusionTask."
             )
-        _check_loss_only(graphsim.Circuit(str(stim_circuit)))
+        _check_noise(graphsim.Circuit(str(stim_circuit)), pauli=False)
 
         # Split the circuit back into the two blocks. Code A has n code qubits and one input.
         offset = int(metadata["n"]) + 1

@@ -50,8 +50,13 @@ void LossDecoder::check_method(Method m) const {
 }
 
 LossDecoder::Next LossDecoder::policy_next(Method m, const Masks &s, Memory &mem) const {
-    if (m == Method::Enumerate) return is_pauli() ? next_enumerate_pauli(s) : next_enumerate_arbitrary(s, mem);
-    return is_pauli() ? next_linear_pauli(m, s, mem) : next_linear_arbitrary(m, s, mem);
+    if (!is_pauli()) {
+        return m == Method::Enumerate ? next_enumerate_arbitrary(s, mem) : next_linear_arbitrary(m, s, mem);
+    }
+    Next next = m == Method::Enumerate ? next_enumerate_pauli(s) : next_linear_pauli(m, s, mem);
+    // Pauli noise: the logical operator is secured, now check it. (The optimal policy plans both at once.)
+    if (noisy_ && next.success && m != Method::Optimal) return next_check(std::move(next), s, mem);
+    return next;
 }
 
 void LossDecoder::record(Masks &s, size_t q, char basis, bool arrived) {
@@ -124,7 +129,8 @@ bool LossDecoder::State::terminal() const {
     const size_t n = d.code_.n();
     const uint64_t all = n == 64 ? ~uint64_t(0) : (uint64_t(1) << n) - 1;
     if ((m_.touched() & all) == all) return true;
-    return d.masks_success(m_) || !d.masks_possible(m_);
+    if (d.masks_success(m_)) return !(d.noisy_ && d.checks_left(m_.pauli()));
+    return !d.masks_possible(m_);
 }
 
 LossDecoder::State LossDecoder::State::apply_one(size_t pos, char basis, bool arrived, bool keep_memory) const {
@@ -213,9 +219,14 @@ std::vector<uint8_t> LossDecoder::State::action_mask() const {
     if (terminal()) return mask;
     const char bases[4] = {'X', 'Y', 'Z', 'A'};
     const int num_bases = d.is_pauli() ? 3 : 4;
+    const bool checking = d.noisy_ && d.masks_success(m_);
     for (size_t q = 0; q < n; q++) {
         if ((m_.touched() >> q) & 1) continue;
         for (int b = 0; b < num_bases; b++) {
+            if (checking) {
+                mask[4 * q + size_t(b)] = d.in_a_check(m_.pauli(), q, bases[b]);
+                continue;
+            }
             Masks after = m_;
             record(after, q, bases[b], true);
             mask[4 * q + size_t(b)] = d.masks_possible(after);
@@ -308,11 +319,12 @@ Circuit LossDecoder::State::circuit() const {
     return c;
 }
 
-int LossDecoder::State::logical_outcome(const std::vector<int> &results) const {
+LossDecoder::Correction LossDecoder::State::correction(const std::vector<int> &results) const {
     const LossDecoder &d = decoder();
     if (!d.is_pauli()) throw std::logic_error("Only a Pauli decoding has a logical outcome.");
-    const std::optional<Op> op = d.pauli_solution(m_.pauli(), true);
-    if (!op) throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
+    if (!success()) {
+        throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
+    }
     std::vector<size_t> positions;
     for (const Event &e : history_) {
         if (e.arrived) positions.push_back(d.position(e.action.qubit));
@@ -322,11 +334,15 @@ int LossDecoder::State::logical_outcome(const std::vector<int> &results) const {
                                     " results, one per measurement of circuit(), got " +
                                     std::to_string(results.size()) + ".");
     }
-    int bit = (op->phase >> 1) & 1;
-    for (size_t i = 0; i < results.size(); i++) {
-        if ((op->support() >> positions[i]) & 1) bit ^= results[i] & 1;
-    }
-    return bit;
+    uint64_t bits = 0;
+    for (size_t i = 0; i < results.size(); i++) bits |= uint64_t(results[i] & 1) << positions[i];
+    return d.correct(m_.pauli(), bits, true);
+}
+
+int LossDecoder::State::logical_outcome(const std::vector<int> &results) const { return correction(results).outcome; }
+
+double LossDecoder::State::error_probability(const std::vector<int> &results) const {
+    return correction(results).error;
 }
 
 std::string LossDecoder::State::str() const {

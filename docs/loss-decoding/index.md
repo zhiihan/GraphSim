@@ -10,4 +10,5 @@ step-by-step.md
 state.md
 methods.md
 shots.md
+pauli-errors.md
 ```

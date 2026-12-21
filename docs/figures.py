@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
 import graphsim
 
@@ -358,6 +359,66 @@ def loss_figure():
     save(fig, "loss-decoding/pentagon-break-even.png")
 
 
+def pauli_error_figure():
+    """The cube code with loss and Pauli errors, as in Fig. 6(b) and (d) of Bell et al."""
+    edges = [(a, a ^ (1 << b)) for a in range(8) for b in range(3) if a < a ^ (1 << b)]
+    cube = graphsim.GraphCode.from_edges(edges, 0)
+
+    def fault(loss, lam):
+        return graphsim.LossDecoder(
+            cube, "Z", transmission=1 - loss, pauli=(lam,) * 3
+        ).fault_probability()
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9.6, 3.9))
+    lam = np.linspace(0, 0.06, 61)
+    # The checks matter: the same code read out from its lightest logical operator alone (3 qubits).
+    unchecked = 0.5 - 0.5 * (1 - 4 * lam) ** 3
+    left.plot(100 * lam, 200 * lam, color=GREY, lw=1.5, ls="--", label="a bare qubit")
+    left.plot(100 * lam, 100 * unchecked, color=ORANGE, lw=2, label="no checks")
+    left.plot(
+        100 * lam,
+        [100 * fault(0, float(v)) for v in lam],
+        color=BLUE,
+        lw=2,
+        label="corrected",
+    )
+    left.set_xlabel("Pauli error rate λ (%)")
+    left.set_ylabel("wrong logical outcome (%)")
+    left.set_title("Errors only", loc="left", fontsize=10)
+    left.set_xlim(0, 6)
+    left.set_ylim(0, 20)
+    left.legend(frameon=False, loc="upper left")
+
+    loss = np.linspace(0.005, 0.6, 60)
+    lams = np.linspace(0, 0.1, 51)
+    ratio = np.array(
+        [
+            [fault(float(p), float(v)) / (1 - (1 - p) * (1 - 2 * v)) for p in loss]
+            for v in lams
+        ]
+    )
+    cmap = LinearSegmentedColormap.from_list("ratio", [BLUE, "#f0f0f0", ORANGE])
+    mesh = right.pcolormesh(
+        100 * loss,
+        100 * lams,
+        ratio,
+        cmap=cmap,
+        norm=TwoSlopeNorm(1, 0, 1.5),
+        shading="gouraud",
+        rasterized=True,
+    )
+    lines = right.contour(
+        100 * loss, 100 * lams, ratio, levels=[0.5, 0.75, 1], colors=INK, linewidths=1
+    )
+    right.clabel(lines, fmt="%g", fontsize=8)
+    right.set_xlabel("loss of each code qubit (%)")
+    right.set_ylabel("Pauli error rate λ (%)")
+    right.set_title("Logical fault / bare-qubit fault", loc="left", fontsize=10)
+    fig.colorbar(mesh, ax=right, ticks=[0, 0.5, 1, 1.5])
+    fig.tight_layout()
+    save(fig, "loss-decoding/cube-pauli-errors.png")
+
+
 def methods_figure():
     """The three decoding methods on a five-qubit code, Pauli X measurement."""
     reg = graphsim.GraphRegister(6)
@@ -447,5 +508,6 @@ if __name__ == "__main__":
     lc_class_figure()
     encoder_figure()
     loss_figure()
+    pauli_error_figure()
     methods_figure()
     noise_figure()

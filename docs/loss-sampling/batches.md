@@ -83,8 +83,11 @@ if __name__ == "__main__":
 
 Notes:
 
-- These samplers take loss only. A task circuit with other noise is refused,
-  because a failed shot would then mean something else.
+- These samplers take loss and one-qubit Pauli noise, `LossTask(code, loss=...,
+  pauli=(px, py, pz))`. With Pauli noise an error is a shot whose logical outcome
+  is lost or wrong, and the custom counts `lost` and `wrong` say which (see
+  [Correcting Pauli errors](/loss-decoding/pauli-errors.md)). A task circuit with
+  other noise is refused, because a failed shot would then mean something else.
 - Leave `seed` as `None` under sinter, so every worker draws different shots.
   `collect(seed=...)` gives each worker its own stream, as it does for
   {py:class}`graphsim.circuit.SinterAdapter`.
