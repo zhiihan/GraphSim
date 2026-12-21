@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 #include "adaptive/gf2.h"
+#include "adaptive/pauli_coset.h"
 #include "adaptive/loss_decoder.h"
 
 namespace graphsim {
@@ -22,8 +23,9 @@ namespace {
 using gf2::letter_at;
 using gf2::lowest_bit;
 using gf2::popcount64;
-using gf2::splitmix64;
 using gf2::Affine;
+using gf2::Bits;
+using gf2::PauliCoset;
 using gf2::lower;
 using gf2::parse_row;
 using gf2::uniform;
@@ -194,17 +196,10 @@ struct FusionModel {
     };
     struct KeyHash {
         size_t operator()(const Key &k) const {
-            uint64_t state = k.lost;
-            uint64_t h = splitmix64(state);
-            for (uint64_t v : {k.single, k.sx, k.sz, k.fused}) {
-                state ^= v;
-                h ^= splitmix64(state);
-            }
-            for (char c : k.pairs) {
-                state ^= uint64_t(uint8_t(c));
-                h ^= splitmix64(state);
-            }
-            return size_t(h);
+            gf2::WordHash h;
+            for (uint64_t v : {k.lost, k.single, k.sx, k.sz, k.fused}) h.add(v);
+            for (char c : k.pairs) h.add(uint64_t(uint8_t(c)));
+            return size_t(h.value());
         }
     };
     // Given logical success, before the syndrome is known: the readout is accepted and right, or
@@ -243,11 +238,10 @@ struct FusionModel {
     std::vector<std::pair<size_t, size_t>> pairs;
     std::vector<int> transversal_choice;
 
-    // rows[0] = X_a X_b, rows[1] = Z_a Z_b, rows[2 + i] = stabilizer generator i, over N positions.
-    std::vector<PauliRow> rows;
-    uint64_t base_x[2] = {0, 0}, base_z[2] = {0, 0};
-    std::vector<uint64_t> gen_x, gen_z;  // per generator: mask over positions
-    std::vector<uint64_t> colx, colz;    // per position: mask over generators
+    // X_a X_b and Z_a Z_b, each times the stabilizers of both codes, over N positions.
+    PauliCoset ops[2];
+    PauliCoset stabilizers;  // the same generators, times the identity
+    size_t num_stabilizers = 0;
 
     mutable std::unordered_map<Key, Plan, KeyHash> plan_cache;
     mutable std::unordered_map<Key, OptNode, KeyHash> opt_cache;
@@ -296,35 +290,13 @@ struct FusionModel {
 
     // ----- Linear algebra -----
 
-    // Constrain position p of operator w (0: XX, 1: ZZ): 'I', a letter, or lowercase for the identity or that letter.
-    bool add_pos(Affine &a, int w, size_t p, char what) const {
-        const bool bx = (base_x[w] >> p) & 1, bz = (base_z[w] >> p) & 1;
-        const uint64_t cx = colx[p], cz = colz[p];
-        switch (what) {
-        case 'I': return a.add(cx, bx) && a.add(cz, bz);
-        case 'X': return a.add(cx, !bx) && a.add(cz, bz);
-        case 'Y': return a.add(cx, !bx) && a.add(cz, !bz);
-        case 'Z': return a.add(cx, bx) && a.add(cz, !bz);
-        case 'x': return a.add(cz, bz);
-        case 'z': return a.add(cx, bx);
-        case 'y': return a.add(cx ^ cz, bx != bz);
-        }
-        throw std::logic_error("Unknown constraint.");
-    }
-
     // The restriction of operator w to (pa, pb) lies in span{P_a P_b, Q_a Q_b}: two equations.
     bool add_pair(Affine &a, int w, size_t pa, size_t pb, const FusionBasis &basis) const {
         const unsigned u1 = pair_vector(basis.pa, basis.pb), u2 = pair_vector(basis.qa, basis.qb);
         int found = 0;
         for (unsigned v = 1; v < 16 && found < 2; v++) {
             if (parity4(v & u1) || parity4(v & u2)) continue;
-            uint64_t c = 0;
-            bool rhs = false;
-            if (v & 1) c ^= colx[pa], rhs ^= (base_x[w] >> pa) & 1;
-            if (v & 2) c ^= colz[pa], rhs ^= (base_z[w] >> pa) & 1;
-            if (v & 4) c ^= colx[pb], rhs ^= (base_x[w] >> pb) & 1;
-            if (v & 8) c ^= colz[pb], rhs ^= (base_z[w] >> pb) & 1;
-            if (!a.add(c, rhs)) return false;
+            if (!ops[w].constrain_parity(a, pa, pb, v)) return false;
             found++;
         }
         return true;
@@ -351,43 +323,13 @@ struct FusionModel {
             } else {
                 continue;
             }
-            if (!add_pos(a, w, p, what)) return false;
+            if (!ops[w].constrain(a, p, what)) return false;
         }
         for (const FusionState::Pair &pr : s.pairs_) {
             if (!add_pair(a, w, pr.a, pr.b, pr.basis)) return false;
         }
         if (extra && !add_pair(a, w, extra->a, extra->b, extra->basis)) return false;
         return true;
-    }
-
-    void op_bits(int w, uint64_t c, uint64_t &x, uint64_t &z) const {
-        x = base_x[w];
-        z = base_z[w];
-        for (; c; c &= c - 1) {
-            const int i = lowest_bit(c);
-            x ^= gen_x[size_t(i)];
-            z ^= gen_z[size_t(i)];
-        }
-    }
-
-    PauliRow op_row(int w, uint64_t c) const {
-        PauliRow r = rows[size_t(w)];
-        for (; c; c &= c - 1) r.multiply_by(rows[size_t(lowest_bit(c)) + 2]);
-        return r;
-    }
-
-    PauliRow stabilizer_row(uint64_t c) const {
-        PauliRow r(N);
-        for (; c; c &= c - 1) r.multiply_by(rows[size_t(lowest_bit(c)) + 2]);
-        return r;
-    }
-
-    // Force positions in `order` to the identity where the equations allow it.
-    void minimize(Affine &a, int w, const std::vector<size_t> &order) const {
-        for (size_t q : order) {
-            Affine b = a;
-            if (add_pos(b, w, q, 'I')) a = std::move(b);
-        }
     }
 
     bool recovered(const FusionState &s, int w) const {
@@ -409,10 +351,10 @@ struct FusionModel {
         return constrain(a, 0, s, false) && constrain(b, 1, s, false);
     }
 
-    // Whether the operator (x, z) uses the parity of pair `pr` that a flip makes wrong.
-    static bool uses_flippable(uint64_t x, uint64_t z, const FusionState::Pair &pr) {
-        const unsigned r = unsigned((x >> pr.a) & 1) | unsigned((z >> pr.a) & 1) << 1 |
-                           unsigned((x >> pr.b) & 1) << 2 | unsigned((z >> pr.b) & 1) << 3;
+    // Whether operator o uses the parity of pair `pr` that a flip makes wrong.
+    static bool uses_flippable(const Bits &o, const FusionState::Pair &pr) {
+        const unsigned r = unsigned((o.x >> pr.a) & 1) | unsigned((o.z >> pr.a) & 1) << 1 |
+                           unsigned((o.x >> pr.b) & 1) << 2 | unsigned((o.z >> pr.b) & 1) << 3;
         const unsigned uP = pair_vector(pr.basis.pa, pr.basis.pb), uQ = pair_vector(pr.basis.qa, pr.basis.qb);
         for (unsigned alpha = 0; alpha < 2; alpha++) {
             for (unsigned beta = 0; beta < 2; beta++) {
@@ -440,9 +382,9 @@ struct FusionModel {
         FlipModel f;
         const size_t n = s.pairs_.size();
         f.effect.assign(n, 0);
-        auto exposed = [&](uint64_t x, uint64_t z) {  // the pairs whose flip changes this operator
+        auto exposed = [&](const Bits &o) {  // the pairs whose flip changes this operator
             uint64_t v = 0;
-            for (size_t i = 0; i < n; i++) v |= uint64_t(uses_flippable(x, z, s.pairs_[i])) << i;
+            for (size_t i = 0; i < n; i++) v |= uint64_t(uses_flippable(o, s.pairs_[i])) << i;
             return v;
         };
         auto record = [&](uint64_t v, size_t bit) {
@@ -452,27 +394,20 @@ struct FusionModel {
         for (int w = 0; w < 2; w++) {
             Affine a;
             if (!constrain(a, w, s, true)) throw std::logic_error("A logical parity is not known.");
-            uint64_t x, z;
-            op_bits(w, a.solution(), x, z);
-            record(exposed(x, z), size_t(w));
+            record(exposed(ops[w].at(a.solution())), size_t(w));
             if (w == 0) known = std::move(a);
         }
         // The measured stabilizers solve the same equations with every right-hand side 0: one per free coefficient.
         uint64_t pivots = 0;
         for (const Affine::Row &r : known.rows) pivots |= r.pivot;
         std::vector<uint64_t> independent;
-        for (size_t g = 0; g < gen_x.size() && f.checks.size() < kMaxChecks; g++) {
+        for (size_t g = 0; g < num_stabilizers && f.checks.size() < kMaxChecks; g++) {
             if ((pivots >> g) & 1) continue;
             uint64_t c = uint64_t(1) << g;
             for (const Affine::Row &r : known.rows) {
                 if ((r.c >> g) & 1) c |= r.pivot;
             }
-            uint64_t x = 0, z = 0;
-            for (uint64_t m = c; m; m &= m - 1) {
-                x ^= gen_x[size_t(lowest_bit(m))];
-                z ^= gen_z[size_t(lowest_bit(m))];
-            }
-            const uint64_t v = exposed(x, z);
+            const uint64_t v = exposed(stabilizers.at(c));
             uint64_t rest = v;
             for (uint64_t e : independent) rest = std::min(rest, rest ^ e);
             if (!rest) continue;  // no flip changes it, or the checks so far already tell
@@ -602,30 +537,12 @@ struct FusionModel {
     size_t measured_syndrome(const FusionState &s, const FlipModel &f, const std::vector<int> &results) const {
         size_t syndrome = 0;
         for (size_t i = 0; i < f.checks.size(); i++) {
-            syndrome |= size_t(read_operator(s, stabilizer_row(f.checks[i]), results)) << i;
+            syndrome |= size_t(read_operator(s, stabilizers.row(f.checks[i]), results)) << i;
         }
         return syndrome;
     }
 
     // ----- Planning (bell_fixed_pair and greedy) -----
-
-    std::vector<std::vector<size_t>> orders(uint64_t free, uint64_t seed) const {
-        std::vector<size_t> base;
-        for (uint64_t m = free; m; m &= m - 1) base.push_back(size_t(lowest_bit(m)));
-        std::stable_sort(base.begin(), base.end(), [&](size_t a, size_t b) {
-            if (eta[a] != eta[b]) return eta[a] < eta[b];
-            return a > b;
-        });
-        std::vector<std::vector<size_t>> out = {base};
-        if (base.size() < 2) return out;
-        uint64_t state = seed;
-        for (size_t i = 1; i < kOrders; i++) {
-            std::vector<size_t> o = base;
-            for (size_t j = o.size() - 1; j > 0; j--) std::swap(o[j], o[size_t(splitmix64(state) % (j + 1))]);
-            out.push_back(o);
-        }
-        return out;
-    }
 
     std::vector<double> plan_score(const Plan &p) const {
         const double pending = double(popcount64(p.pending)) + (p.extra ? 1.0 : 0.0);
@@ -656,23 +573,19 @@ struct FusionModel {
             Affine a, b;
             if (!constrain(a, 0, s, false, 0, 0, 0, extra) || !constrain(b, 1, s, false, 0, 0, 0, extra)) return;
         }
-        for (const std::vector<size_t> &order : orders(untouched, seed)) {
+        for (const std::vector<size_t> &order : gf2::elimination_orders(untouched, eta, seed, kOrders)) {
             for (int first = 0; first < 2; first++) {
                 const int w1 = first, w2 = 1 - first;
                 Affine a1;
                 if (!constrain(a1, w1, s, false, 0, 0, 0, extra)) continue;
-                minimize(a1, w1, order);
-                uint64_t x1, z1;
-                op_bits(w1, a1.solution(), x1, z1);
-                x1 &= untouched;
-                z1 &= untouched;
+                ops[w1].minimize(a1, order);
+                const Bits o1 = ops[w1].at(a1.solution());
+                const uint64_t x1 = o1.x & untouched, z1 = o1.z & untouched;
                 Affine a2;
                 if (!constrain(a2, w2, s, false, x1, z1, x1 | z1, extra)) continue;
-                minimize(a2, w2, order);
-                uint64_t x2, z2;
-                op_bits(w2, a2.solution(), x2, z2);
-                x2 &= untouched;
-                z2 &= untouched;
+                ops[w2].minimize(a2, order);
+                const Bits o2 = ops[w2].at(a2.solution());
+                const uint64_t x2 = o2.x & untouched, z2 = o2.z & untouched;
                 Plan p;
                 p.found = true;
                 p.extra = extra != nullptr;
@@ -1283,7 +1196,7 @@ std::pair<int, int> FusionState::logical_outcomes(const std::vector<int> &result
     const unsigned correction = FusionModel::readout(f, m.measured_syndrome(*this, f, results)).correction;
     int bits[2];
     for (int w = 0; w < 2; w++) {
-        bits[w] = m.read_operator(*this, m.op_row(w, *m.solution(*this, w)), results) ^ int((correction >> w) & 1);
+        bits[w] = m.read_operator(*this, m.ops[w].row(*m.solution(*this, w)), results) ^ int((correction >> w) & 1);
     }
     return {bits[0], bits[1]};
 }
@@ -1310,7 +1223,7 @@ std::vector<std::string> FusionState::checks() const {
     const FusionModel &m = model(m_);
     require_success(*this);
     std::vector<std::string> out;
-    for (uint64_t c : m.flip_model(*this).checks) out.push_back(signed_letters(m.stabilizer_row(c), m.N));
+    for (uint64_t c : m.flip_model(*this).checks) out.push_back(signed_letters(m.stabilizers.row(c), m.N));
     return out;
 }
 
@@ -1318,7 +1231,7 @@ std::pair<std::string, std::string> FusionState::logical_operators() const {
     const FusionModel &m = model(m_);
     require_success(*this);
     std::string out[2];
-    for (int w = 0; w < 2; w++) out[w] = signed_letters(m.op_row(w, *m.solution(*this, w)), m.N);
+    for (int w = 0; w < 2; w++) out[w] = signed_letters(m.ops[w].row(*m.solution(*this, w)), m.N);
     return {out[0], out[1]};
 }
 
@@ -1459,33 +1372,13 @@ FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, d
     PauliRow xx = embed(code_a.logical_x()[0], m->na, 0), zz = embed(code_a.logical_z()[0], m->na, 0);
     xx.multiply_by(embed(code_b.logical_x()[0], m->nb, m->na));
     zz.multiply_by(embed(code_b.logical_z()[0], m->nb, m->na));
-    m->rows = {xx, zz};
-    for (const std::string &s : code_a.stabilizers()) m->rows.push_back(embed(s, m->na, 0));
-    for (const std::string &s : code_b.stabilizers()) m->rows.push_back(embed(s, m->nb, m->na));
-    const size_t G = m->rows.size() - 2;
-    if (G > 64) throw std::logic_error("More than 64 stabilizer generators.");
-    for (int w = 0; w < 2; w++) {
-        for (size_t q = 0; q < N; q++) {
-            if (m->rows[size_t(w)].xbit(q)) m->base_x[w] |= uint64_t(1) << q;
-            if (m->rows[size_t(w)].zbit(q)) m->base_z[w] |= uint64_t(1) << q;
-        }
-    }
-    m->gen_x.assign(G, 0);
-    m->gen_z.assign(G, 0);
-    m->colx.assign(N, 0);
-    m->colz.assign(N, 0);
-    for (size_t i = 0; i < G; i++) {
-        for (size_t q = 0; q < N; q++) {
-            if (m->rows[i + 2].xbit(q)) {
-                m->gen_x[i] |= uint64_t(1) << q;
-                m->colx[q] |= uint64_t(1) << i;
-            }
-            if (m->rows[i + 2].zbit(q)) {
-                m->gen_z[i] |= uint64_t(1) << q;
-                m->colz[q] |= uint64_t(1) << i;
-            }
-        }
-    }
+    std::vector<PauliRow> gens;
+    for (const std::string &s : code_a.stabilizers()) gens.push_back(embed(s, m->na, 0));
+    for (const std::string &s : code_b.stabilizers()) gens.push_back(embed(s, m->nb, m->na));
+    m->ops[0] = PauliCoset(xx, gens, N);
+    m->ops[1] = PauliCoset(zz, gens, N);
+    m->stabilizers = PauliCoset(PauliRow(N), gens, N);
+    m->num_stabilizers = gens.size();
     if (m->method == FusionModel::Method::Transversal) m->choose_transversal();
     m_ = m;
 }

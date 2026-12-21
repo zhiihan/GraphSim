@@ -24,7 +24,7 @@
 //    and P_b, so only Q_a Q_b can flip (failure in Z leaves only XX exposed).
 //
 // Deciding whether a logical parity has been measured is the same GF(2)
-// question as in LossDecoder (loss_linear.cpp). The parity L is known when
+// question as in LossDecoder (pauli_coset.h). The parity L is known when
 // L * s, for some s in the stabilizer group of the two blocks, is a product
 // of the operators measured so far. On a qubit measured in P that is a
 // constraint I or P; on a lost or untouched qubit, I; on a fused pair, the

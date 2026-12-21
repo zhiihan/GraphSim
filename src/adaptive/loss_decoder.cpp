@@ -72,8 +72,8 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                 "An arbitrary-basis measurement needs a code with one logical qubit, this one has " +
                 std::to_string(code.k()) + ".");
         }
-        // Every decoder has the linear spaces, for its states and the greedy and optimal policies.
-        build_spaces();
+        // Every decoder has the coset, for its states and the greedy and optimal policies.
+        coset_ = register_group();
         if (method_ != Method::Enumerate) {
             if (method_ == Method::Optimal) optimal_arbitrary(ArbState{});
             return;
@@ -91,17 +91,16 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         base.phase = (base.phase + 1) & 3;
     }
     if (base.phase & 1) throw std::logic_error("The logical Y operator came out anti-Hermitian.");
-    space_.rows = {base};
-    for (const std::string &s : code.stabilizers()) space_.rows.push_back(parse_row(s, n));
-    build_spaces();
+    std::vector<PauliRow> gens;
+    for (const std::string &s : code.stabilizers()) gens.push_back(parse_row(s, n));
+    coset_ = gf2::PauliCoset(base, gens, n);
     if (method_ != Method::Enumerate) {
         if (method_ == Method::Optimal) optimal_pauli(PauliState{});
         return;
     }
 
     std::vector<PauliRow> rows = {base};
-    for (const std::string &s : code.stabilizers()) {
-        const PauliRow g = parse_row(s, n);
+    for (const PauliRow &g : gens) {
         const size_t count = rows.size();
         for (size_t i = 0; i < count; i++) {
             PauliRow r = rows[i];
@@ -110,12 +109,8 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         }
     }
     for (const PauliRow &r : rows) {
-        Op op{0, 0, r.phase & 3};
-        for (size_t q = 0; q < n; q++) {
-            if (r.xbit(q)) op.x |= uint64_t(1) << q;
-            if (r.zbit(q)) op.z |= uint64_t(1) << q;
-        }
-        ops_.push_back(op);
+        const gf2::Bits b = gf2::to_bits(r, n);
+        ops_.push_back({b.x, b.z, r.phase & 3});
     }
     choose_policy();
 }
