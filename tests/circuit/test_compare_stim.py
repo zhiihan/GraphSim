@@ -36,14 +36,14 @@ def run_both(n, ops, fast_cphase=False):
             # Rewrites the graph without changing the state; Stim does nothing.
             gr.lc_rewrite(*args)
         elif name == "measure":
-            q, force, basis = args
+            q, basis, force = args
             # +1 or -1 if the outcome is determined, 0 if it is random
             expected = getattr(sim, f"peek_{basis.lower()}")(q)
-            outcome = gr.measure(q, force, basis)
+            outcome = gr.measure(q, basis, force=force)
             assert outcome in (0, 1)
             if expected != 0:
                 assert outcome == (expected == -1), f"determined M{basis} on {q}"
-            elif force != -1:
+            elif force is not None:
                 assert outcome == force, f"forced M{basis} on {q}"
             getattr(sim, f"postselect_{basis.lower()}")(q, desired_value=bool(outcome))
         else:

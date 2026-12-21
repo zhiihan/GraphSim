@@ -127,33 +127,31 @@ def test_strategies_are_stabilizer_products():
 
 def test_decode_follows_outcomes():
     decoder = graphsim.LossDecoder(FIVE_RING, "arbitrary", method="enumerate")
-    first = decoder.decode([])
-    assert (
-        not first.finished and first.next.basis == "arbitrary" and first.success is None
-    )
+    d = decoder.decode([])
+    assert decoder.next_action(d).basis == "arbitrary" and not d.success
     outcomes: list[bool] = []
-    d = first
-    while not d.finished:
+    while decoder.next_action(d) is not None:
         outcomes.append(True)
         d = decoder.decode(outcomes)
-    assert d.success and d.lost == [] and d.strategy is not None
+    strategy = d.strategy()
+    assert d.success and d.lost == [] and strategy is not None
     assert len(d.measured) == 4 and d.measured[0].basis == "arbitrary"
-    assert d.measured[0].qubit == d.strategy.target
-    assert {m.qubit: m.basis for m in d.measured[1:]} == d.strategy.pattern
+    assert d.measured[0].qubit == strategy.target
+    assert {m.qubit: m.basis for m in d.measured[1:]} == strategy.pattern
 
 
 def test_loss_of_the_target_changes_it():
     decoder = graphsim.LossDecoder(FIVE_RING, "arbitrary", method="enumerate")
-    first = decoder.decode([])
+    first = decoder.next_action(decoder.decode([]))
     d = decoder.decode([False])
-    assert d.lost == [first.next.qubit]
-    assert d.next is not None and d.next.qubit != first.next.qubit
+    assert d.lost == [first.qubit]
+    assert decoder.next_action(d).qubit != first.qubit
 
 
 def test_too_many_outcomes():
     decoder = graphsim.LossDecoder(FIVE_RING, "arbitrary", method="enumerate")
     full = [True] * 4
-    assert decoder.decode(full).finished
+    assert decoder.next_action(decoder.decode(full)) is None
     with pytest.raises(ValueError, match="outcomes were given"):
         decoder.decode([*full, True])
 
@@ -168,7 +166,7 @@ def test_tree_probabilities_sum_to_one():
     while stack:
         o = stack.pop()
         d = decoder.decode(o)
-        if d.finished:
+        if decoder.next_action(d) is None:
             total += eta ** sum(o) * (1 - eta) ** (len(o) - sum(o))
         else:
             stack += [(*o, True), (*o, False)]
@@ -297,8 +295,8 @@ def test_wrong_mode_methods():
         pauli.strategies()
     with pytest.raises(RuntimeError, match="logical operators"):
         arbitrary.logical_operators()
-    assert arbitrary.decode([]).next.basis == "arbitrary"
-    assert pauli.decode([]).next.basis in "XYZ"
+    assert arbitrary.next_action(arbitrary.initial_state()).basis == "arbitrary"
+    assert pauli.next_action(pauli.initial_state()).basis in "XYZ"
 
 
 @pytest.mark.parametrize(

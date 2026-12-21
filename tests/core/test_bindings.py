@@ -320,7 +320,7 @@ def _random_measurements(gr, n, rounds=40):
             gr.H(q)
         for q in range(n - 1):
             gr.CZ(q, q + 1)
-        out.append(gr.measure(r % n, -1, "XYZ"[r % 3]))
+        out.append(gr.measure(r % n, "XYZ"[r % 3]))
     return out
 
 
@@ -384,6 +384,7 @@ def test_mult_phase_of_paulis():
             graphsim.LocCliffOp(10), graphsim.LocCliffOp(1)
         ),
         lambda: graphsim.GraphRegister(2).measure(0, force=2),
+        lambda: graphsim.GraphRegister(2).measure(0, force=-1),
     ],
     ids=[
         "op-24",
@@ -393,6 +394,7 @@ def test_mult_phase_of_paulis():
         "conjugate-non-pauli",
         "mult-phase-non-pauli",
         "measure-force-2",
+        "measure-force-minus-1",
     ],
 )
 def test_invalid_arguments_raise(call):
@@ -404,3 +406,14 @@ def test_star_import_and_version():
     namespace = {}
     exec("from graphsim import *", namespace)
     assert namespace["__version__"] == graphsim.__version__
+
+
+def test_measure_takes_the_basis_first():
+    g = graphsim.GraphRegister(1)
+    g.H(0)
+    assert g.measure(0, "X") == 0
+    assert g.measure(0) in (0, 1)
+    with pytest.raises(TypeError):
+        g.measure(0, "X", 0)  # force is keyword-only
+    with pytest.raises(TypeError):
+        graphsim.GraphRegister(5, 42)  # only seed= seeds it

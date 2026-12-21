@@ -190,15 +190,17 @@ def test_logical_outcome_matches_the_register(method, pauli):
         for shot in range(60):
             rng = random.Random(shot)
             reg = build(nv, edges, seed=shot)
-            outcomes, results = [], []
-            while not (d := decoder.decode(outcomes)).finished:
+            state, results = decoder.initial_state(), []
+            while (action := decoder.next_action(state)) is not None:
                 ok = rng.random() < eta
-                outcomes.append(ok)
+                state = state.apply(action, ok)
                 if ok:
-                    results.append(reg.measure(d.next.qubit, basis=d.next.basis))
-            if d.success:
-                used.add(d.logical_operator)
-                assert reg.measure(0, basis=input_basis) == d.logical_outcome(results)
+                    results.append(reg.measure(action.qubit, action.basis))
+            if state.success:
+                used.add(state.logical_operator())
+                assert reg.measure(0, basis=input_basis) == state.logical_outcome(
+                    results
+                )
     assert len(used) > 3
 
 
@@ -215,7 +217,7 @@ def test_arbitrary_strategies_leave_a_bell_pair(method):
             d = decoder.sample(eta, seed=seed)
             if not d.success:
                 continue
-            s = d.strategy
+            s = d.strategy()
             assert s.target not in s.pattern and s.target not in d.lost
             measured = {m.qubit: m.basis for m in d.measured}
             assert measured[s.target] == "arbitrary"
@@ -261,8 +263,8 @@ def test_run_on_a_lossy_shot():
     c.append("HERALDED_ERASE", [1], 1.0)
     decoder = graphsim.LossDecoder(code, "Z", method="greedy")
     shot = c.simulate_shot(seed=0)
-    r = decoder.run(shot.register, shot.lost)
-    assert r.decoding.success and r.decoding.lost == [1] and r.logical_outcome == 0
+    state, results = decoder.run(shot.register, shot.lost)
+    assert state.success and state.lost == [1] and state.logical_outcome(results) == 0
 
 
 def test_methods_errors():
@@ -337,7 +339,7 @@ def test_loss_distance_agrees_with_the_tree():
             while stack:
                 outcomes = stack.pop()
                 r = d.decode(outcomes)
-                if not r.finished:
+                if d.next_action(r) is not None:
                     stack += [[*outcomes, True], [*outcomes, False]]
                 elif not r.success and (fewest is None or len(r.lost) < fewest):
                     fewest = len(r.lost)
