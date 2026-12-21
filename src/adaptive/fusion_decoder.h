@@ -34,9 +34,16 @@
 // with every other, so both are then read at once.
 //
 // A flip is a Pauli error, not a loss: it does not change which parities are
-// known, only whether their values are right. The decoders are loss-driven;
-// a decoding that succeeds is wrong when the operator it reads a parity from
-// uses an odd number of flipped pair parities, and that is reported.
+// known, only whether their values are right. A logical fusion always relies
+// on at least one parity that can flip, so flips cannot be avoided altogether,
+// but they can be caught: a stabilizer of the two codes that is a product of
+// measured operators is a check, and must read +1. The readout corrects the
+// two parities by the most likely flips given the checks. With flip_weight = 0
+// the policies plan for losses alone, and few checks come up. With
+// flip_weight = w > 0 they plan for P(correct) - w P(wrong): they spend spare
+// qubits on checks, prefer parities that cannot flip, and reject a readout
+// whose confidence is below w / (1 + w). A policy does not react to the
+// checks' values while it runs, only at the end.
 //
 // Policies (method):
 //
@@ -143,16 +150,19 @@ class FusionState {
     /*! Some way to finish could still succeed, if every untouched qubit were
     fused or measured as needed. False means no policy can succeed from here. */
     bool possible() const;
-    //! success(), or not possible(): nothing is left to decide.
+    /*! success(), or not possible(): nothing is left to decide. With a flip_weight
+    (and p_flip > 0), a success is terminal only once every qubit is used, as more
+    fusions and measurements can add checks. */
     bool terminal() const;
     /*! The state as numbers: the lost code qubits and the X and Z parts of the
     single-qubit measurements, as masks over the code qubits of A then B, and each
     fused pair, sorted, as (position of a, position of b, pairing of the basis,
-    flipped parity or 0). Equal keys mean equal states, whatever the order of the
-    actions: the same parities are known, and the same ones are wrong. */
+    Pauli a failure would have read on a, whether it flipped). Equal keys mean equal
+    states, whatever the order of the actions: the same parities are known, the same
+    ones can flip, and the same ones are wrong. */
     struct Key {
         uint64_t lost, x, z;
-        std::vector<std::array<int, 4>> pairs;
+        std::vector<std::array<int, 5>> pairs;
     };
     Key key() const;
 
@@ -177,13 +187,26 @@ class FusionState {
     code A's register). Noiseless: flips are not in it. Valid Stim. */
     Circuit circuit(std::optional<uint64_t> offset_b = std::nullopt) const;
     /*! After success: the logical parities (X_a X_b, Z_a Z_b) as bits (0 for
-    +1), from the result bits of circuit()'s measurements, in record order. */
+    +1), from the result bits of circuit()'s measurements, in record order, with
+    the most likely flips given the checks corrected. */
     std::pair<int, int> logical_outcomes(const std::vector<int> &results) const;
     /*! After success: the operators read for X_a X_b and Z_a Z_b, each the
     logical parity times a stabilizer, as signed Pauli strings over the code
-    qubits of A then of B. */
+    qubits of A then of B. Flip corrections come on top of these. */
     std::pair<std::string, std::string> logical_operators() const;
-    //! After success: whether a flip makes the parities read wrong.
+    /*! After success: the checks, signed Pauli strings that must read +1. Each is a
+    stabilizer of the two codes that was measured and that a flip could change;
+    independent, and at most 12 (more are ignored). */
+    std::vector<std::string> checks() const;
+    /*! After success: the probability that the corrected parities are right, given
+    the checks, at the decoder's error rates. The checks' values come from the
+    flips marked in this state, or from measurement results. */
+    double confidence() const;
+    double confidence(const std::vector<int> &results) const;
+    /*! success(), and the readout is not rejected: confidence() is at least
+    w / (1 + w) for flip_weight w. */
+    bool accepted() const;
+    //! After success: whether the corrected parities are still wrong, given the flips marked in this state.
     bool logical_error() const;
 
     std::string str() const;
@@ -218,18 +241,20 @@ class FusionDecoder {
     36 for greedy and optimal, {XX/ZZ, YY/XX} for bell_fixed_pair and
     transversal, which leaves X, Y or Z on failure). `pairs` (vertex of A,
     vertex of B) are the pairs bell_fixed_pair and transversal fuse (default:
-    the i-th code qubit of A with the i-th of B). Throws std::invalid_argument
-    for a bad parameter, a code with k != 1, or too many qubits. */
+    the i-th code qubit of A with the i-th of B). `flip_weight` is how many
+    correct logical fusions one wrong one costs (see the top of this file); 0
+    plans for losses alone. Throws std::invalid_argument for a bad parameter, a code with k != 1, or too many qubits. */
     FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, double p_fail, double p_erase = 0,
                   double p_flip = 0, const std::vector<double> &transmission = {},
                   const std::string &method = "greedy", const std::vector<std::string> &bases = {},
-                  const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs = {});
+                  const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs = {}, double flip_weight = 0);
 
     const GraphCode &code_a() const;
     const GraphCode &code_b() const;
     double p_fail() const;
     double p_erase() const;
     double p_flip() const;
+    double flip_weight() const;
     const std::string &method() const;
     const std::vector<double> &transmission() const;
     //! The allowed bases, by name.
@@ -254,15 +279,16 @@ class FusionDecoder {
     (one per code qubit, A then B) and the error rates. Reproducible from the
     seed. */
     FusionState sample(const std::vector<double> &transmission, uint64_t seed) const;
-    /*! Monte Carlo: per shot 0 (failed), 1 (succeeded) or 2 (succeeded, but a
-    flip makes a parity wrong). Shot i uses shot_seed(seed, first_shot + i). */
+    /*! Monte Carlo: per shot 0 (failed), 1 (succeeded), 2 (succeeded, but the
+    corrected parities are wrong) or 3 (rejected, see FusionState::accepted). Shot i uses shot_seed(seed, first_shot + i). */
     std::vector<uint8_t> sample_shots(const std::vector<double> &transmission, size_t shots, uint64_t seed,
                                       uint64_t first_shot = 0) const;
     static uint64_t shot_seed(uint64_t seed, uint64_t shot);
 
     struct Probabilities {
         double success = 0;  //!< both parities known
-        double correct = 0;  //!< success with no flip error
+        double correct = 0;  //!< accepted, and the corrected parities are right
+        double wrong = 0;    //!< accepted, but a parity is wrong; success - correct - wrong is rejected
         double xx = 0;       //!< X_a X_b known at the end
         double zz = 0;       //!< Z_a Z_b known at the end
     };
