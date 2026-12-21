@@ -241,7 +241,12 @@ void bind_graphcode(py::module_ &m) {
             Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
             strategy is left, True that one may be.
         )doc")
-        .def_property_readonly("terminal", &LossState::terminal, "success, or not possible, or every code qubit attempted.")
+        .def_property_readonly("terminal", &LossState::terminal, R"doc(
+            success, or not possible, or every code qubit attempted.
+
+            With Pauli noise, a success is not terminal while more checks can be completed. The
+            decoder's own policy may stop before that, when no check would help.
+        )doc")
         .def_property_readonly("round", &LossState::round, "The number of rounds so far.")
         .def("measure", &LossState::measure, py::arg("qubit"), py::arg("basis"), py::kw_only(),
              py::arg("arrived") = true, R"doc(
@@ -265,7 +270,8 @@ void bind_graphcode(py::module_ &m) {
         )doc")
         .def("actions", &LossState::actions, R"doc(
             The attempts worth making: each untouched code qubit in each basis after which,
-            if the qubit arrives, decoding is still possible. Empty once terminal.
+            if the qubit arrives, decoding is still possible. Empty once terminal. With Pauli
+            noise, after success: the attempts that are part of a check.
         )doc")
         .def("action_mask", mask_array, R"doc(
             actions() as a boolean array of shape (n, 4): row q is code.qubits[q], columns
@@ -338,6 +344,14 @@ void bind_graphcode(py::module_ &m) {
         .def("logical_outcome", &LossState::logical_outcome, py::arg("results"), R"doc(
             Pauli, on success: the value of the logical measurement as a bit (0 for +1), from
             the result bits of circuit()'s measurements, in order.
+
+            With Pauli noise, corrected by maximum likelihood from the checks that the results
+            complete; error_probability(results) says how sure it is.
+        )doc")
+        .def("error_probability", &LossState::error_probability, py::arg("results"), R"doc(
+            Pauli, on success: the probability that logical_outcome(results) is wrong all the same.
+
+            It depends on this shot's results and on the decoder's Pauli noise; 0 without noise.
         )doc")
         .def("__copy__", [](const LossState &s) { return s; })
         .def("__deepcopy__", [](const LossState &s, const py::dict &) { return s; }, py::arg("memo"))
@@ -368,7 +382,7 @@ void bind_graphcode(py::module_ &m) {
 
     decoder
         .def(py::init([](const GraphCode &code, const std::string &basis, size_t logical, const py::object &t,
-                         const std::string &method) {
+                         const std::string &method, const py::object &pauli) {
                  std::vector<double> tr;
                  if (!t.is_none()) {
                      if (py::isinstance<py::float_>(t) || py::isinstance<py::int_>(t)) {
@@ -385,10 +399,21 @@ void bind_graphcode(py::module_ &m) {
                                              "method='greedy' scales polynomially.";
                      if (PyErr_WarnEx(PyExc_RuntimeWarning, msg.c_str(), 1) != 0) throw py::error_already_set();
                  }
-                 return LossDecoder(code, basis, logical, tr, method);
+                 // One (px, py, pz) for every code qubit, or one per code qubit.
+                 std::vector<LossDecoder::PauliNoise> noise;
+                 if (!pauli.is_none()) {
+                     const py::sequence seq = pauli.cast<py::sequence>();
+                     if (seq.size() > 0 && !py::isinstance<py::sequence>(seq[0])) {
+                         noise.assign(code.n(), pauli.cast<LossDecoder::PauliNoise>());
+                     } else {
+                         noise = pauli.cast<std::vector<LossDecoder::PauliNoise>>();
+                         if (noise.empty()) throw py::value_error("pauli is empty: pass (px, py, pz), or None for no noise.");
+                     }
+                 }
+                 return LossDecoder(code, basis, logical, tr, method, noise);
              }),
              py::arg("code"), py::arg("basis"), py::arg("logical") = 0, py::kw_only(), py::arg("transmission") = py::none(),
-             py::arg("method") = "greedy",
+             py::arg("method") = "greedy", py::arg("pauli") = py::none(),
              R"doc(
             A decoder for a logical measurement of logical qubit `logical` of the code, in `basis`.
 
@@ -415,6 +440,14 @@ void bind_graphcode(py::module_ &m) {
               dynamic programming over the measured and lost qubits. Its cost grows as 5^n
               (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
               reference to measure the other two against.
+
+            `pauli` is the Pauli noise on each code qubit before it is measured, for the bases
+            'X', 'Y' and 'Z': (px, py, pz) for every code qubit, or a list with one per code
+            qubit. An outcome in X is then wrong with probability py + pz, and so on. The
+            decoder goes on after a logical operator is measured, to complete checks
+            (stabilizers) that reveal flips, and State.logical_outcome corrects the outcome by
+            maximum likelihood. 'optimal' then maximizes the chance that the logical outcome is
+            there and right; the other two secure the logical operator first.
         )doc")
         .def("initial_state", [owned](const std::shared_ptr<LossDecoder> &d) { return owned(d, d->initial_state()); },
              "The State before any attempt: nothing measured, nothing lost, round 0.")
@@ -438,6 +471,12 @@ void bind_graphcode(py::module_ &m) {
             if (d.transmission().empty()) return py::none();
             return py::cast(d.transmission());
         }, "The per-qubit transmission the decoder was built for, or None.")
+        .def_property_readonly("pauli", [](const LossDecoder &d) -> py::object {
+            if (d.pauli().empty()) return py::none();
+            py::list out;
+            for (const LossDecoder::PauliNoise &p : d.pauli()) out.append(py::make_tuple(p[0], p[1], p[2]));
+            return out;
+        }, "The Pauli noise the decoder was built for, one (px, py, pz) per code qubit, or None.")
         .def_property_readonly("policy", &LossDecoder::policy,
                                "How the decoder chooses: 'paper', 'ranked' or 'ranked, least reliable first' for\n"
                                "method 'enumerate', else the method.")
@@ -477,6 +516,20 @@ void bind_graphcode(py::module_ &m) {
             Shot i is ``sample(transmission, seed=LossDecoder.shot_seed(seed, first_shot + i))``,
             so splitting a run into batches with ``first_shot`` gives exactly the same shots, on
             every machine.
+        )doc")
+        .def("sample_faults", [transmissions](const LossDecoder &d, const py::object &t, size_t shots, uint64_t seed,
+                                              uint64_t first_shot) {
+                 const std::vector<uint8_t> faults = d.sample_faults(transmissions(d, t), shots, seed, first_shot);
+                 py::array_t<uint8_t> out(faults.size());
+                 std::copy(faults.begin(), faults.end(), out.mutable_data());
+                 return out;
+             }, py::arg("transmission"), py::arg("shots"), py::kw_only(), py::arg("seed") = 0, py::arg("first_shot") = 0,
+             R"doc(
+            Monte Carlo with loss and the decoder's Pauli noise, for the bases 'X', 'Y' and 'Z'.
+
+            Returns a uint8 array with one entry per shot: 0 if the logical outcome is right, 1 if
+            it is lost, 2 if it is there but wrong after correction. The shots are those of
+            sample_shots, which returns False exactly where this returns 1.
         )doc")
         .def_static("shot_seed", &LossDecoder::shot_seed, py::arg("seed"), py::arg("shot"),
                     "The seed that sample_shots(..., seed=seed) uses for shot number `shot`.")
@@ -528,6 +581,15 @@ void bind_graphcode(py::module_ &m) {
             `transmission` is the probability that a qubit is there: a float for every code
             qubit, or one per code qubit (in the order of code.qubits). Default: the decoder's own,
             or 1 (no loss) if it was built without one.
+        )doc")
+        .def("fault_probability", [transmissions](const LossDecoder &d, const py::object &t) {
+                 return d.fault_probability(transmissions(d, t));
+             }, py::arg("transmission") = py::none(), R"doc(
+            Exact probability that a logical X, Y or Z measurement fails: lost, or wrong after correction.
+
+            Uses the decoder's Pauli noise. Without noise it is 1 - success_probability. It walks
+            the decision tree, so it is for small codes; sample_faults estimates it for others.
+            ``transmission`` is as in success_probability.
         )doc")
         .def("loss_distance", &LossDecoder::loss_distance, py::arg("max_losses") = py::none(), R"doc(
             The loss distance of this decoder: the fewest lost qubits that can make it fail.

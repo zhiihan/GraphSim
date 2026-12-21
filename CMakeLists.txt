@@ -27,6 +27,7 @@ set(SOURCES
     src/adaptive/fusion_decoder.cpp
     src/adaptive/graphcode.cpp
     src/adaptive/loss_decoder.cpp
+    src/adaptive/loss_flips.cpp
     src/adaptive/loss_linear.cpp
     src/adaptive/loss_state.cpp
 )

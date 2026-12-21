@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace graphsim {
 
@@ -34,7 +35,8 @@ std::optional<Instruction> LossAction::instruction() const {
 }
 
 LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t logical,
-                         const std::vector<double> &transmission, const std::string &method)
+                         const std::vector<double> &transmission, const std::string &method,
+                         const std::vector<PauliNoise> &pauli)
     : code_(code), basis_(basis), logical_(logical), transmission_(transmission) {
     if (method == "enumerate") {
         method_ = Method::Enumerate;
@@ -66,6 +68,7 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
     }
     const size_t n = code.n();
     if (!transmission.empty()) check_transmission(transmission);
+    set_pauli(pauli);
     if (!is_pauli()) {
         if (code.k() != 1) {
             throw std::invalid_argument(
@@ -126,6 +129,8 @@ void LossDecoder::choose_policy() {
     // paper's, so keep whichever policy succeeds most often at this
     // transmission (the first of equals, so a uniform transmission keeps the
     // paper's).
+    // Checks never change whether a measurement succeeds, so leave them out of this comparison.
+    const bool noisy = std::exchange(noisy_, false);
     std::vector<Policy> candidates = {Policy::Paper, Policy::Rank};
     if (is_pauli()) candidates.push_back(Policy::RankLeastReliableFirst);
     Policy best = Policy::Paper;
@@ -142,6 +147,7 @@ void LossDecoder::choose_policy() {
         }
     }
     policy_ = best;
+    noisy_ = noisy;
     counts_.reset();
     leaves_.clear();
     pick_cache_.clear();
