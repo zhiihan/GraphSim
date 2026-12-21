@@ -63,8 +63,12 @@ std::vector<double> LossDecoder::flip_rates(uint64_t px, uint64_t pz) const {
     std::vector<double> e(code_.n(), 0.0);
     for (uint64_t m = px | pz; m; m &= m - 1) {
         const size_t q = size_t(lowest_bit(m));
-        const PauliNoise &p = pauli_[q];
         const char b = letter_at(px, pz, q);
+        if (!rates_.empty()) {
+            e[q] = rates_[q].flip[size_t(b - 'X')];
+            continue;
+        }
+        const PauliNoise &p = pauli_[q];
         e[q] = b == 'X' ? p[1] + p[2] : b == 'Y' ? p[0] + p[2] : p[0] + p[1];
     }
     return e;
@@ -157,7 +161,7 @@ std::optional<LossDecoder::Op> LossDecoder::plan_check(const PauliState &s) cons
                 checks.push_back(op.support());
                 const std::vector<double> e = flip_rates(s.mx | (op.x & pending), s.mz | (op.z & pending));
                 double gain = before - flips::quality(checks, logical, e).overlap;
-                if (!transmission_.empty()) gain *= completion(pending);
+                if (!transmission_.empty()) gain *= completion(pending, op);
                 const int count = popcount64(pending);
                 // A relative margin, so that rounding never decides a tie.
                 if (gain > best_gain * (1 + 1e-9) || (best && gain >= best_gain * (1 - 1e-9) && count < best_pending)) {
@@ -190,20 +194,25 @@ LossDecoder::Next LossDecoder::next_check(Next done, const Masks &ms, Memory &me
     return next;
 }
 
-LossDecoder::Correction LossDecoder::correct(const PauliState &s, uint64_t results, bool signs) const {
+LossDecoder::Readout LossDecoder::readout(const PauliState &s) const {
     const std::optional<Op> op = pauli_solution(s, true);
     if (!op) throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
+    return Readout{*op, noisy_ ? completed_checks(s) : std::vector<Op>{}};
+}
+
+LossDecoder::Correction LossDecoder::correct(const Readout &r, uint64_t results, bool signs,
+                                             const std::vector<double> &error) const {
     Correction out;
-    out.outcome = parity(op->support() & results) ^ (signs ? int((op->phase >> 1) & 1) : 0);
+    out.outcome = parity(r.op.support() & results) ^ (signs ? int((r.op.phase >> 1) & 1) : 0);
     if (!noisy_) return out;
     std::vector<uint64_t> checks;
     uint64_t syndrome = 0;
-    for (const Op &c : completed_checks(s)) {
+    for (const Op &c : r.checks) {
         const int bit = parity(c.support() & results) ^ (signs ? int((c.phase >> 1) & 1) : 0);
         syndrome |= uint64_t(bit) << checks.size();
         checks.push_back(c.support());
     }
-    const auto [right, flipped] = flips::likelihoods(checks, op->support(), syndrome, flip_rates(s.mx, s.mz));
+    const auto [right, flipped] = flips::likelihoods(checks, r.op.support(), syndrome, error);
     if (!(right + flipped > 0)) {
         out.error = 0.5;  // the noise model rules this syndrome out
     } else if (flipped > right * (1 + 1e-9)) {  // rounding never decides a tie
@@ -267,7 +276,7 @@ std::vector<uint8_t> LossDecoder::sample_faults(const std::vector<double> &trans
             if (gf2::uniform(rng) < e[q]) flipped |= uint64_t(1) << q;
         }
         // Results relative to the noiseless ones, so the signs drop out and the right outcome is 0.
-        if (correct(s.m_.pauli(), flipped, false).outcome) out[i] = 2;
+        if (correct(readout(s.m_.pauli()), flipped, false, e).outcome) out[i] = 2;
     }
     return out;
 }

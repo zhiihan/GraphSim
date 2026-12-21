@@ -81,6 +81,8 @@ Fig. 6(d):
 
 ![Left: wrong logical outcomes against the Pauli error rate for the cube code. Right: logical fault probability divided by that of a bare qubit, against loss and Pauli error rate](/images/loss-decoding/cube-pauli-errors.png)
 
+To correct more, encode every qubit again: see [Concatenated codes](/loss-decoding/concatenated.md).
+
 ## Limits
 
 - The arbitrary basis takes no Pauli noise yet.

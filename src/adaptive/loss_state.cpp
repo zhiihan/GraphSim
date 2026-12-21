@@ -336,7 +336,7 @@ LossDecoder::Correction LossDecoder::State::correction(const std::vector<int> &r
     }
     uint64_t bits = 0;
     for (size_t i = 0; i < results.size(); i++) bits |= uint64_t(results[i] & 1) << positions[i];
-    return d.correct(m_.pauli(), bits, true);
+    return d.correct(d.readout(m_.pauli()), bits, true, d.noisy_ ? d.flip_rates(m_.px, m_.pz) : std::vector<double>{});
 }
 
 int LossDecoder::State::logical_outcome(const std::vector<int> &results) const { return correction(results).outcome; }

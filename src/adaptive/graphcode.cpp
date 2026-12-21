@@ -438,6 +438,58 @@ GraphCode GraphCode::from_circuit(const Circuit &circuit, VertexIndex input, uin
     return GraphCode(shot.final_register, {input});
 }
 
+GraphCode GraphCode::concatenate(const GraphCode &outer, const GraphCode &inner) {
+    if (outer.k() != 1 || inner.k() != 1) {
+        throw std::invalid_argument("Only codes with one logical qubit can be concatenated.");
+    }
+    const size_t n = outer.n(), m = inner.n();
+    // Wires: the result's vertices, then the outer code qubits, which the inner encoders use up.
+    const size_t kept = 1 + n * m;
+    std::vector<VertexIndex> wire(n + 1);
+    for (size_t i = 0; i < n; i++) wire[outer.qubits_[i]] = VertexIndex(kept + i);
+    wire[outer.inputs_[0]] = 0;
+
+    // Prepare the outer register, then encode each of its code qubits.
+    const auto &words = vop_words();
+    std::ostringstream out;
+    out << "H";
+    for (VertexIndex w : wire) out << ' ' << w;
+    out << '\n';
+    for (VertexIndex a = 0; a <= n; a++) {
+        for (VertexIndex b : outer.reg_.vertices[a].neighbors) {
+            if (a < b) out << "CZ " << wire[a] << ' ' << wire[b] << '\n';
+        }
+    }
+    for (VertexIndex a = 0; a <= n; a++) {
+        for (char g : words[outer.reg_.vertices[a].byprod.op]) out << g << ' ' << wire[a] << '\n';
+    }
+    Circuit circuit(out.str());
+    const Circuit encoder = inner.encoder_circuit();
+    for (size_t i = 0; i < n; i++) {
+        std::vector<VertexIndex> to(m + 1);
+        to[inner.inputs_[0]] = VertexIndex(kept + i);
+        for (size_t j = 0; j < m; j++) to[inner.qubits_[j]] = VertexIndex(1 + i * m + j);
+        for (Instruction ins : encoder.instructions) {
+            for (GateTarget &t : ins.targets) {
+                if (t.kind == GateTarget::QUBIT) t = GateTarget::qubit(to[size_t(t.value)]);
+            }
+            circuit.instructions.push_back(std::move(ins));
+        }
+    }
+    // The encoders' feedback undoes their random outcomes, so any seed gives this state.
+    std::mt19937_64 rng(0);
+    const GraphRegister full = circuit.run(rng, true).final_register;
+    GraphRegister reg{VertexIndex(kept)};
+    for (VertexIndex v = 0; v < kept; v++) {
+        reg.vertices[v].byprod = full.vertices[v].byprod;
+        for (VertexIndex w : full.vertices[v].neighbors) {
+            if (w >= kept) throw std::logic_error("A measured qubit is still entangled.");
+            reg.vertices[v].neighbors.insert(w);
+        }
+    }
+    return GraphCode(reg, {0});
+}
+
 Circuit GraphCode::encoder_circuit() const {
     const size_t N = reg_.num_qubits();
     const auto &words = vop_words();

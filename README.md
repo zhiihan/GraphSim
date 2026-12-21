@@ -216,7 +216,7 @@ Core:
 Adaptive decoding for photonics (top level of `graphsim`):
 
 3. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
-4. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder`, its methods, and correcting Pauli errors.
+4. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder`, its methods, correcting Pauli errors, and concatenated codes (`graphsim.ConcatenatedDecoder`).
 5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
 6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`.
 

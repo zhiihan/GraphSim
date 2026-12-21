@@ -22,7 +22,9 @@ set(SOURCES
     src/circuit/bindings_circuit.cpp
     src/circuit/circuit.cpp
     # adaptive: graph codes, loss and fusion decoding
+    src/adaptive/bindings_concatenated.cpp
     src/adaptive/bindings_fusion.cpp
+    src/adaptive/concatenated.cpp
     src/adaptive/bindings_graphcode.cpp
     src/adaptive/fusion_decoder.cpp
     src/adaptive/graphcode.cpp

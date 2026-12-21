@@ -30,6 +30,7 @@ void require_pauli(const LocCliffOp &op, const char *what) {
 
 void bind_circuit(py::module_ &m);  // bindings_circuit.cpp
 void bind_graphcode(py::module_ &m);  // bindings_graphcode.cpp
+void bind_concatenated(py::module_ &m);  // bindings_concatenated.cpp
 void bind_fusion(py::module_ &m);  // bindings_fusion.cpp
 
 PYBIND11_MODULE(_core, m) {
@@ -429,5 +430,6 @@ PYBIND11_MODULE(_core, m) {
 
     bind_circuit(m);
     bind_graphcode(m);
+    bind_concatenated(m);
     bind_fusion(m);
 }
