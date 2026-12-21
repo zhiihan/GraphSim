@@ -5,3 +5,10 @@ graphsim package
    :members:
    :show-inheritance:
    :undoc-members:
+
+graphsim.circuit module
+-----------------------
+
+.. automodule:: graphsim.circuit
+   :members:
+   :show-inheritance:

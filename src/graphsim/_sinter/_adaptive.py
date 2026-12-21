@@ -7,7 +7,7 @@ already on it. Workers move freely between tasks: the tasks with the most
 work left get workers first and get the most of them, cheap tasks fill the
 gaps, and all tasks tend to finish together.
 
-Every task is sampled with GraphSim (GraphSimSampler) and decoded with the
+Every task is sampled with GraphSim (CircuitSampler) and decoded with the
 decoder you name: any of sinter's built-in decoders, or your own
 sinter.Decoder. Results are sinter.TaskStats, and the checkpoint is a sinter
 CSV, so sinter's plotting and CSV tools work on them.
@@ -34,7 +34,7 @@ import sinter
 import stim
 
 from ._loss import Decoder
-from ._sampler import DECODER_PREFIX, GraphSimSampler, detector_error_model
+from ._sampler import DECODER_PREFIX, CircuitSampler, detector_error_model
 
 __all__ = ["collect"]
 
@@ -67,7 +67,7 @@ def _resolve_samplers(
         elif isinstance(entry, sinter.Decoder):
             out[name] = (
                 DECODER_PREFIX + base,
-                GraphSimSampler(entry, **sampler_options),
+                CircuitSampler(entry, **sampler_options),
             )
         elif entry is not None:
             raise TypeError(
@@ -76,7 +76,7 @@ def _resolve_samplers(
         elif base in sinter.BUILT_IN_DECODERS:
             out[name] = (
                 DECODER_PREFIX + base,
-                GraphSimSampler(base, **sampler_options),
+                CircuitSampler(base, **sampler_options),
             )
         else:
             built_in = ", ".join(sorted(sinter.BUILT_IN_DECODERS))
@@ -291,7 +291,7 @@ def _worker_loop(
             cache.move_to_end(task_index)
             return cache[task_index]
         sampler = samplers[task_index]
-        if base_seed is not None and isinstance(sampler, GraphSimSampler | Decoder):
+        if base_seed is not None and isinstance(sampler, CircuitSampler | Decoder):
             # A distinct stream for each worker, task and recompilation.
             sampler = copy.copy(sampler)
             sampler.seed = _worker_seed(

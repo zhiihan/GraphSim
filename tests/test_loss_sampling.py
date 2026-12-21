@@ -151,7 +151,7 @@ def test_sinter_collect_with_loss_decoders():
 
 def test_collect_with_a_loss_sampler():
     code = code_of(5, PENTAGON)
-    stats = gs.collect(
+    stats = gs.circuit.collect(
         tasks=[gs.Task(code, 0.2)],
         decoders=["graphsim+loss-greedy:Z"],
         custom_decoders=gs.loss_decoders(),

@@ -1,4 +1,4 @@
-"""GraphSimSampler: sample with GraphSim, decode with any sinter decoder."""
+"""CircuitSampler: sample with GraphSim, decode with any sinter decoder."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ import graphsim
 
 __all__ = [
     "DECODER_PREFIX",
-    "GraphSimSampler",
+    "CircuitSampler",
+    "decoders",
     "detector_error_model",
-    "graphsim_decoders",
 ]
 
-#: Prefix of the decoder names that graphsim_decoders gives sinter.
+#: Prefix of the decoder names that decoders gives sinter.
 DECODER_PREFIX = "graphsim+"
 
 
@@ -41,7 +41,7 @@ def _resolve_decoder(decoder: str | sinter.Decoder) -> sinter.Decoder:
     return decoder
 
 
-class GraphSimSampler(sinter.Sampler):
+class CircuitSampler(sinter.Sampler):
     """A sinter sampler: GraphSim's frame sampler, then a sinter decoder.
 
     Args:
@@ -74,25 +74,25 @@ class GraphSimSampler(sinter.Sampler):
         self.count_observable_error_combos = count_observable_error_combos
 
     def compiled_sampler_for_task(self, task: sinter.Task) -> sinter.CompiledSampler:
-        return _CompiledGraphSimSampler(self, task)
+        return _CompiledSampler(self, task)
 
 
-def graphsim_decoders(
+def decoders(
     names: tuple[str, ...] | list[str] = ("pymatching",),
     *,
     extra: Mapping[str, sinter.Decoder] | None = None,
     **options,
-) -> dict[str, GraphSimSampler]:
+) -> dict[str, CircuitSampler]:
     """Samplers to pass to ``sinter.collect(custom_decoders=...)``.
 
-    Returns ``{"graphsim+<name>": GraphSimSampler(<decoder>)}`` for each
+    Returns ``{"graphsim+<name>": CircuitSampler(<decoder>)}`` for each
     built-in decoder in names and each decoder in extra, so tasks can pick
     them with ``decoders=["graphsim+pymatching"]``. Options are passed on to
-    :class:`GraphSimSampler`.
+    :class:`CircuitSampler`.
     """
-    out = {DECODER_PREFIX + name: GraphSimSampler(name, **options) for name in names}
+    out = {DECODER_PREFIX + name: CircuitSampler(name, **options) for name in names}
     for name, decoder in (extra or {}).items():
-        out[DECODER_PREFIX + name] = GraphSimSampler(decoder, **options)
+        out[DECODER_PREFIX + name] = CircuitSampler(decoder, **options)
     return out
 
 
@@ -149,8 +149,8 @@ def detector_error_model(circuit: stim.Circuit) -> stim.DetectorErrorModel:
             )
 
 
-class _CompiledGraphSimSampler(sinter.CompiledSampler):
-    def __init__(self, parent: GraphSimSampler, task: sinter.Task):
+class _CompiledSampler(sinter.CompiledSampler):
+    def __init__(self, parent: CircuitSampler, task: sinter.Task):
         self.parent = parent
         self.task = task
         circuit = (
