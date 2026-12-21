@@ -35,6 +35,11 @@ int parity(uint64_t v) { return popcount64(v) & 1; }
 
 } // namespace
 
+LossDecoder::Op LossDecoder::to_op(const PauliRow &r) const {
+    const gf2::Bits b = gf2::to_bits(r, code_.n());
+    return Op{b.x, b.z, r.phase & 3};
+}
+
 void LossDecoder::set_pauli(const std::vector<PauliNoise> &pauli) {
     if (pauli.empty()) return;
     if (pauli.size() != code_.n()) {
@@ -71,27 +76,16 @@ gf2::Affine LossDecoder::compatible_stabilizers(const PauliState &s, bool unmeas
     for (size_t q = 0; q < code_.n(); q++) {
         const uint64_t bit = uint64_t(1) << q;
         // The identity always meets every condition, so none of these can fail.
-        if (s.measured & bit) constrain(a, stabilizers_, q, lower(letter_at(s.mx, s.mz, q)));
-        else if ((s.lost & bit) || unmeasured_identity) constrain(a, stabilizers_, q, 'I');
+        if (s.measured & bit) stabilizers_.constrain(a, q, lower(letter_at(s.mx, s.mz, q)));
+        else if ((s.lost & bit) || unmeasured_identity) stabilizers_.constrain(a, q, 'I');
     }
     return a;
 }
 
-LossDecoder::Op LossDecoder::stabilizer_op(uint64_t c) const {
-    PauliRow r(code_.n());
-    for (; c; c &= c - 1) r.multiply_by(space_.rows[size_t(lowest_bit(c)) + 1]);
-    Op op{0, 0, r.phase & 3};
-    for (size_t q = 0; q < code_.n(); q++) {
-        if (r.xbit(q)) op.x |= uint64_t(1) << q;
-        if (r.zbit(q)) op.z |= uint64_t(1) << q;
-    }
-    return op;
-}
-
 std::vector<LossDecoder::Op> LossDecoder::completed_checks(const PauliState &s) const {
     std::vector<Op> out;
-    for (uint64_t c : flips::kernel(compatible_stabilizers(s, true), stabilizers_.gens.size())) {
-        out.push_back(stabilizer_op(c));
+    for (uint64_t c : flips::kernel(compatible_stabilizers(s, true), code_.n() - code_.k())) {
+        out.push_back(to_op(stabilizers_.row(c)));
     }
     return out;
 }
@@ -102,7 +96,7 @@ bool LossDecoder::checks_left(const PauliState &s) const {
 
 bool LossDecoder::in_a_check(const PauliState &s, size_t q, char basis) const {
     Affine a = compatible_stabilizers(s, false);
-    return constrain(a, stabilizers_, q, basis);
+    return stabilizers_.constrain(a, q, basis);
 }
 
 double LossDecoder::correct_probability(const PauliState &s) const {
@@ -141,7 +135,7 @@ std::optional<LossDecoder::Op> LossDecoder::plan_check(const PauliState &s) cons
     const double before = flips::quality(done, logical, flip_rates(s.mx, s.mz)).overlap;
 
     const Affine compatible = compatible_stabilizers(s, false);
-    const std::vector<std::vector<size_t>> tries = orders(free, key, kCheckOrders);
+    const std::vector<std::vector<size_t>> tries = gf2::elimination_orders(free, transmission_, KeyHash()(key), kCheckOrders);
     std::vector<std::pair<uint64_t, uint64_t>> seen;
     std::optional<Op> best;
     double best_gain = kNoGain * before;
@@ -150,11 +144,11 @@ std::optional<LossDecoder::Op> LossDecoder::plan_check(const PauliState &s) cons
         const size_t q = size_t(lowest_bit(m));
         for (char letter : {'X', 'Y', 'Z'}) {
             Affine with = compatible;
-            if (!constrain(with, stabilizers_, q, letter)) continue;
+            if (!stabilizers_.constrain(with, q, letter)) continue;
             for (const std::vector<size_t> &order : tries) {
                 Affine a = with;
-                minimize(a, stabilizers_, order, 0);
-                const Op op = stabilizer_op(a.solution());
+                stabilizers_.minimize(a, order);
+                const Op op = to_op(stabilizers_.row(a.solution()));
                 const std::pair<uint64_t, uint64_t> bits{op.x, op.z};
                 if (std::find(seen.begin(), seen.end(), bits) != seen.end()) continue;
                 seen.push_back(bits);

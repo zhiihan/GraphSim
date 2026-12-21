@@ -6,9 +6,7 @@
 // Every question the decoder asks is whether some element of a stabilizer
 // group meets single-qubit conditions: the identity on lost qubits, the
 // identity or the measured Pauli on measured qubits, a given letter on the
-// input. An element is base * prod(g_i^c_i) for a coefficient vector c, and
-// each condition is one or two linear equations on c over GF(2), so the
-// answer is a Gaussian elimination with at most 64 coefficients (one word).
+// input. PauliCoset (pauli_coset.h) answers it by Gaussian elimination.
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
@@ -47,151 +45,39 @@ constexpr double kTie = 1e-12;
 
 // ----- Linear algebra -----
 
-LossDecoder::Bits LossDecoder::LinearSpace::at(uint64_t c) const {
-    Bits b = base;
-    for (; c; c &= c - 1) {
-        const Bits &g = gens[lowest_bit(c)];
-        b.x ^= g.x;
-        b.z ^= g.z;
-    }
-    return b;
-}
-
-bool LossDecoder::constrain(Affine &a, const LinearSpace &sp, size_t q, char what) {
-    // Bit q of x is base.x_q + sum_i c_i gens[i].x_q, so x_q = v reads colx[q] . c = v + base.x_q.
-    const bool bx = (sp.base.x >> q) & 1, bz = (sp.base.z >> q) & 1;
-    const uint64_t cx = sp.colx[q], cz = sp.colz[q];
-    switch (what) {
-    case 'I': return a.add(cx, bx) && a.add(cz, bz);
-    case 'X': return a.add(cx, !bx) && a.add(cz, bz);
-    case 'Y': return a.add(cx, !bx) && a.add(cz, !bz);
-    case 'Z': return a.add(cx, bx) && a.add(cz, !bz);
-    case 'x': return a.add(cz, bz);
-    case 'z': return a.add(cx, bx);
-    case 'y': return a.add(cx ^ cz, bx != bz);
-    }
-    throw std::logic_error("Unknown constraint.");
-}
-
 size_t LossDecoder::KeyHash::operator()(const PlanKey &k) const {
     uint64_t state = (*this)(k.key) ^ k.extra;
     return size_t(splitmix64(state));
 }
 
 size_t LossDecoder::KeyHash::operator()(const Key &k) const {
-    uint64_t state = k.a;
-    uint64_t h = splitmix64(state);
-    state ^= k.b;
-    h ^= splitmix64(state);
-    state ^= k.c;
-    h ^= splitmix64(state);
-    state ^= k.d;
-    h ^= splitmix64(state);
-    return size_t(h);
+    gf2::WordHash h;
+    for (uint64_t word : {k.a, k.b, k.c, k.d}) h.add(word);
+    return size_t(h.value());
 }
 
-void LossDecoder::build_spaces() {
-    LinearSpace &sp = space_;
-    const size_t n = code_.n();
-    if (is_pauli()) {
-        // The logical operator times the code's stabilizer generators.
-        sp.width = n;
-        for (const PauliRow &r : sp.rows) {
-            Bits b;
-            for (size_t q = 0; q < n; q++) {
-                if (r.xbit(q)) b.x |= uint64_t(1) << q;
-                if (r.zbit(q)) b.z |= uint64_t(1) << q;
-            }
-            sp.gens.push_back(b);
-        }
-        sp.base = sp.gens.front();
-        sp.gens.erase(sp.gens.begin());
-    } else {
-        // The register's stabilizer generators. Position 0 is the input, position j + 1 is code qubit j.
-        const size_t N = n + 1;
-        sp.width = N;
-        std::vector<VertexIndex> order = {code_.inputs()[0]};
-        for (VertexIndex q : code_.qubits()) order.push_back(q);
-        for (const std::string &s : code_.graph_register().stabilizer_list()) {
-            size_t start = 0;
-            while (start < s.size() && (s[start] == '+' || s[start] == '-' || s[start] == 'i')) start++;
-            Bits b;
-            for (size_t j = 0; j < N; j++) {
-                const char c = s[start + order[j]];
-                if (c == 'X' || c == 'Y') b.x |= uint64_t(1) << j;
-                if (c == 'Z' || c == 'Y') b.z |= uint64_t(1) << j;
-            }
-            sp.gens.push_back(b);
-        }
+/* The arbitrary basis: the register's stabilizer group. Position 0 is the
+input, position j + 1 is code qubit j. Signs are left out, since the decoder
+doesn't track them here. */
+gf2::PauliCoset LossDecoder::register_group() const {
+    const size_t width = code_.n() + 1;
+    std::vector<VertexIndex> order = {code_.inputs()[0]};
+    for (VertexIndex q : code_.qubits()) order.push_back(q);
+    std::vector<PauliRow> gens;
+    for (const std::string &s : code_.graph_register().stabilizer_list()) {
+        size_t start = 0;
+        while (start < s.size() && (s[start] == '+' || s[start] == '-' || s[start] == 'i')) start++;
+        PauliRow r(width);
+        for (size_t j = 0; j < width; j++) r.set(j, s[start + order[j]]);
+        gens.push_back(std::move(r));
     }
-    if (sp.gens.size() > 64) throw std::logic_error("More than 64 stabilizer generators.");
-    sp.colx.assign(sp.width, 0);
-    sp.colz.assign(sp.width, 0);
-    for (size_t i = 0; i < sp.gens.size(); i++) {
-        for (size_t q = 0; q < sp.width; q++) {
-            if ((sp.gens[i].x >> q) & 1) sp.colx[q] |= uint64_t(1) << i;
-            if ((sp.gens[i].z >> q) & 1) sp.colz[q] |= uint64_t(1) << i;
-        }
-    }
-    if (is_pauli()) {
-        stabilizers_ = sp;
-        stabilizers_.base = Bits{};
-        stabilizers_.rows.clear();
-    }
-}
-
-/* The free positions (code positions in `free`) in the order the planner
-forces them to the identity: the first is avoided most. The first order puts
-the least reliable qubits first (with a transmission), then the highest; the
-others shuffle it with a generator seeded from the state, so a decoding is the
-same on every machine. */
-std::vector<std::vector<size_t>> LossDecoder::orders(uint64_t free, const Key &seed, size_t count) const {
-    std::vector<size_t> base;
-    for (uint64_t m = free; m; m &= m - 1) base.push_back(size_t(lowest_bit(m)));
-    std::stable_sort(base.begin(), base.end(), [&](size_t a, size_t b) {
-        if (!transmission_.empty() && transmission_[a] != transmission_[b]) return transmission_[a] < transmission_[b];
-        return a > b;
-    });
-    std::vector<std::vector<size_t>> out = {base};
-    if (base.size() < 2) return out;
-    uint64_t state = KeyHash()(seed);
-    for (size_t i = 1; i < count; i++) {
-        std::vector<size_t> o = base;
-        for (size_t j = o.size() - 1; j > 0; j--) std::swap(o[j], o[size_t(splitmix64(state) % (j + 1))]);
-        out.push_back(std::move(o));
-    }
-    return out;
-}
-
-/* Force the positions to the identity in order, skipping each one that would
-leave no solution. Afterwards every solution is non-identity exactly on the
-skipped positions (later equations only shrink the set), so the unmeasured
-support cannot be made smaller by dropping any one qubit. */
-uint64_t LossDecoder::minimize(Affine &a, const LinearSpace &sp, const std::vector<size_t> &order,
-                               size_t shift) const {
-    uint64_t kept = 0;
-    for (size_t q : order) {
-        Affine b = a;
-        if (constrain(b, sp, q + shift, 'I')) {
-            a = std::move(b);
-        } else {
-            kept |= uint64_t(1) << q;
-        }
-    }
-    return kept;
+    return gf2::PauliCoset(PauliRow(width), std::move(gens), width);
 }
 
 // ----- Pauli bases -----
 
 LossDecoder::Op LossDecoder::pauli_op(uint64_t c) const {
-    PauliRow r = space_.rows[0];
-    for (uint64_t m = c; m; m &= m - 1) r.multiply_by(space_.rows[size_t(lowest_bit(m)) + 1]);
-    Op op{0, 0, r.phase & 3};
-    for (size_t q = 0; q < code_.n(); q++) {
-        if (r.xbit(q)) op.x |= uint64_t(1) << q;
-        if (r.zbit(q)) op.z |= uint64_t(1) << q;
-    }
-    return op;
+    return to_op(coset_.row(c));
 }
 
 std::optional<LossDecoder::Op> LossDecoder::pauli_solution(const PauliState &s, bool unmeasured_identity) const {
@@ -208,7 +94,7 @@ std::optional<LossDecoder::Op> LossDecoder::pauli_solution(const PauliState &s, 
         } else {
             continue;
         }
-        if (!constrain(a, space_, q, what)) return std::nullopt;
+        if (!coset_.constrain(a, q, what)) return std::nullopt;
     }
     return pauli_op(a.solution());
 }
@@ -219,14 +105,15 @@ LossDecoder::Op LossDecoder::plan_pauli(const PauliState &s) const {
     Affine feasible;
     for (size_t q = 0; q < code_.n(); q++) {
         const uint64_t bit = uint64_t(1) << q;
-        if (s.lost & bit) constrain(feasible, space_, q, 'I');
-        else if (s.measured & bit) constrain(feasible, space_, q, lower(letter_at(s.mx, s.mz, q)));
+        if (s.lost & bit) coset_.constrain(feasible, q, 'I');
+        else if (s.measured & bit) coset_.constrain(feasible, q, lower(letter_at(s.mx, s.mz, q)));
     }
     Op best{};
     std::vector<double> best_score;
-    for (const std::vector<size_t> &order : orders(free, Key{s.lost, s.measured, s.mx, s.mz}, kPauliOrders)) {
+    const uint64_t seed = KeyHash()(Key{s.lost, s.measured, s.mx, s.mz});
+    for (const std::vector<size_t> &order : gf2::elimination_orders(free, transmission_, seed, kPauliOrders)) {
         Affine a = feasible;
-        minimize(a, space_, order, 0);
+        coset_.minimize(a, order);
         const Op op = pauli_op(a.solution());
         const uint64_t pending = op.support() & free;
         // How many of its qubits would leave nothing to decode with if lost after
@@ -372,7 +259,7 @@ std::optional<LossDecoder::ArbPlan> LossDecoder::arb_success_uncached(const ArbS
         std::array<std::optional<Bits>, 9> checks;
         for (int combo = 0; combo < 9; combo++) {
             Affine a;
-            if (arb_check(a, s, t, true, combo, nullptr)) checks[combo] = space_.at(a.solution());
+            if (arb_check(a, s, t, true, combo, nullptr)) checks[combo] = coset_.at(a.solution());
         }
         for (int c1 = 0; c1 < 9; c1++) {
             if (!checks[c1]) continue;
@@ -402,7 +289,7 @@ once their supports are measured: after the measurements the input and t are
 an isolated Bell pair. */
 bool LossDecoder::arb_check(Affine &a, const ArbState &s, size_t t, bool unmeasured_identity, int combo,
                             const ArbState *virt) const {
-    if (!constrain(a, space_, 0, kLetters[combo / 3]) || !constrain(a, space_, t + 1, kLetters[combo % 3])) {
+    if (!coset_.constrain(a, 0, kLetters[combo / 3]) || !coset_.constrain(a, t + 1, kLetters[combo % 3])) {
         return false;
     }
     for (size_t j = 0; j < code_.n(); j++) {
@@ -420,7 +307,7 @@ bool LossDecoder::arb_check(Affine &a, const ArbState &s, size_t t, bool unmeasu
         } else {
             continue;
         }
-        if (!constrain(a, space_, j + 1, what)) return false;
+        if (!coset_.constrain(a, j + 1, what)) return false;
     }
     return true;
 }
@@ -471,12 +358,13 @@ LossDecoder::ArbPlan LossDecoder::plan_arbitrary_uncached(const ArbState &s, siz
     const uint64_t tbit = uint64_t(1) << t;
     const uint64_t free = all & ~(s.lost | s.arb | s.px | s.pz | tbit);
     ArbPlan best;
-    for (const std::vector<size_t> &order : orders(free, Key{s.lost, s.arb, s.px, s.pz ^ tbit}, num_orders)) {
+    const uint64_t seed = KeyHash()(Key{s.lost, s.arb, s.px, s.pz ^ tbit});
+    for (const std::vector<size_t> &order : gf2::elimination_orders(free, transmission_, seed, num_orders)) {
         for (int c1 = 0; c1 < 9; c1++) {
             Affine a1;
             if (!arb_check(a1, s, t, false, c1, nullptr)) continue;
-            minimize(a1, space_, order, 1);
-            const Bits b1 = space_.at(a1.solution());
+            coset_.minimize(a1, order, 1);
+            const Bits b1 = coset_.at(a1.solution());
             const Bits k1 = {(b1.x >> 1) & ~tbit, (b1.z >> 1) & ~tbit};
             ArbState virt;
             virt.px = k1.x & free;
@@ -485,8 +373,8 @@ LossDecoder::ArbPlan LossDecoder::plan_arbitrary_uncached(const ArbState &s, siz
                 if (c1 / 3 == c2 / 3 || c1 % 3 == c2 % 3) continue;
                 Affine a2;
                 if (!arb_check(a2, s, t, false, c2, &virt)) continue;
-                minimize(a2, space_, order, 1);
-                const Bits b2 = space_.at(a2.solution());
+                coset_.minimize(a2, order, 1);
+                const Bits b2 = coset_.at(a2.solution());
                 const Bits k2 = {(b2.x >> 1) & ~tbit, (b2.z >> 1) & ~tbit};
                 const Bits pattern = {k1.x | k2.x, k1.z | k2.z};
                 const uint64_t support = pattern.x | pattern.z;

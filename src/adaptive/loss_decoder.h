@@ -90,6 +90,7 @@
 #include <vector>
 
 #include "adaptive/gf2.h"
+#include "adaptive/pauli_coset.h"
 #include "adaptive/graphcode.h"
 
 namespace graphsim {
@@ -312,25 +313,9 @@ class LossDecoder {
     size_t pick(const ArbState &s, int current) const;
 
     // ----- Without enumeration: methods "greedy" and "optimal" (loss_linear.cpp) -----
-    struct Bits {
-        uint64_t x = 0, z = 0;
-    };
-    /* The Paulis base * prod(gens[i] for i in c) over `width` positions, for
-    a coefficient mask c. colx[q] and colz[q] say which generators have an X
-    (or Z) bit at position q, so a constraint on one position is one row. */
-    struct LinearSpace {
-        size_t width = 0;
-        Bits base;
-        std::vector<Bits> gens;
-        std::vector<PauliRow> rows;  //!< base then gens, to get the sign of a product
-        std::vector<uint64_t> colx, colz;
-        Bits at(uint64_t c) const;
-    };
-    //! Linear equations over GF(2) on the coefficients (gf2.h).
+    using Bits = gf2::Bits;
+    //! Linear equations over GF(2) on the coefficients of a PauliCoset.
     using Affine = gf2::Affine;
-    /* Constrain position q: 'I' identity, 'X'/'Y'/'Z' exactly that letter,
-    'x'/'y'/'z' the identity or that letter. False if no solution is left. */
-    static bool constrain(Affine &a, const LinearSpace &sp, size_t q, char what);
     struct Key {
         uint64_t a, b, c, d;
         bool operator==(const Key &o) const { return a == o.a && b == o.b && c == o.c && d == o.d; }
@@ -349,7 +334,7 @@ class LossDecoder {
         int qubit = -1;       //!< code position to attempt next, or -1 when finished
         char basis = 0;       //!< 'X', 'Y', 'Z' or 'A' (arbitrary)
     };
-    void build_spaces();
+    gf2::PauliCoset register_group() const;
     // Pauli: the logical operator that has succeeded, or that can still succeed.
     std::optional<Op> pauli_solution(const PauliState &s, bool unmeasured_identity) const;
     Op pauli_op(uint64_t c) const;
@@ -373,9 +358,6 @@ class LossDecoder {
     ArbPlan plan_arbitrary_uncached(const ArbState &s, size_t t, size_t num_orders) const;
     const OptNode &optimal_arbitrary(const ArbState &s) const;
     LossStrategy export_plan(const ArbPlan &p) const;
-    // Shared by both.
-    std::vector<std::vector<size_t>> orders(uint64_t free, const Key &seed, size_t count) const;
-    uint64_t minimize(Affine &a, const LinearSpace &sp, const std::vector<size_t> &order, size_t shift) const;
 
     // ----- Pauli noise (loss_flips.cpp) -----
     struct Correction {
@@ -389,8 +371,8 @@ class LossDecoder {
     void set_pauli(const std::vector<PauliNoise> &pauli);
     //! The chance that each outcome is wrong, for qubits measured as (px, pz) says.
     std::vector<double> flip_rates(uint64_t px, uint64_t pz) const;
+    Op to_op(const PauliRow &r) const;
     Affine compatible_stabilizers(const PauliState &s, bool unmeasured_identity) const;
-    Op stabilizer_op(uint64_t c) const;
     //! Independent generators of the stabilizers whose value the measurements give.
     std::vector<Op> completed_checks(const PauliState &s) const;
     //! Whether measuring more qubits could complete another check.
@@ -473,8 +455,9 @@ class LossDecoder {
     bool noisy_ = false;                //!< some Pauli error has a probability above 0
     Policy policy_ = Policy::Paper;
     Method method_ = Method::Enumerate;
-    LinearSpace space_;  //!< register and optimal: the code (Pauli) or the register with its input (arbitrary)
-    LinearSpace stabilizers_;  //!< Pauli bases: the code's stabilizers alone (space_ with the identity as its base)
+    //! The logical operator times the code's stabilizers (Pauli), or the register's stabilizer group (arbitrary).
+    gf2::PauliCoset coset_;
+    gf2::PauliCoset stabilizers_;  //!< Pauli bases: the code's stabilizers alone
     mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
     // Pauli noise: answers already found, by state.
     mutable std::unordered_map<Key, double, KeyHash> correct_cache_;
