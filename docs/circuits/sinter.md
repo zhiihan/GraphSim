@@ -213,9 +213,12 @@ its bar as it finishes.
 
 ![collect progress bars](/images/frame-sampler/adaptive-progress.svg)
 
-The checkpoint is a sinter CSV, rewritten after every batch. Run the same
-call again and it resumes from the totals there, and `sinter plot` and
-`sinter.read_stats_from_csv_files` read it as they are. `seed` gives each
+The checkpoint is a sinter CSV, rewritten every 10 seconds, and again when
+`collect` returns, fails or is interrupted with Ctrl+C. A killed process loses
+at most the last 10 seconds. Run the same call again and it resumes from the
+totals there, and `sinter plot` and `sinter.read_stats_from_csv_files` read it
+as they are. By default `collect` starts one worker for each CPU the process
+may use, following its CPU affinity and, on Linux, its cgroup quota. `seed` gives each
 worker and task its own stream, but batches depend on timing, so a run is
 not repeatable shot for shot.
 
