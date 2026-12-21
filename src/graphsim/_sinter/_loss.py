@@ -215,19 +215,23 @@ def loss_decoders(
 _PAULI_NOISE = ("X_ERROR", "Y_ERROR", "Z_ERROR", "DEPOLARIZE1", "PAULI_CHANNEL_1")
 
 
-def _check_noise(circuit: graphsim.Circuit) -> None:
-    """Only gates, then loss and one-qubit Pauli noise: other noise would make a failed shot mean something else."""
+def _check_noise(circuit: graphsim.Circuit, *, pauli: bool) -> None:
+    """Only gates, then loss (and one-qubit Pauli noise, with ``pauli``).
+
+    Other noise would make a failed shot mean something else.
+    """
+    allowed = ("HERALDED_ERASE", *_PAULI_NOISE) if pauli else ("HERALDED_ERASE",)
     noise = False
     for inst in circuit:
         name = inst.name
-        if name == "HERALDED_ERASE" or name in _PAULI_NOISE:
+        if name in allowed:
             noise = True
         elif name in ("TICK", "QUBIT_COORDS", "SHIFT_COORDS"):
             continue
         elif noise or name == "REPEAT" or inst.gate_args_copy():
             raise ValueError(
-                "A loss task's circuit must prepare the code and then only apply HERALDED_ERASE and "
-                f"one-qubit Pauli noise, but it has {name}{' after noise' if noise else ' with arguments'}."
+                "The task's circuit must prepare the code and then only apply HERALDED_ERASE"
+                f"{' and one-qubit Pauli noise' if pauli else ''}, but it has {name}{' after noise' if noise else ' with arguments'}."
             )
 
 
@@ -264,7 +268,7 @@ class _CompiledLossSampler(sinter.CompiledSampler):
             else stim.Circuit.from_file(task.circuit_path)
         )
         circuit = graphsim.Circuit(str(stim_circuit))
-        _check_noise(circuit)
+        _check_noise(circuit, pauli=True)
         metadata = task.json_metadata if isinstance(task.json_metadata, Mapping) else {}
         code = graphsim.GraphCode.from_circuit(circuit, int(metadata.get("input", 0)))
         noise = _pauli_noise(circuit)
