@@ -93,7 +93,7 @@ class LossTask(sinter.Task):
     ``loss`` is the chance of losing a code qubit (one minus its
     transmission): one number for all of them, or one per code qubit.
     ``pauli`` is the Pauli noise, ``(px, py, pz)`` for all of them or a list
-    with one per code qubit; it needs a decoder for the basis X, Y or Z. The
+    with one per code qubit. The
     circuit is :func:`loss_circuit`. The metadata records the input vertex
     (which the samplers of :func:`loss_decoders` need to rebuild the code),
     ``n`` and, for uniform noise, ``loss`` and ``pauli``. Entries of ``json_metadata`` are

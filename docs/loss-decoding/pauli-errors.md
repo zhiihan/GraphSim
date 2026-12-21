@@ -2,8 +2,9 @@
 
 A photon that arrives can still give a wrong outcome, and nothing announces it.
 With `pauli=`, {py:class}`graphsim.LossDecoder` corrects such errors while it
-decodes loss, for logical $X$, $Y$ and $Z$ measurements. This follows Sec. III and
-App. A of {cite:t}`bell2023`.
+decodes loss. This follows Sec. III and App. A of {cite:t}`bell2023`. The page starts
+with logical $X$, $Y$ and $Z$ measurements; the [arbitrary basis](#the-arbitrary-basis)
+is below.
 
 ```python
 >>> import graphsim
@@ -81,10 +82,41 @@ Fig. 6(d):
 
 ![Left: wrong logical outcomes against the Pauli error rate for the cube code. Right: logical fault probability divided by that of a bare qubit, against loss and Pauli error rate](/images/loss-decoding/cube-pauli-errors.png)
 
+## The arbitrary basis
+
+A measurement in an arbitrary basis teleports the logical qubit onto a target qubit.
+The results say which Pauli the teleportation left there, so a wrong result leaves
+a wrong Pauli. The checks correct those results in the same way:
+
+```python
+>>> edges = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (4, 5), (2, 6)]
+>>> decorated = graphsim.GraphCode.from_edges(edges, input=0)  # Fig. 6(e)
+>>> arbitrary = graphsim.LossDecoder(decorated, "arbitrary", pauli=(lam, lam, lam))
+>>> register = decorated.register.copy()
+>>> state, results = arbitrary.run(register, [False] * 7)
+>>> state.strategy().target
+1
+>>> sorted(state.target_operators(results))
+['X', 'Y', 'Z']
+```
+
+{py:obj}`target_operators <graphsim.LossDecoder.State.target_operators>` maps each
+logical Pauli to a signed Pauli on the target: `{'X': '-Z', ...}` says that $-Z$
+there is the logical $X$. To measure the logical qubit in some basis, translate the
+basis with this map and measure the target in it.
+
+An error on the target itself can't be seen by any check. So the failure rate, which
+counts any Pauli error left on the logical qubit, is never below that of a bare
+qubit, $3\lambda$. The decorated pentagon reaches this floor for small $\lambda$:
+
+```python
+>>> round(arbitrary.fault_probability(), 4), round(3 * lam, 4)
+(0.033, 0.03)
+```
+
 To correct more, encode every qubit again: see [Concatenated codes](/loss-decoding/concatenated.md).
 
 ## Limits
 
-- The arbitrary basis takes no Pauli noise yet.
 - The next measurement depends on which qubits were lost, not on the results so far.
 - The heuristic choice of checks is not always optimal.

@@ -51,6 +51,15 @@ void LossDecoder::check_method(Method m) const {
 
 LossDecoder::Next LossDecoder::policy_next(Method m, const Masks &s, Memory &mem) const {
     if (!is_pauli()) {
+        // Pauli noise: once the strategy is complete, check it, as below.
+        if (noisy_ && m != Method::Optimal) {
+            if (const std::optional<ArbPlan> plan = arb_success(s.arbitrary())) {
+                Next done;
+                done.finished = done.success = true;
+                done.strategy = export_plan(*plan);
+                return next_check(std::move(done), s, mem);
+            }
+        }
         return m == Method::Enumerate ? next_enumerate_arbitrary(s, mem) : next_linear_arbitrary(m, s, mem);
     }
     Next next = m == Method::Enumerate ? next_enumerate_pauli(s) : next_linear_pauli(m, s, mem);
@@ -224,7 +233,7 @@ std::vector<uint8_t> LossDecoder::State::action_mask() const {
         if ((m_.touched() >> q) & 1) continue;
         for (int b = 0; b < num_bases; b++) {
             if (checking) {
-                mask[4 * q + size_t(b)] = d.in_a_check(m_.pauli(), q, bases[b]);
+                mask[4 * q + size_t(b)] = b < 3 && d.in_a_check(m_.pauli(), q, bases[b]);
                 continue;
             }
             Masks after = m_;
@@ -319,15 +328,14 @@ Circuit LossDecoder::State::circuit() const {
     return c;
 }
 
-LossDecoder::Correction LossDecoder::State::correction(const std::vector<int> &results) const {
+uint64_t LossDecoder::State::result_bits(const std::vector<int> &results) const {
     const LossDecoder &d = decoder();
-    if (!d.is_pauli()) throw std::logic_error("Only a Pauli decoding has a logical outcome.");
     if (!success()) {
         throw std::logic_error("Only a successful decoding has a logical outcome; this one has not succeeded.");
     }
     std::vector<size_t> positions;
     for (const Event &e : history_) {
-        if (e.arrived) positions.push_back(d.position(e.action.qubit));
+        if (e.arrived && e.action.basis != "arbitrary") positions.push_back(d.position(e.action.qubit));
     }
     if (results.size() != positions.size()) {
         throw std::invalid_argument("Expected " + std::to_string(positions.size()) +
@@ -336,13 +344,35 @@ LossDecoder::Correction LossDecoder::State::correction(const std::vector<int> &r
     }
     uint64_t bits = 0;
     for (size_t i = 0; i < results.size(); i++) bits |= uint64_t(results[i] & 1) << positions[i];
+    return bits;
+}
+
+LossDecoder::Correction LossDecoder::State::correction(const std::vector<int> &results) const {
+    const LossDecoder &d = decoder();
+    if (!d.is_pauli()) throw std::logic_error("Only a Pauli decoding has a logical outcome; see target_frame.");
+    const uint64_t bits = result_bits(results);
     return d.correct(d.readout(m_.pauli()), bits, true, d.noisy_ ? d.flip_rates(m_.px, m_.pz) : std::vector<double>{});
 }
 
 int LossDecoder::State::logical_outcome(const std::vector<int> &results) const { return correction(results).outcome; }
 
+LossDecoder::ArbCorrection LossDecoder::State::arb_correction(const std::vector<int> &results) const {
+    const LossDecoder &d = decoder();
+    if (d.is_pauli()) throw std::logic_error("Only an arbitrary-basis decoding has a target.");
+    const uint64_t bits = result_bits(results);
+    const ArbReadout r = d.arb_readout(m_);
+    return d.correct(r, bits, true, d.noisy_ ? d.flip_rates(m_.px, m_.pz) : std::vector<double>{},
+                     d.target_noise(r.target));
+}
+
+LossDecoder::Frame LossDecoder::State::target_frame(const std::vector<int> &results) const {
+    return arb_correction(results).frame;
+}
+
 double LossDecoder::State::error_probability(const std::vector<int> &results) const {
-    return correction(results).error;
+    if (decoder().is_pauli()) return correction(results).error;
+    const PauliNoise p = arb_correction(results).error;
+    return p[0] + p[1] + p[2];
 }
 
 std::string LossDecoder::State::str() const {

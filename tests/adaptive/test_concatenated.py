@@ -235,7 +235,7 @@ def test_bad_arguments():
     with pytest.raises(ValueError, match="one logical qubit"):
         gs.ConcatenatedCode([gs.GraphCode(c.layers[0].register, inputs=[0, 1])])
     with pytest.raises(ValueError, match="basis"):
-        gs.ConcatenatedDecoder(c, "arbitrary")
+        gs.ConcatenatedDecoder(c, "W")
     with pytest.raises(ValueError, match="messages"):
         gs.ConcatenatedDecoder(c, "X", messages="both")
     with pytest.raises(ValueError, match="transmission"):

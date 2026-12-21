@@ -52,17 +52,31 @@ void bind_concatenated(py::module_ &m) {
     py::class_<Decoder::Reading>(decoder, "Result", "The result of a logical measurement.")
         .def_readonly("success", &Decoder::Reading::success, "Whether the logical qubit was measured (False: it is lost).")
         .def_property_readonly("outcome", [](const Decoder::Reading &r) -> std::optional<int> {
-            if (!r.success) return std::nullopt;
+            if (!r.success || r.arbitrary) return std::nullopt;
             return r.outcome;
-        }, "The corrected logical outcome as a bit (0 for +1), or None if it is lost.")
+        }, "The corrected logical outcome as a bit (0 for +1), or None if it is lost or the basis is\n"
+           "arbitrary.")
+        .def_property_readonly("target", [](const Decoder::Reading &r) -> std::optional<size_t> {
+            if (!r.success || !r.arbitrary) return std::nullopt;
+            return r.target;
+        }, "Arbitrary basis: the physical qubit that the logical one was teleported onto, else None.")
+        .def_property_readonly("target_operators", [](const Decoder::Reading &r) -> py::object {
+            if (!r.success || !r.arbitrary) return py::none();
+            py::dict out;
+            for (size_t i = 0; i < 3; i++) out[py::str(std::string(1, char('X' + i)))] = r.frame.pauli(i);
+            return out;
+        }, "Arbitrary basis: where the logical Paulis are on the target, as in\n"
+           "LossDecoder.State.target_operators, else None.")
         .def_property_readonly("error_probability", [](const Decoder::Reading &r) -> std::optional<double> {
             if (!r.success) return std::nullopt;
             return r.error;
-        }, "The probability that the outcome is wrong all the same, or None if it is lost. It is\n"
+        }, "The probability that the outcome is wrong all the same (arbitrary basis: that the target\n"
+           "has a Pauli error on top of target_operators), or None if it is lost. It is\n"
            "computed from the messages, so it is exact for messages='shot' only.")
         .def("__repr__", [](const Decoder::Reading &r) {
             if (!r.success) return std::string("graphsim.ConcatenatedDecoder.Result(success=False)");
-            return "graphsim.ConcatenatedDecoder.Result(success=True, outcome=" + std::to_string(r.outcome) +
+            return "graphsim.ConcatenatedDecoder.Result(success=True, " +
+                   (r.arbitrary ? "target=" + std::to_string(r.target) : "outcome=" + std::to_string(r.outcome)) +
                    ", error_probability=" + py::repr(py::float_(r.error)).cast<std::string>() + ")";
         });
     decoder
@@ -78,7 +92,7 @@ void bind_concatenated(py::module_ &m) {
              }),
              py::arg("code"), py::arg("basis"), py::kw_only(), py::arg("transmission") = 1.0,
              py::arg("pauli") = py::none(), py::arg("method") = "greedy", py::arg("messages") = "shot", R"doc(
-            A decoder for the logical ``basis``, 'X', 'Y' or 'Z'.
+            A decoder for the logical ``basis``, 'X', 'Y', 'Z' or 'arbitrary'.
 
             ``transmission`` and ``pauli``, (px, py, pz) or None, are the noise on every physical
             qubit, as in LossDecoder. ``method`` is the LossDecoder method of every block. The
@@ -92,12 +106,13 @@ void bind_concatenated(py::module_ &m) {
         .def_property_readonly("pauli", [](const Decoder &d) { return py::make_tuple(d.pauli()[0], d.pauli()[1], d.pauli()[2]); })
         .def_property_readonly("messages", [](const Decoder &d) { return d.average_messages() ? "average" : "shot"; })
         .def("decode", [](const Decoder &d, const std::function<std::optional<int>(size_t, std::string)> &measure) {
-                 return d.decode([&](size_t q, char basis) { return measure(q, std::string(1, basis)); });
+                 return d.decode([&](size_t q, char basis) { return measure(q, basis == 'A' ? "arbitrary" : std::string(1, basis)); });
              }, py::arg("measure"), R"doc(
             Decode once. ``measure(i, basis)`` is called for each physical qubit the decoder wants.
 
             It returns the outcome bit (0 for +1) of measuring physical qubit i in 'X', 'Y' or 'Z',
-            or None if the qubit is lost. In the flattened code, qubit i is vertex i + 1.
+            or None if the qubit is lost. For a decoder of the arbitrary basis, the basis can be
+            'arbitrary': return anything but None if the qubit is there, and leave it unmeasured. In the flattened code, qubit i is vertex i + 1.
         )doc")
         .def("success_probability", &Decoder::success_probability,
              "Exact probability that the logical measurement is not lost.")

@@ -68,6 +68,11 @@
 // logical operator first and then choose checks with the same heuristic;
 // "optimal" maximizes the chance that the measurement is both there and right.
 //
+// In the arbitrary basis there are two parities to get right, those of the two
+// checks of the strategy. They say which Pauli the teleportation left on the
+// target, so flips there act as a Pauli error on the logical qubit. Nothing can
+// reveal an error on the target itself, and any Pauli error there counts as wrong.
+//
 // Qubit sets are 64-bit masks over the input and the code qubits, hence at
 // most 63 code qubits.
 //
@@ -89,6 +94,7 @@
 #include <utility>
 #include <vector>
 
+#include "adaptive/flips.h"
 #include "adaptive/gf2.h"
 #include "adaptive/pauli_coset.h"
 #include "adaptive/graphcode.h"
@@ -122,9 +128,19 @@ class LossDecoder {
     using PauliNoise = std::array<double, 3>;
     /*! A qubit whose fate depends on the basis it is measured in (X, Y, Z), as
     for the logical qubit of a block of a concatenated code: the chance that it
-    arrives, and that its outcome is then wrong. */
+    arrives, and that its outcome is then wrong. The last entry of `arrive`, and
+    `error`, are for the arbitrary basis: the logical Pauli noise it then has. */
     struct BasisRates {
-        std::array<double, 3> arrive{1, 1, 1}, flip{0, 0, 0};
+        std::array<double, 4> arrive{1, 1, 1, 1};
+        std::array<double, 3> flip{0, 0, 0};
+        PauliNoise error{0, 0, 0};
+    };
+    /*! Where a logical qubit has gone once it is teleported onto one qubit: its
+    Pauli 'X' + i is (-1)^sign[i] times the Pauli 'X' + letter[i] there. */
+    struct Frame {
+        std::array<int, 3> letter{0, 1, 2}, sign{0, 0, 0};
+        //! The logical X, Y or Z (i = 0, 1, 2) as a signed Pauli on that qubit, such as "-Z".
+        std::string pauli(size_t i) const { return std::string(sign[i] ? "-" : "+") + char('X' + letter[i]); }
     };
 
     /*! The most code qubits a decoder can hold (64-bit masks over the input and
@@ -156,9 +172,9 @@ class LossDecoder {
     most kMaxOptimalQubits code qubits).
 
     `pauli` is the Pauli noise on each code qubit before it is measured, one
-    (px, py, pz) per code qubit, or empty for none. It needs a Pauli basis.
+    (px, py, pz) per code qubit, or empty for none.
 
-    `rates`, for a Pauli basis, says both by basis, one entry per code qubit,
+    `rates` says both by basis, one entry per code qubit,
     in place of transmission and pauli (ConcatenatedDecoder uses it).
     transmission() is then the mean over the bases. */
     LossDecoder(const GraphCode &code, const std::string &basis, size_t logical = 0,
@@ -249,9 +265,8 @@ class LossDecoder {
     //! The same with one transmission per code qubit (in the order of code.qubits()).
     double success_probability(const std::vector<double> &transmission) const;
 
-    /*! Pauli bases: the exact probability that the logical measurement fails,
-    because no logical operator could be measured or because its corrected
-    outcome is wrong, at the decoder's Pauli noise. Without noise it is
+    /*! The exact probability that the logical measurement fails, because it is
+    lost or because its corrected outcome is wrong, at the decoder's Pauli noise. Without noise it is
     1 - success_probability. Walks the whole decision tree. */
     double fault_probability(const std::vector<double> &transmission) const;
     /*! Monte Carlo with Pauli noise: for each shot 0 if the logical outcome is
@@ -371,6 +386,7 @@ class LossDecoder {
     LossStrategy export_plan(const ArbPlan &p) const;
 
     // ----- Pauli noise (loss_flips.cpp) -----
+    struct Masks;
     struct Correction {
         int outcome = 0;   //!< the corrected logical outcome
         double error = 0;  //!< the probability that it is wrong all the same
@@ -379,6 +395,18 @@ class LossDecoder {
     struct Readout {
         Op op{};
         std::vector<Op> checks;
+    };
+    //! The same in the arbitrary basis: a logical X and a logical Z, but for their letters on the target.
+    struct ArbReadout {
+        size_t target = 0;       //!< code position
+        Op x{}, z{};             //!< not on the target
+        Frame frame;             //!< if every outcome is +1
+        std::vector<Op> checks;
+        std::vector<uint64_t> parities() const { return {x.support(), z.support()}; }
+    };
+    struct ArbCorrection {
+        Frame frame;
+        PauliNoise error{0, 0, 0};  //!< the logical Pauli errors that are left, the target's own included
     };
     struct Leaf {
         uint64_t ok, gone;
@@ -395,9 +423,21 @@ class LossDecoder {
     bool checks_left(const PauliState &s) const;
     //! Whether some check still possible has this letter on qubit q.
     bool in_a_check(const PauliState &s, size_t q, char basis) const;
-    //! The chance that the logical outcome is there and right after correction, over the outcomes.
-    double correct_probability(const PauliState &s) const;
-    std::optional<Op> plan_check(const PauliState &s) const;
+    /*! What the checks do for a success, on average over the outcomes. The
+    residual flips are of the logical operator, or in the arbitrary basis of the logical X and Z. */
+    const flips::Quality &corrected(const Masks &s) const;
+    //! The chance that the logical outcome is there and right after correction.
+    double correct_probability(const Masks &s) const { return corrected(s).correct; }
+    //! The noise on the target, by which of the logical X and Z it flips.
+    std::array<double, 4> target_flips(const ArbReadout &r, const PauliNoise &noise) const;
+    PauliNoise target_noise(size_t t) const;
+    ArbReadout arb_readout(const Masks &s, bool with_checks = true) const;
+    //! As correct, for the arbitrary basis; `target` is the noise on the target.
+    ArbCorrection correct(const ArbReadout &r, uint64_t results, bool signs, const std::vector<double> &error,
+                          const PauliNoise &target) const;
+    //! The supports whose parities a success reads out.
+    std::vector<uint64_t> logical_parities(const Masks &s) const;
+    std::optional<Op> plan_check(const Masks &ms) const;
     Readout readout(const PauliState &s) const;
     /*! Correct the logical outcome. Bit q of `results` is the outcome of code
     position q, wrong with probability error[q]. With signs = false they are
@@ -413,10 +453,12 @@ class LossDecoder {
     double completion(uint64_t mask) const;
     //! The same for the qubits of a mask measured in the letters of a Pauli.
     double completion(uint64_t mask, const Op &letters) const;
-    //! The chance that a qubit measured in 'X', 'Y' or 'Z' is there.
+    //! The chance that a qubit measured in 'X', 'Y', 'Z' or 'A' is there.
     double arrival(size_t q, char basis) const {
-        return rates_.empty() ? transmission_[q] : rates_[q].arrive[size_t(basis - 'X')];
+        return rates_.empty() ? transmission_[q] : rates_[q].arrive[basis == 'A' ? 3 : size_t(basis - 'X')];
     }
+    //! The chance that a target and the qubits of a pattern on it, those in `pending`, are all there.
+    double completion(uint64_t pending, const gf2::Bits &pattern, size_t target) const;
 
     // ----- One step of a policy (loss_state.cpp) -----
     /* What has been learned so far, over code positions: lost qubits, and the
@@ -425,7 +467,8 @@ class LossDecoder {
     struct Masks {
         uint64_t lost = 0, arb = 0, px = 0, pz = 0;
         uint64_t touched() const { return lost | arb | px | pz; }
-        PauliState pauli() const { return PauliState{lost, px | pz, px, pz}; }
+        //! Qubits measured in the arbitrary basis are of no more use to a Pauli operator than lost ones.
+        PauliState pauli() const { return PauliState{lost | arb, px | pz, px, pz}; }
         ArbState arbitrary() const { return ArbState{lost, arb, px, pz}; }
     };
     /* What a policy remembers between its steps: the operator or strategy it
@@ -482,10 +525,11 @@ class LossDecoder {
     Method method_ = Method::Enumerate;
     //! The logical operator times the code's stabilizers (Pauli), or the register's stabilizer group (arbitrary).
     gf2::PauliCoset coset_;
-    gf2::PauliCoset stabilizers_;  //!< Pauli bases: the code's stabilizers alone
+    gf2::PauliCoset stabilizers_;  //!< the code's stabilizers alone
+    gf2::PauliCoset logical_x_, logical_z_;  //!< arbitrary basis: the logical X and Z times those
     mutable std::unordered_map<Key, OptNode, KeyHash> optimal_;
     // Pauli noise: answers already found, by state.
-    mutable std::unordered_map<Key, double, KeyHash> correct_cache_;
+    mutable std::unordered_map<Key, flips::Quality, KeyHash> correct_cache_;
     mutable std::unordered_map<Key, std::optional<Op>, KeyHash> check_cache_;
     mutable std::optional<std::vector<Leaf>> faults_;
     // Greedy method, arbitrary basis: answers already found, by state.
@@ -591,9 +635,12 @@ class LossDecoder::State {
     for eigenvalue +1), from the result bits of circuit()'s measurements, in
     order. With Pauli noise it is corrected by maximum likelihood. */
     int logical_outcome(const std::vector<int> &results) const;
-    /*! Pauli, on success: the probability that logical_outcome(results) is
-    wrong, given the results and the decoder's Pauli noise (0 without noise). */
+    /*! On success: the probability that logical_outcome(results) is wrong, or
+    in the arbitrary basis that the target has a Pauli error on top of target_frame(results), given the results and the decoder's Pauli noise (0 without noise). */
     double error_probability(const std::vector<int> &results) const;
+    /*! Arbitrary basis, on success: what the target of strategy() holds, from
+    the same result bits, corrected likewise. */
+    Frame target_frame(const std::vector<int> &results) const;
     std::string str() const;
 
     //! Keeps the decoder alive, for the Python bindings.
@@ -603,6 +650,9 @@ class LossDecoder::State {
     friend class LossDecoder;
     friend class ConcatenatedDecoder;
     Correction correction(const std::vector<int> &results) const;
+    ArbCorrection arb_correction(const std::vector<int> &results) const;
+    //! The results as a mask over code positions.
+    uint64_t result_bits(const std::vector<int> &results) const;
     State apply_one(size_t pos, char basis, bool arrived, bool keep_memory) const;
     //! Make the attempt, in place: the masks and the history, not the round or the memory.
     void push(size_t pos, char basis, bool arrived);
