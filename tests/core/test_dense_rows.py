@@ -97,7 +97,7 @@ def test_measurements_match_stim(seed):
         else:
             basis = rng.choice("XYZ")
             expected = getattr(sim, f"peek_{basis.lower()}")(q)
-            outcome = gr.measure(q, rng.choice([0, 1]), basis)
+            outcome = gr.measure(q, basis, force=rng.choice([0, 1]))
             if expected != 0:
                 assert outcome == (expected == -1)
             getattr(sim, f"postselect_{basis.lower()}")(q, desired_value=bool(outcome))

@@ -70,7 +70,7 @@ fuse(2, 2, XX/ZZ, failure XX)
 >>> while (a := dec.next_action(s)) is not None:
 ...     s = s.apply(a, True)  # every measurement finds its qubit
 ...
->>> s.success()
+>>> s.success
 True
 >>> s.logical_operators()  # over the code qubits of A, then of B
 ('+XZIIXZII', '+IYYIIYYI')
@@ -87,6 +87,20 @@ qubit `offset_b + v`, by default after code A's vertices.
 turns the measurement results into the two logical parities, signs included.
 {py:obj}`actions() <graphsim.FusionDecoder.State.actions>` lists every legal
 action, one per distinct pairing and failure for each pair of untouched qubits.
+
+{py:obj}`decoder.branches(state, action) <graphsim.FusionDecoder.branches>` lists
+what an action can lead to as (probability, State) pairs, at the decoder's
+`p_fail`, `p_erase`, `p_flip` and transmission. With
+{py:obj}`key() <graphsim.FusionDecoder.State.key>`, which is equal for equal
+states whatever the order of the actions, and
+{py:obj}`terminal <graphsim.FusionDecoder.State.terminal>`, that is all a search
+or a learning agent needs:
+
+```python
+>>> s = dec.initial_state()
+>>> [(round(p, 3), t.history[-1][1], t.lost) for p, t in dec.branches(s, dec.next_action(s), 0.9)]
+[(0.405, 'success', []), (0.405, 'fail', []), (0.19, 'lost', [('A', 1), ('B', 1)])]
+```
 
 ## Methods
 

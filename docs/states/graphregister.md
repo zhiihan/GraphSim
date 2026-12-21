@@ -88,7 +88,7 @@ There is no `Y` or `S_DAG` method. Apply them with {py:obj}`VOP <graphsim.GraphR
 
 ## Measure qubits
 
-{py:obj}`measure(vertex, force=-1, basis="Z") <graphsim.GraphRegister.measure>` measures one qubit in the $X$, $Y$ or $Z$
+{py:obj}`measure(vertex, basis="Z", *, force=None) <graphsim.GraphRegister.measure>` measures one qubit in the $X$, $Y$ or $Z$
 basis and returns 0 for the $+1$ eigenvalue and 1 for $-1$. The qubit is left in
 the eigenstate it was found in, with no edges.
 
@@ -128,9 +128,7 @@ original register's generator state.
 True
 ```
 
-Without a seed, the generator is seeded from the operating system. (The
-`randomize` argument is from the original release: given a value of 0 or
-more, and no seed, it seeds with the current time plus that value.)
+Without a seed, the generator is seeded from the operating system.
 
 ```python
 >>> ghz = graphsim.GraphRegister(3)

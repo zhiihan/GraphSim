@@ -37,26 +37,24 @@ BASES = ["X", "Y", "Z", "arbitrary"]
 
 
 def test_nested_types():
-    assert graphsim.LossDecoder.Attempt.__name__ == "Attempt"
-    for name in ["Measurement", "Strategy", "Decoding"]:
+    assert graphsim.LossDecoder.Action.__name__ == "Action"
+    for name in ["Measurement", "Strategy", "Action"]:
         assert not hasattr(graphsim, name)
+    for name in ["Attempt", "Decoding", "Run"]:
+        assert not hasattr(graphsim.LossDecoder, name)
     code = make_code(5, *PENTAGON[:2])
-    d = graphsim.LossDecoder(code, "Z", method="enumerate").decode([])
-    assert isinstance(d, graphsim.LossDecoder.Decoding)
-    assert isinstance(d.next, graphsim.LossDecoder.Attempt)
-    assert repr(d.next) == "Attempt(qubit=1, basis='Z')"
-    assert str(d.next.instruction()) == "M 1"
-    assert str(
-        graphsim.LossDecoder(code, "X", method="enumerate")
-        .decode([])
-        .next.instruction()
-    ).startswith("M")
-    assert (
-        graphsim.LossDecoder(code, "arbitrary", method="enumerate")
-        .decode([])
-        .next.instruction()
-        is None
-    )
+
+    def first(basis):
+        decoder = graphsim.LossDecoder(code, basis, method="enumerate")
+        return decoder.next_action(decoder.initial_state())
+
+    action = first("Z")
+    assert isinstance(action, graphsim.LossDecoder.Action)
+    assert repr(action) == "Action(qubit=1, basis='Z')"
+    assert len({action, first("Z")}) == 1  # hashable, by value
+    assert str(action.instruction()) == "M 1"
+    assert str(first("X").instruction()).startswith("M")
+    assert first("arbitrary").instruction() is None
 
 
 @pytest.mark.parametrize("basis", BASES)
@@ -196,52 +194,49 @@ def test_run_reads_the_logical_value_of_a_shot(code, basis, value):
     shots = 600
     for seed in range(shots):
         shot = c.simulate_shot(seed)
-        r = dec.run(shot.register, shot.lost)
-        assert r.finished
-        assert r.success == (r.logical_outcome is not None)
-        seen[r.logical_outcome] += 1
+        state, results = dec.run(shot.register, shot.lost)
+        assert dec.next_action(state) is None and state.terminal
+        outcome = state.logical_outcome(results) if state.success else None
+        seen[outcome] += 1
         # Lost qubits are never measured; every measurement is in the circuit.
-        measured = [a.qubit for a in r.decoding.measured]
+        measured = [a.qubit for a in state.measured]
         assert not any(shot.lost[q] for q in measured)
-        assert len(r.circuit) == len(measured) == len(r.results)
+        assert len(state.circuit()) == len(measured) == len(results)
     assert set(seen) <= {value, None}
     assert seen[value] / shots == pytest.approx(dec.success_probability(), abs=0.06)
 
 
-def test_one_attempt_at_a_time_matches_run():
+def test_run_one_action_at_a_time_matches_a_whole_run():
     code = make_code(6, *FIVE_QUBIT[:2])
     c = lossy_circuit(code, "Z", 0, [0.4])
     dec = graphsim.LossDecoder(code, "Z", method="enumerate")
     for seed in range(50):
         shot = c.simulate_shot(seed)
-        whole = dec.run(shot.register, shot.lost)
+        whole, whole_results = dec.run(shot.register, shot.lost)
         reg = shot.register
-        r = None
-        while r is None or not r.finished:
-            before = 0 if r is None else len(r.outcomes)
-            r = dec.run(reg, shot.lost, resume=r, max_attempts=1)
-            assert len(r.outcomes) in (before, before + 1)
-        assert r.outcomes == whole.outcomes
-        assert r.logical_outcome == whole.logical_outcome
-        assert str(r.circuit) == str(whole.circuit)
-        # The Run's State holds the same decoding.
-        assert [e[1] for e in r.state.history] == r.outcomes
-        assert str(r.state.circuit()) == str(r.circuit)
-        if r.success:
-            assert r.state.success()
-            assert r.state.logical_outcome(r.results) == r.logical_outcome
-        assert r.state.policy_action() is None
+        state, results = dec.initial_state(), []
+        while dec.next_action(state) is not None:
+            before = len(state.history)
+            state, new = dec.run(reg, shot.lost, state=state, max_attempts=1)
+            assert len(state.history) == before + 1
+            results += new
+        assert state.history == whole.history
+        assert results == whole_results
+        assert str(state.circuit()) == str(whole.circuit())
 
 
 def test_run_arbitrary_leaves_the_target():
     code = make_code(5, *PENTAGON[:2])
     dec = graphsim.LossDecoder(code, "arbitrary", method="enumerate")
     shot = lossy_circuit(code, "Z", 0, [0.0]).simulate_shot(0)
-    r = dec.run(shot.register, shot.lost)
-    assert r.success and r.logical_outcome is None
-    target = r.decoding.strategy.target
-    assert r.results[[a.qubit for a in r.decoding.measured].index(target)] == -1
-    assert all(target not in [t.value for t in ins.targets_copy()] for ins in r.circuit)
+    state, results = dec.run(shot.register, shot.lost)
+    assert state.success
+    target = state.strategy().target
+    assert target in [a.qubit for a in state.measured]
+    assert len(results) == len(state.circuit()) == len(state.measured) - 1
+    assert all(
+        target not in [t.value for t in ins.targets_copy()] for ins in state.circuit()
+    )
 
 
 def test_run_needs_the_code_qubits():

@@ -24,10 +24,10 @@ Once the code is prepared, only measurements follow; the decoder decides
 their bases and their order. So a shot is a circuit of the encoder and
 `HERALDED_ERASE`s (see {ref}`photon-loss`), and
 {py:obj}`run(register, lost) <graphsim.LossDecoder.run>` measures the shot's
-register as the decoder asks, skipping the qubits the shot lost. It returns a
-{py:class}`LossDecoder.Run <graphsim.LossDecoder.Run>` with the decoding, the
-measurement results, the logical value and the measurements made, as a
-{py:class}`~graphsim.Circuit`:
+register as the decoder asks, skipping the qubits the shot lost. It returns
+the final [State](/loss-decoding/state.md) and the measurement results. The
+state turns the results into the logical value, and gives the measurements made
+as a {py:class}`~graphsim.Circuit`:
 
 ```python
 >>> c = graphsim.Circuit()                            # logical |0> on input 0
@@ -36,19 +36,19 @@ measurement results, the logical value and the measurements made, as a
 >>> eta = [c.transmission()[q] for q in pentagon.qubits]
 >>> z = graphsim.LossDecoder(pentagon, "Z", transmission=eta, method="enumerate")
 >>> shot = c.simulate_shot(seed=0)
->>> r = z.run(shot.register, shot.lost)
->>> r.success, r.logical_outcome, r.decoding.lost
+>>> state, results = z.run(shot.register, shot.lost)
+>>> state.success, state.logical_outcome(results), state.lost
 (True, 0, [1])
->>> print(r.circuit)
+>>> print(state.circuit())
 MY 2
 MY 3
 ```
 
 Qubit 1 was lost, so it was not measured, and the decoder read $\bar Z$
 from $Y_2 Y_3$ instead. To go one
-attempt at a time, call `run` with `max_attempts=1` and pass the last `Run`
-back as `resume`; its `state` is a [State](/loss-decoding/state.md) to step on
-from with any policy. An arbitrary-basis target is not measured: `run`
+action at a time, call `run` with `max_attempts=1` and pass the last state back
+as `state`; each call returns only its own new results. You can step the state
+with any other policy in between. An arbitrary-basis target is not measured: `run`
 records it as there unless lost and leaves the measurement in the arbitrary
 basis to you.
 
