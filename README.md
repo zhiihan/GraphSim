@@ -17,6 +17,8 @@ Try the interactive web simulator, compiled with WebAssembly (experimental):
 
 [https://zhiihan.github.io/graphsim-wasm/](https://zhiihan.github.io/graphsim-wasm/).
 
+**Claude was used to generate extensively in this codebase. Use at your own risk.**
+
 ## Installation
 
 ### PyPI
