@@ -6,7 +6,7 @@ import collections.abc
 import numpy
 import numpy.typing
 import typing
-__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
 class LocCliffOp:
     """
     Class representing a Local Clifford Operator.
@@ -1002,6 +1002,328 @@ class LossDecoder:
     def transmission(self) -> typing.Any:
         """
         The per-qubit transmission the decoder was built for, or None.
+        """
+class FusionBasis:
+    """
+            A rotated Bell basis for a physical fusion: it measures P_a P_b and Q_a Q_b.
+    
+            Named "PaPb/QaQb": "XX/ZZ" is the usual type-II fusion, "XZ/ZX" measures
+            X_a Z_b and Z_a X_b. A local Clifford before the fusion on each side turns one
+            basis into another, so there are 6 x 6 = 36. Bases with the same pairing of
+            Paulis (P_a with P_b, Q_a with Q_b, the third with the third) read the same
+            parities; they differ in what a failure reads and which parity can flip.
+        
+    """
+    @staticmethod
+    def all() -> list[str]:
+        """
+        The names of the 36 bases, starting with 'XX/ZZ'.
+        """
+    def __eq__(self, arg0: FusionBasis) -> bool:
+        ...
+    def __hash__(self) -> int:
+        ...
+    def __init__(self, name: str) -> None:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def __str__(self) -> str:
+        ...
+    def partner(self, pauli: str) -> str:
+        """
+        The Pauli on b that this basis pairs with `pauli` on a.
+        """
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def pa(self) -> str:
+        ...
+    @property
+    def pb(self) -> str:
+        ...
+    @property
+    def qa(self) -> str:
+        ...
+    @property
+    def qb(self) -> str:
+        ...
+class FusionDecoder:
+    """
+            Loss-tolerant logical fusion of two graph codes: a logical Bell measurement.
+    
+            The goal is both logical parities X_a X_b and Z_a Z_b of the logical qubits of
+            code_a and code_b, from physical fusions between their code qubits and
+            single-qubit measurements, as in Bell, Pettersson and Paesani, PRX Quantum 4,
+            020328 (2023), Sec. V. A physical fusion of a (in A) with b (in B) in a
+            FusionBasis "PaPb/QaQb" can
+    
+            - succeed: both parities P_a P_b and Q_a Q_b are read;
+            - fail (p_fail): the failure basis, chosen before the attempt, is read on each
+              qubit: P_a and P_b (failure 'P') or Q_a and Q_b ('Q');
+            - be erased (p_erase), or lose a photon on either side (1 - eta_a eta_b): both
+              qubits are gone;
+            - flip (p_flip): both parities are read but the one the failure basis does not
+              read is wrong (failure in Z leaves only XX exposed).
+    
+            A parity is known once the parity times a stabilizer of the two codes is a
+            product of what was measured: a GF(2) solve in the stabilizer generators,
+            polynomial in the number of qubits. Flips are errors, not losses: the decoders
+            plan for losses, and a decoding that succeeds is wrong when the operator it reads
+            a parity from contains a flipped parity.
+    
+            Qubits are named by block and vertex: fusions take a vertex of code_a and one of
+            code_b, measurements a block ('A' or 'B') and a vertex. Transmissions are one per
+            code qubit, code_a's (in the order of code_a.qubits) then code_b's, or one float.
+        
+    """
+    class Action:
+        """
+        A fusion of two code qubits, or a single-qubit measurement.
+        """
+        __hash__: typing.ClassVar[None] = None
+        @staticmethod
+        def fuse(a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P') -> FusionDecoder.Action:
+            ...
+        @staticmethod
+        def measure(block: typing.Any, qubit: typing.SupportsInt | typing.SupportsIndex, pauli: str) -> FusionDecoder.Action:
+            ...
+        def __eq__(self, arg0: FusionDecoder.Action) -> bool:
+            ...
+        def __repr__(self) -> str:
+            ...
+        @property
+        def a(self) -> typing.Any:
+            """
+            Fusion: the vertex of code A.
+            """
+        @property
+        def b(self) -> typing.Any:
+            """
+            Fusion: the vertex of code B.
+            """
+        @property
+        def basis(self) -> typing.Any:
+            """
+            Fusion: the FusionBasis.
+            """
+        @property
+        def block(self) -> typing.Any:
+            """
+            Measurement: 'A' or 'B'.
+            """
+        @property
+        def failure(self) -> typing.Any:
+            """
+            Fusion: the Paulis a failure reads on a and b, e.g. 'ZZ'.
+            """
+        @property
+        def flippable(self) -> typing.Any:
+            """
+            Fusion: the parity a flip makes wrong (the one a failure does not read), e.g. 'XX'.
+            """
+        @property
+        def is_fusion(self) -> bool:
+            ...
+        @property
+        def pauli(self) -> typing.Any:
+            """
+            Measurement: 'X', 'Y' or 'Z'.
+            """
+        @property
+        def qubit(self) -> typing.Any:
+            """
+            Measurement: the vertex.
+            """
+    class State:
+        """
+                Where a fusion decoding has got to: which code qubits are lost, measured or fused.
+        
+                A value: fuse, measure and apply return a new State. Get the first from
+                FusionDecoder.initial_state().
+            
+        """
+        def __repr__(self) -> str:
+            ...
+        def actions(self) -> list[FusionDecoder.Action]:
+            """
+                        Every action allowed here: each untouched qubit in X, Y and Z, and each pair of
+                        untouched qubits (a in A, b in B) in each of the decoder's bases and failure bases
+                        (one per distinct pairing and failure).
+            """
+        def apply(self, action: FusionDecoder.Action, outcome: typing.Any, *, flipped: bool = False) -> FusionDecoder.State:
+            """
+            The state after an Action: outcome 'success', 'fail', 'erased' or 'lost' (or True/False for a
+            measurement).
+            """
+        def circuit(self, offset_b: typing.SupportsInt | typing.SupportsIndex | None = None) -> Circuit:
+            """
+                        The decoding's measurements as a Circuit (valid Stim).
+            
+                        Each successful fusion is one MPP of P_a P_b then Q_a Q_b, each failed fusion and
+                        each measurement an MX, MY or M; lost qubits are not measured. Vertex v of code A is
+                        qubit v and vertex v of code B is qubit offset_b + v (default: the number of vertices
+                        of code A's register). Noiseless: flips are not in it.
+            """
+        def fuse(self, a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P', *, outcome: str = 'success', flipped: bool = False) -> FusionDecoder.State:
+            """
+                        The state after fusing vertex a of code A with vertex b of code B.
+            
+                        ``failure`` is 'P' or 'Q', or the Paulis it reads ('ZZ', or 'Z' when both are Z); ``outcome`` is
+                        'success', 'fail', 'erased' or 'lost'; ``flipped`` marks a successful fusion
+                        whose flippable parity was read wrong.
+            """
+        def logical_error(self) -> bool:
+            """
+            After success: whether a flipped fusion makes one of the parities read wrong.
+            """
+        def logical_operators(self) -> tuple[str, str]:
+            """
+            After success: the operators read for X_a X_b and Z_a Z_b, each the parity times a stabilizer,
+            over the code qubits of A then B.
+            """
+        def logical_outcomes(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> tuple[int, int]:
+            """
+                        After success: the logical parities (X_a X_b, Z_a Z_b) as bits (0 for +1).
+            
+                        ``results`` are the result bits of circuit()'s measurements, in record order.
+            """
+        def measure(self, block: typing.Any, qubit: typing.SupportsInt | typing.SupportsIndex, pauli: str, *, arrived: bool = True) -> FusionDecoder.State:
+            """
+            The state after measuring a code qubit ('A' or 'B', vertex) in a Pauli, or finding it lost.
+            """
+        def possible(self) -> bool:
+            """
+            Whether some way to finish could still succeed. False means no policy can succeed from here.
+            """
+        def success(self) -> bool:
+            """
+            Both X_a X_b and Z_a Z_b are known: the logical fusion succeeded.
+            """
+        def xx_recovered(self) -> bool:
+            """
+            X_a X_b is known.
+            """
+        def zz_recovered(self) -> bool:
+            """
+            Z_a Z_b is known.
+            """
+        @property
+        def history(self) -> list:
+            """
+            The actions so far, as (Action, outcome, flipped).
+            """
+        @property
+        def lost(self) -> list:
+            """
+            The code qubits found lost or erased, as ('A' or 'B', vertex).
+            """
+        @property
+        def num_fusions(self) -> int:
+            """
+            The number of successful fusions.
+            """
+    @staticmethod
+    def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
+        ...
+    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex = 0.5, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None) -> None:
+        """
+                    A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
+        
+                    p_fail, p_erase and p_flip are the probabilities that an attempt whose photons
+                    both arrive fails, is erased or flips. ``transmission`` is what the decoder plans
+                    for (greedy ranks by it; transversal and optimal are optimized at it; default 1).
+        
+                    ``method``:
+        
+                    - 'greedy' (default): look for the most likely way to finish, one more fusion
+                      of any pair in any allowed basis plus single-qubit measurements; fuse first,
+                      then measure, and plan again after every loss or failure. The failure basis
+                      of each fusion is the one whose failure leaves the best plan.
+                    - 'bell_fixed_pair': Bell et al.'s adaptive fusion. Only the pairs in ``pairs``
+                      (default: the i-th code qubit of A with the i-th of B) are fused, in XX/ZZ,
+                      and a failure leaves X, Y or Z on both; a plan's cost is the number of qubits
+                      left to measure, a new fusion counting one.
+                    - 'transversal': Bell et al.'s non-adaptive fusion: fuse every pair, with the
+                      failure basis of each chosen in advance (exhaustive search) to maximize the
+                      success probability at ``transmission``.
+                    - 'optimal': the best adaptive policy at ``transmission``, by dynamic
+                      programming. Exponential: at most 8 code qubits in the two codes together.
+        
+                    ``bases`` restricts the fusion bases, by name (default: all 36 for greedy and
+                    optimal, ['XX/ZZ', 'YY/XX'] for bell_fixed_pair and transversal, which lets a
+                    failure read X, Y or Z on both qubits).
+        """
+    def __repr__(self) -> str:
+        ...
+    def initial_state(self) -> FusionDecoder.State:
+        """
+        The state before any attempt.
+        """
+    def next_action(self, state: FusionDecoder.State) -> FusionDecoder.Action | None:
+        """
+        What the policy does next from `state`, or None when the decoding has ended.
+        """
+    def probabilities(self, transmission: typing.Any = None) -> dict:
+        """
+                    Exact probabilities, by walking the policy's decision tree.
+        
+                    Returns {'success': both parities known, 'correct': success with no flip error,
+                    'xx': X_a X_b known at the end, 'zz': Z_a Z_b known at the end}. The cost grows
+                    exponentially with the number of qubits; use sample_shots for large codes.
+        """
+    def sample(self, transmission: typing.Any = None, *, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> FusionDecoder.State:
+        """
+        Decode once with random outcomes, and return the final State. Reproducible from the seed.
+        """
+    def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.uint8]:
+        """
+                    Monte Carlo: per shot 0 (failed), 1 (succeeded) or 2 (succeeded, but a flip made a
+                    parity wrong), as a uint8 array.
+        
+                    Shot i is ``sample(transmission, seed=FusionDecoder.shot_seed(seed, first_shot + i))``,
+                    so batches split with ``first_shot`` give the same shots, on every machine.
+        """
+    def success_probability(self, transmission: typing.Any = None) -> float:
+        """
+        probabilities(transmission)['success'].
+        """
+    def transversal_fusions(self) -> list[FusionDecoder.Action]:
+        """
+        Transversal: the fusion of each pair, with the failure basis the search chose.
+        """
+    @property
+    def bases(self) -> list[str]:
+        """
+        The allowed fusion bases, by name.
+        """
+    @property
+    def code_a(self) -> GraphCode:
+        ...
+    @property
+    def code_b(self) -> GraphCode:
+        ...
+    @property
+    def method(self) -> str:
+        ...
+    @property
+    def p_erase(self) -> float:
+        ...
+    @property
+    def p_fail(self) -> float:
+        ...
+    @property
+    def p_flip(self) -> float:
+        ...
+    @property
+    def pairs(self) -> list[tuple[int, int]]:
+        """
+        The pairs bell_fixed_pair and transversal fuse, as (vertex of A, vertex of B).
+        """
+    @property
+    def transmission(self) -> typing.Any:
+        """
+        The transmission the decoder was built for, or None.
         """
 def default_fast_cphase() -> bool:
     """
