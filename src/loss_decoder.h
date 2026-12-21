@@ -35,12 +35,12 @@
 //
 // Three methods choose the measurements:
 //
-//  - "enumerate" (the default) lists every logical operator or strategy and
+//  - "enumerate" lists every logical operator or strategy and
 //    ranks them as the paper does. Building it takes time and memory 2^n: a
 //    few milliseconds at 7 code qubits, doubling with every qubit (the
 //    arbitrary basis grows faster still).
 //
-//  - "greedy" lists nothing. Whether decoding has succeeded, and for a
+//  - "greedy" (the default) lists nothing. Whether decoding has succeeded, and for a
 //    Pauli whether it still can, are linear systems over GF(2) in the
 //    stabilizer generators (of the code, or for the arbitrary basis of the
 //    register with its input), solved by elimination in O(n^2) word
@@ -68,10 +68,12 @@
 #ifndef GRAPHSIM_LOSS_DECODER_H
 #define GRAPHSIM_LOSS_DECODER_H
 
+#include <array>
 #include <cstdint>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -79,6 +81,7 @@
 #include <utility>
 #include <vector>
 
+#include "gf2.h"
 #include "graphcode.h"
 
 namespace graphsim {
@@ -127,20 +130,7 @@ struct LossDecoding {
     std::vector<size_t> measured_positions;
 };
 
-/*! A decoding run on a register (LossDecoder::run): the decoding, the
-outcome of every attempt and the result of every successful measurement. Pass
-it back to run to carry on from where it stopped. */
-struct LossRun {
-    LossDecoding decoding;
-    std::vector<bool> outcomes;  //!< one per attempt: whether its qubit was there
-    /*! One per entry of decoding.measured: the measurement result as a bit (0
-    for +1), or -1 for the target of an arbitrary-basis measurement, which run
-    leaves unmeasured. */
-    std::vector<int> results;
-    Circuit circuit;  //!< the measurements run performed, in order (lost qubits are not measured)
-    //! Pauli bases, on success: the value of the logical measurement as a bit (0 for +1).
-    std::optional<int> logical_outcome;
-};
+struct LossRun;
 
 class LossDecoder {
   public:
@@ -166,12 +156,13 @@ class LossDecoder {
     the paper's when they tie (as they do for a uniform transmission). Without
     a transmission the choices are the paper's.
 
-    `method` is "enumerate" (above), "greedy" (no enumeration; the
+    `method` is "greedy" (the default: no enumeration; the
     transmission, if given, ranks its choices and the least reliable qubit of
-    an operator is tried first) or "optimal" (the best adaptive policy at
-    `transmission`, which it needs; at most kMaxOptimalQubits code qubits). */
+    an operator is tried first), "enumerate" (the paper's policy, above) or
+    "optimal" (the best adaptive policy at `transmission`, which it needs; at
+    most kMaxOptimalQubits code qubits). */
     LossDecoder(const GraphCode &code, const std::string &basis, size_t logical = 0,
-                const std::vector<double> &transmission = {}, const std::string &method = "enumerate");
+                const std::vector<double> &transmission = {}, const std::string &method = "greedy");
 
     const std::string &basis() const { return basis_; }
     size_t logical() const { return logical_; }
@@ -188,6 +179,14 @@ class LossDecoder {
     std::vector<std::string> logical_operators() const;
     //! Arbitrary basis: every strategy, by target and then by weight.
     std::vector<LossStrategy> strategies() const;
+
+    /*! A decoding one attempt at a time, with the caller choosing the attempts
+    (LossDecoder::State, below). */
+    class State;
+    //! The state before any attempt: nothing measured, nothing lost, round 0.
+    State initial_state() const;
+    //! What this decoder's own policy attempts next from `state`, or nothing once it has finished.
+    std::optional<LossAttempt> next_action(const State &state) const;
 
     /*! Replay a decoding from the outcomes of its attempts so far: outcomes[i]
     says whether the i-th measurement the decoder asked for succeeded (true) or
@@ -256,6 +255,7 @@ class LossDecoder {
     std::optional<double> break_even_loss() const;
 
   private:
+    enum class Method { Enumerate, Greedy, Optimal };
     /* Asked for the outcome of each attempt in turn: 1 if its qubit is there, 0
     if it is lost, -1 if not known yet (the decoding stops and says what is next). */
     using Oracle = std::function<int(const LossAttempt &)>;
@@ -278,7 +278,6 @@ class LossDecoder {
     bool valid(const Op &op, const PauliState &s) const;
     Choice choose(const PauliState &s) const;
     std::string op_string(const Op &op) const;
-    LossDecoding decode_pauli(const Oracle &oracle) const;
 
     // ----- Arbitrary basis -----
     // Bit j of every mask is code qubit j.
@@ -301,7 +300,6 @@ class LossDecoder {
     bool any_left(const std::vector<size_t> &indices, uint64_t lost, uint64_t arb, uint64_t px, uint64_t pz) const;
     const std::vector<size_t> &remaining(const ArbState &s) const;
     size_t pick(const ArbState &s, int current) const;
-    LossDecoding decode_arbitrary(const Oracle &oracle) const;
 
     // ----- Without enumeration: methods "greedy" and "optimal" (loss_linear.cpp) -----
     struct Bits {
@@ -318,18 +316,8 @@ class LossDecoder {
         std::vector<uint64_t> colx, colz;
         Bits at(uint64_t c) const;
     };
-    //! Linear equations over GF(2) on the coefficients, in reduced row echelon form.
-    struct Affine {
-        struct Row {
-            uint64_t c, pivot;
-            bool rhs;
-        };
-        std::vector<Row> rows;
-        //! Add the equation c . coefficients = rhs. False, leaving it unchanged, if it contradicts the others.
-        bool add(uint64_t c, bool rhs);
-        //! One solution: the free coefficients set to 0.
-        uint64_t solution() const;
-    };
+    //! Linear equations over GF(2) on the coefficients (gf2.h).
+    using Affine = gf2::Affine;
     /* Constrain position q: 'I' identity, 'X'/'Y'/'Z' exactly that letter,
     'x'/'y'/'z' the identity or that letter. False if no solution is left. */
     static bool constrain(Affine &a, const LinearSpace &sp, size_t q, char what);
@@ -357,8 +345,6 @@ class LossDecoder {
     Op pauli_op(uint64_t c) const;
     Op plan_pauli(const PauliState &s) const;
     const OptNode &optimal_pauli(const PauliState &s) const;
-    LossDecoding decode_pauli_linear(const Oracle &oracle) const;
-    LossDecoding finish_pauli(LossDecoding d, const Op &op) const;
     // Arbitrary basis.
     struct ArbPlan {
         bool found = false;
@@ -376,20 +362,63 @@ class LossDecoder {
     ArbPlan plan_arbitrary(const ArbState &s, size_t t, size_t num_orders) const;
     ArbPlan plan_arbitrary_uncached(const ArbState &s, size_t t, size_t num_orders) const;
     const OptNode &optimal_arbitrary(const ArbState &s) const;
-    LossDecoding decode_arbitrary_linear(const Oracle &oracle) const;
     LossStrategy export_plan(const ArbPlan &p) const;
     // Shared by both.
     std::vector<std::vector<size_t>> orders(uint64_t free, const Key &seed, size_t count) const;
     uint64_t minimize(Affine &a, const LinearSpace &sp, const std::vector<size_t> &order, size_t shift) const;
 
     // ----- Shared -----
-    enum class Method { Enumerate, Greedy, Optimal };
     enum class Policy { Paper, Rank, RankLeastReliableFirst };
     void choose_policy();
     size_t position(VertexIndex v) const;  //!< index of a code qubit in code.qubits()
     void walk_tree() const;
     // The product of the transmissions over a mask of code-qubit positions.
     double completion(uint64_t mask) const;
+
+    // ----- One step of a policy (loss_state.cpp) -----
+    /* What has been learned so far, over code positions: lost qubits, and the
+    qubits measured in the arbitrary basis (arb) or in a Pauli (px, pz: X has
+    px, Z has pz, Y both). A Pauli decoding has no arb. */
+    struct Masks {
+        uint64_t lost = 0, arb = 0, px = 0, pz = 0;
+        uint64_t touched() const { return lost | arb | px | pz; }
+        PauliState pauli() const { return PauliState{lost, px | pz, px, pz}; }
+        ArbState arbitrary() const { return ArbState{lost, arb, px, pz}; }
+    };
+    /* What a policy remembers between its steps: the operator or strategy it
+    is working on, so that measured qubits are not wasted when another one
+    ranks the same. A fresh Memory starts from the state alone. */
+    struct Memory {
+        enum class Resume : uint8_t { Start, AfterTarget, AfterPattern };
+        Method method = Method::Enumerate;
+        Resume resume = Resume::Start;  //!< enumerate, arbitrary basis: where Algorithm 2 goes on from
+        int current = -1;               //!< arbitrary basis: the target, a code position
+        size_t strat = 0;               //!< enumerate, arbitrary basis: the strategy, an index of strategies_
+        bool target_measured = false;   //!< enumerate, arbitrary basis
+        std::optional<Op> op;           //!< greedy, Pauli: the operator being measured
+        ArbPlan plan;                   //!< greedy, arbitrary basis: the strategy being measured
+    };
+    //! A policy's answer: the next attempt, or that decoding has finished.
+    struct Next {
+        bool finished = false, success = false;
+        int qubit = -1;  //!< code position
+        char basis = 0;  //!< 'X', 'Y', 'Z' or 'A' (arbitrary)
+        std::optional<Op> op;                  //!< Pauli, on success: the logical operator read out
+        std::optional<LossStrategy> strategy;  //!< arbitrary basis, on success
+    };
+    Next policy_next(Method m, const Masks &s, Memory &mem) const;
+    Next next_enumerate_pauli(const Masks &s) const;
+    Next next_linear_pauli(Method m, const Masks &s, Memory &mem) const;
+    Next next_enumerate_arbitrary(const Masks &s, Memory &mem) const;
+    Next next_linear_arbitrary(Method m, const Masks &s, Memory &mem) const;
+    //! Throws std::invalid_argument unless method m can run on this decoder.
+    void check_method(Method m) const;
+    Method parse_method(const std::string &name) const;
+    static void record(Masks &s, size_t q, char basis, bool arrived);
+    bool masks_success(const Masks &s) const;
+    bool masks_possible(const Masks &s) const;
+    //! Decode with policy m, asking the oracle for the outcome of each attempt.
+    LossDecoding drive(Method m, const Oracle &oracle) const;
 
     GraphCode code_;
     std::string basis_;
@@ -408,6 +437,133 @@ class LossDecoder {
     mutable std::map<std::pair<ArbState, int>, size_t> pick_cache_;
     mutable std::optional<std::map<std::pair<size_t, size_t>, uint64_t>> counts_;
     mutable std::vector<std::pair<uint64_t, uint64_t>> leaves_;  //!< successful leaves: (succeeded, lost) masks
+};
+
+/*! Where a decoding has got to, as a value: which code qubits are lost and
+which are measured, in which basis. The caller chooses each attempt and says
+whether its qubit arrived, so a decoding can be stepped, copied and branched
+from any point, with any policy: the decoder's own (policy_action), another
+built-in one, or an outside agent. The step functions return a new state.
+
+A round is a batch of attempts decided together from the outcomes before it:
+measure and apply make one attempt, a round of its own; step_round makes several.
+Loss does not depend on the round yet; it is counted for a later loss model.
+
+The decoder must outlive its states. */
+class LossDecoder::State {
+  public:
+    //! An attempt, whether its qubit arrived, and the round it was made in.
+    struct Event {
+        LossAttempt attempt;
+        bool arrived = true;
+        size_t round = 0;
+    };
+
+    State() = default;
+
+    const LossDecoder &decoder() const;
+    /*! The measurements so far determine the logical measurement: for a Pauli,
+    some logical operator is fully measured; for the arbitrary basis, the
+    logical qubit is teleported onto a target measured in the arbitrary basis. */
+    bool success() const;
+    /*! Some way to finish could still succeed. Exact for a Pauli. For the
+    arbitrary basis it is a linear relaxation: False means no strategy is left;
+    True means one may be (two checks exist, but may disagree on qubits not yet
+    measured). */
+    bool possible() const;
+    //! success(), or not possible(), or no code qubit left to measure.
+    bool terminal() const;
+    //! Rounds so far.
+    size_t round() const { return round_; }
+
+    /*! Attempt to measure code qubit `qubit` (a vertex) in `basis` ("X", "Y",
+    "Z", or "arbitrary" for an arbitrary-basis decoder), as a round of its
+    own; `arrived` says whether it was there. Throws std::invalid_argument for
+    a vertex that is not a code qubit, one already attempted, or a basis the
+    decoder does not measure. */
+    State measure(VertexIndex qubit, const std::string &basis, bool arrived) const;
+    State apply(const LossAttempt &attempt, bool arrived) const;
+    //! Several attempts on different qubits, decided together: one round.
+    State step_round(const std::vector<std::pair<LossAttempt, bool>> &batch) const;
+
+    /*! Every attempt that keeps the decoding possible() if its qubit arrives,
+    by qubit and then basis (X, Y, Z, arbitrary). Nothing once terminal(). A
+    lost qubit is the same whatever basis was tried, so that does not count. */
+    std::vector<LossAttempt> actions() const;
+    /*! The same as a mask: entry 4 q + b is 1 if basis b (X, Y, Z, arbitrary) of
+    code qubit q (in the order of code.qubits()) is in actions(). */
+    std::vector<uint8_t> action_mask() const;
+    /*! Per code qubit (in the order of code.qubits()): 0 not attempted, 1 lost,
+    2 X, 3 Y, 4 Z, 5 arbitrary. */
+    std::vector<uint8_t> status() const;
+
+    /*! What a built-in policy attempts next from here: "" for the decoder's own
+    method, else "enumerate" (only for a decoder built with it), "greedy", or
+    "optimal" (needs the decoder's transmission and at most kMaxOptimalQubits
+    code qubits). Nothing once that policy has finished. A policy remembers
+    the operator or strategy it is working on: it carries on with it when the
+    next step is the attempt this function returned, and otherwise starts
+    again from the state. So following it from initial_state() is exactly the
+    decoding that decode() replays. */
+    std::optional<LossAttempt> policy_action(const std::string &method = "") const;
+
+    const std::vector<Event> &history() const { return history_; }
+    //! The code qubits found lost, in order.
+    std::vector<VertexIndex> lost() const;
+    /*! The state as four bit masks over code positions (bit j is code.qubits()[j]):
+    lost, arbitrary, and the X and Z parts of the Pauli measurements (Y sets
+    both). Equal keys mean equal states, whatever the order of the attempts. */
+    std::array<uint64_t, 4> key() const;
+    //! Pauli, on success: a logical operator that is read out, a signed Pauli string over the code qubits.
+    std::optional<std::string> logical_operator() const;
+    //! Arbitrary basis, on success: a strategy that is complete.
+    std::optional<LossStrategy> strategy() const;
+    /*! The measurements so far as a circuit: MX, MY or M for each Pauli
+    attempt whose qubit arrived, in order, on the code qubits' vertices.
+    Lost qubits and arbitrary-basis attempts are not in it. Valid Stim. */
+    Circuit circuit() const;
+    /*! Pauli, on success: the value of the logical measurement as a bit (0
+    for eigenvalue +1), from the result bits of circuit()'s measurements, in
+    order. */
+    int logical_outcome(const std::vector<int> &results) const;
+    std::string str() const;
+
+    //! Keeps the decoder alive, for the Python bindings.
+    std::shared_ptr<const void> owner;
+
+  private:
+    friend class LossDecoder;
+    State apply_one(size_t pos, char basis, bool arrived, bool keep_memory) const;
+
+    const LossDecoder *dec_ = nullptr;
+    Masks m_;
+    size_t round_ = 0;
+    std::vector<Event> history_;
+    Memory mem_;
+    // The answer of the last policy_action: the attempt, as (code position, basis), and the memory after it.
+    struct Proposal {
+        int qubit;
+        char basis;
+        Memory mem;
+    };
+    mutable std::optional<Proposal> proposal_;
+};
+
+/*! A decoding run on a register (LossDecoder::run): the decoding, the
+outcome of every attempt and the result of every successful measurement. Pass
+it back to run to carry on from where it stopped. */
+struct LossRun {
+    LossDecoding decoding;
+    std::vector<bool> outcomes;  //!< one per attempt: whether its qubit was there
+    /*! One per entry of decoding.measured: the measurement result as a bit (0
+    for +1), or -1 for the target of an arbitrary-basis measurement, which run
+    leaves unmeasured. */
+    std::vector<int> results;
+    Circuit circuit;  //!< the measurements run performed, in order (lost qubits are not measured)
+    //! Pauli bases, on success: the value of the logical measurement as a bit (0 for +1).
+    std::optional<int> logical_outcome;
+    //! Where the decoding has got to, to step on from (with the decoder's policy or any other).
+    LossDecoder::State state;
 };
 
 } // namespace graphsim

@@ -4,11 +4,11 @@ Photon loss erases a qubit and says which one, but only when you try to measure
 it. {py:class}`graphsim.LossDecoder` measures a logical qubit of a code with that
 kind of loss, following Sec. II of {cite:t}`bell2023` (the reference
 implementation is [LTdecode](https://github.com/tomjbell/LTdecode)). It is
-written in C++. By default it enumerates every logical operator, which costs
-time exponential in the number of code qubits (see
-[Notes and limits](/reference/loss-decoder-notes.md)): 7 code qubits take milliseconds.
-`method="greedy"` decodes larger codes without enumerating, and
-`method="optimal"` gives the best possible policy for small ones (see
+written in C++. This page uses `method="enumerate"`, the paper's policy, which
+lists every logical operator and costs time exponential in the number of code
+qubits (see [Notes and limits](/reference/loss-decoder-notes.md)): 7 code qubits
+take milliseconds. The default, `method="greedy"`, decodes larger codes without
+enumerating, and `method="optimal"` gives the best possible policy for small ones (see
 [Choosing a method](/loss-decoding/methods.md)). It continues [Graph codes](/codes/graph-codes.md), which builds the codes
 used here.
 
@@ -57,10 +57,10 @@ basis with $\bar\eta = 4\eta^3 - 3\eta^4$:
 ...     reg.CZ(v, (v + 1) % 5)
 ...
 >>> pentagon = graphsim.GraphCode(reg, inputs=[0])
->>> pauli = graphsim.LossDecoder(pentagon, "Z")
+>>> pauli = graphsim.LossDecoder(pentagon, "Z", method="enumerate")
 >>> pauli.outcome_counts()  # {(measurements, losses): leaves that succeed}
 {(2, 0): 1, (2, 1): 1, (3, 1): 1}
->>> arbitrary = graphsim.LossDecoder(pentagon, "arbitrary")
+>>> arbitrary = graphsim.LossDecoder(pentagon, "arbitrary", method="enumerate")
 >>> arbitrary.outcome_counts()
 {(3, 0): 1, (3, 1): 3}
 >>> eta = 0.8

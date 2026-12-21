@@ -133,13 +133,13 @@ struct Register {
         return gr.measure(v, b, nullptr, force);
     }
 
-    void invert_neighborhood(unsigned v) {
+    void lc_rewrite(unsigned v) {
         check_vertex(gr, v);
-        gr.invert_neighborhood(v);
+        gr.lc_rewrite(v);
     }
-    void local_complementation(unsigned v) {
+    void local_complement(unsigned v) {
         check_vertex(gr, v);
-        gr.local_complementation(v);
+        gr.local_complement(v);
     }
 
     void add_edge(unsigned a, unsigned b) {
@@ -632,8 +632,8 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("VOP", &Register::vop_name)
         .function("VOP_index", &Register::vop_int)
         .function("measure", &Register::measure)
-        .function("invert_neighborhood", &Register::invert_neighborhood)
-        .function("local_complementation", &Register::local_complementation)
+        .function("lc_rewrite", &Register::lc_rewrite)
+        .function("local_complement", &Register::local_complement)
         .function("add_edge", &Register::add_edge)
         .function("del_edge", &Register::del_edge)
         .function("toggle_edge", &Register::toggle_edge)

@@ -189,10 +189,6 @@ class GraphRegister:
         """
         Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).
         """
-    def invert_neighborhood(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
-        """
-        Invert the neighborhood of a vertex (Local Complementation). This rewrite rule does not change the state.
-        """
     def is_canonical(self) -> bool:
         """
         Whether the register is in canonical form.
@@ -218,12 +214,21 @@ class GraphRegister:
                     Bouchet's test in the form of Van den Nest, Dehaene and De Moor,
                     Phys. Rev. A 70, 034302 (2004): polynomial, O(n^4).
         """
+    def lc_rewrite(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+                    Rewrite the graph by local complementation about v, keeping the state.
+        
+                    The edges among v's neighbors are toggled and the VOPs of v and its neighbors
+                    absorb the difference, so the state is the same: as a gate this is equivalent to
+                    the identity. Only the representation (graph and VOPs) changes. Use it to move
+                    between graphs of one state; local_complement changes the state.
+        """
     def lc_sequence(self, other: GraphRegister) -> list[int] | None:
         """
                     Local complementations that turn this register's graph into ``other``'s, or None.
         
-                    Returns vertices ``v1, v2, ...`` such that ``local_complementation``
-                    about each in turn gives ``other``'s edges. Use ``invert_neighborhood``
+                    Returns vertices ``v1, v2, ...`` such that ``local_complement``
+                    about each in turn gives ``other``'s edges. Use ``lc_rewrite``
                     instead to keep the state (it updates the VOPs); ``lc_operation``
                     then gives the local Cliffords that are left. Only the graphs are
                     compared, VOPs are ignored. Returns None when the graphs are not LC
@@ -233,9 +238,13 @@ class GraphRegister:
                     most 2n local complementations (short, but not always the shortest),
                     found in O(n^4).
         """
-    def local_complementation(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+    def local_complement(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
         """
-        Perform local complementation on a vertex (toggles edges between its neighbors, without changing local Clifford operators).
+                    Local complementation of the graph about v: toggle every edge between v's neighbors.
+        
+                    The VOPs are left alone, so the state changes (to one LC-equivalent to it). This is
+                    equivalent to the app's ``LC v`` command. lc_rewrite does the same to the graph but
+                    keeps the state.
         """
     def measure(self, vertex: typing.SupportsInt | typing.SupportsIndex, force: typing.SupportsInt | typing.SupportsIndex = -1, basis: str = 'Z') -> int:
         """
@@ -693,14 +702,16 @@ class LossDecoder:
     
             ``basis`` is 'X', 'Y' or 'Z' to measure that logical Pauli (Algorithm 1), or 'arbitrary'
             for a measurement in an arbitrary basis of a code with one logical qubit, by stabilizer
-            pathfinding (Algorithm 2). With the default method, 'enumerate', building the decoder
-            takes time and memory exponential in the number of code qubits: milliseconds at 7,
-            doubling (or worse) with each qubit added. method='greedy' needs no enumeration and
-            method='optimal' is the best possible policy for small codes. Walking the decision tree
-            is exponential for every method. The hard limit is 63 code qubits.
+            pathfinding (Algorithm 2). The default method, 'greedy', needs no enumeration and a
+            decoding costs polynomial time. method='enumerate' is the paper's policy: building it
+            takes time and memory exponential in the number of code qubits (milliseconds at 7,
+            doubling or worse with each qubit added). method='optimal' is the best possible policy
+            for small codes. Walking the decision tree is exponential for every method. The hard
+            limit is 63 code qubits.
     
-            Once the code is prepared, the decoder only measures its qubits: ``decode`` replays a
-            decoding step by step, and ``run`` performs it on a register, such as the register of a
+            Once the code is prepared, the decoder only measures its qubits: ``initial_state`` gives
+            a State to step through a decoding with any policy, ``decode`` replays the decoder's
+            own, and ``run`` performs it on a register, such as the register of a
             Circuit shot whose qubits HERALDED_ERASE may have lost.
         
     """
@@ -804,9 +815,10 @@ class LossDecoder:
             """
     class Run:
         """
-                A decoding performed on a register by LossDecoder.run or LossDecoder.step.
+                A decoding performed on a register by LossDecoder.run.
         
-                Pass it back to run or step as ``resume`` to carry on from where it stopped.
+                Pass it back to run as ``resume`` to carry on from where it stopped. ``state`` is the
+                decoding as a LossDecoder.State.
             
         """
         def __repr__(self) -> str:
@@ -846,16 +858,155 @@ class LossDecoder:
             arbitrary-basis target, which is left unmeasured.
             """
         @property
+        def state(self) -> ...:
+            """
+            The decoding as a State, to step on from with any policy.
+            """
+        @property
         def success(self) -> typing.Any:
             """
             None until finished, then whether the logical measurement was achieved.
+            """
+    class State:
+        """
+                Where a loss decoding has got to: which code qubits are lost, and which are measured in which basis.
+        
+                A value: measure, apply and step_round return a new State, so a decoding can be
+                copied and branched from any point. Get the first from LossDecoder.initial_state().
+                The caller chooses every attempt, from actions() or with a built-in policy
+                (policy_action), and says whether its qubit arrived.
+        
+                A round is a batch of attempts decided together from the outcomes before it:
+                measure and apply are one attempt each, a round of their own; step_round makes
+                several at once. Loss does not depend on the round yet.
+        
+                Code qubits are vertices of the register; masks and arrays are indexed by position
+                in code.qubits.
+            
+        """
+        def __copy__(self) -> LossDecoder.State:
+            ...
+        def __deepcopy__(self, memo: dict) -> LossDecoder.State:
+            ...
+        def __repr__(self) -> str:
+            ...
+        def action_mask(self) -> numpy.typing.NDArray[numpy.bool]:
+            """
+                        actions() as a boolean array of shape (n, 4): row q is code.qubits[q], columns
+                        X, Y, Z and arbitrary (always False for a Pauli decoder).
+            """
+        def actions(self) -> list[LossDecoder.Attempt]:
+            """
+                        The attempts worth making: each untouched code qubit in each basis after which,
+                        if the qubit arrives, decoding is still possible(). Empty once terminal().
+            """
+        def apply(self, action: LossDecoder.Attempt, arrived: bool) -> LossDecoder.State:
+            """
+            The state after an Attempt (from actions() or policy_action()), one round; arrived says whether
+            its qubit was there.
+            """
+        def circuit(self) -> Circuit:
+            """
+                        The measurements so far as a Circuit: MX, MY or M for each Pauli attempt whose qubit
+                        arrived, in order, on the code qubits' vertices. Lost qubits and arbitrary-basis
+                        attempts are not in it. Valid Stim.
+            """
+        def key(self) -> tuple[int, int, int, int]:
+            """
+                        The state as a hashable tuple of four bit masks over code positions: lost,
+                        arbitrary, and the X and Z parts of the Pauli measurements (Y sets both). Equal
+                        keys mean equal states, whatever the order of the attempts. For memo tables.
+            """
+        def logical_operator(self) -> str | None:
+            """
+            Pauli, on success: a logical operator that is read out, as a signed Pauli string over the code
+            qubits; else None.
+            """
+        def logical_outcome(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> int:
+            """
+                        Pauli, on success: the value of the logical measurement as a bit (0 for +1), from
+                        the result bits of circuit()'s measurements, in order.
+            """
+        def measure(self, qubit: typing.SupportsInt | typing.SupportsIndex, basis: str, *, arrived: bool = True) -> LossDecoder.State:
+            """
+                        The state after attempting code qubit ``qubit`` (a vertex) in ``basis``, one round.
+            
+                        ``basis`` is 'X', 'Y' or 'Z', or 'arbitrary' (an arbitrary-basis decoder's target).
+                        ``arrived`` False means the qubit was found lost. Raises ValueError for a vertex that
+                        is not a code qubit or was attempted already.
+            """
+        def observation(self) -> dict:
+            """
+                        The state as numpy arrays, for a learning agent: ``status`` (n,), ``action_mask``
+                        (n, 4), ``adjacency`` (n, n), the code's graph on its qubits (the register's graph,
+                        without VOPs), ``input_adjacency`` (n,), which code qubits neighbor an input, and
+                        ``round``.
+            """
+        def policy_action(self, method: str = '') -> LossDecoder.Attempt | None:
+            """
+                        What a built-in policy attempts next, or None once it has finished.
+            
+                        ``method`` is '' (the decoder's own), 'enumerate' (only for a decoder built with it),
+                        'greedy', or 'optimal' (needs the decoder's transmission and at most 8 code qubits). A
+                        policy remembers the operator or strategy it is working on: it carries on with it
+                        when the next step applies the Attempt this returned, and otherwise starts again
+                        from the state. Following it from initial_state() is exactly what decode() replays.
+            """
+        def possible(self) -> bool:
+            """
+                        Whether some way to finish could still succeed.
+            
+                        Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
+                        strategy is left, True that one may be.
+            """
+        def status(self) -> numpy.typing.NDArray[numpy.uint8]:
+            """
+                        Per code qubit (uint8 array, in the order of code.qubits): 0 not attempted, 1 lost,
+                        2 X, 3 Y, 4 Z, 5 arbitrary.
+            """
+        def step_round(self, attempts: collections.abc.Iterable) -> LossDecoder.State:
+            """
+                        Several attempts on different qubits, decided together: one round.
+            
+                        Each entry is (Attempt, arrived) or (qubit, basis, arrived).
+            """
+        def strategy(self) -> LossDecoder.Strategy | None:
+            """
+            Arbitrary basis, on success: a complete Strategy; else None.
+            """
+        def success(self) -> bool:
+            """
+                        The measurements so far determine the logical measurement.
+            
+                        For a Pauli, a logical operator is fully measured (logical_operator() names one); for
+                        the arbitrary basis, the logical qubit is teleported onto a target measured in the
+                        arbitrary basis (strategy() gives one).
+            """
+        def terminal(self) -> bool:
+            """
+            success(), or not possible(), or every code qubit attempted.
+            """
+        @property
+        def history(self) -> list:
+            """
+            The attempts so far, as (Attempt, arrived, round).
+            """
+        @property
+        def lost(self) -> list[int]:
+            """
+            The code qubits found lost, in order.
+            """
+        @property
+        def round(self) -> int:
+            """
+            The number of rounds so far.
             """
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         """
         The seed that sample_shots(..., seed=seed) uses for shot number `shot`.
         """
-    def __init__(self, code: GraphCode, basis: str, logical: typing.SupportsInt | typing.SupportsIndex = 0, *, transmission: typing.Any = None, method: str = 'enumerate') -> None:
+    def __init__(self, code: GraphCode, basis: str, logical: typing.SupportsInt | typing.SupportsIndex = 0, *, transmission: typing.Any = None, method: str = 'greedy') -> None:
         """
                     A decoder for a logical measurement of logical qubit `logical` of the code, in `basis`.
         
@@ -869,15 +1020,15 @@ class LossDecoder:
         
                     `method` chooses how the decoder decides:
         
-                    - 'enumerate' (the default) lists every logical operator or strategy and ranks
-                      them as the paper does. Building it costs 2^n, so it warns (RuntimeWarning)
-                      for codes of more than 9 code qubits.
-                    - 'greedy' lists nothing. Whether decoding has succeeded, and for a Pauli
+                    - 'greedy' (the default) lists nothing. Whether decoding has succeeded, and for a Pauli
                       whether it still can, are linear systems over GF(2) in the stabilizer
                       generators, solved in polynomial time; the operator to try next comes from a
                       seeded heuristic search. It is for codes too large to enumerate (up to 63
                       code qubits). In the arbitrary basis it gives up when its search finds no
                       strategy, which can happen while one is left.
+                    - 'enumerate' lists every logical operator or strategy and ranks them as the
+                      paper does (Bell et al.'s policy, for reproducing their numbers). Building it
+                      costs 2^n, so it warns (RuntimeWarning) for codes of more than 9 code qubits.
                     - 'optimal' is the best adaptive policy at `transmission` (required), by
                       dynamic programming over the measured and lost qubits. Its cost grows as 5^n
                       (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
@@ -896,6 +1047,10 @@ class LossDecoder:
                     outcomes[i] says whether the i-th measurement the decoder asked for succeeded (True)
                     or its qubit was lost (False). The result says what to measure next, or that decoding
                     has ended. Call it again with one more outcome after each attempt.
+        """
+    def initial_state(self) -> LossDecoder.State:
+        """
+        The State before any attempt: nothing measured, nothing lost, round 0.
         """
     def logical_operators(self) -> list[str]:
         """
@@ -916,6 +1071,11 @@ class LossDecoder:
                     pattern of that many losses. It searches the decision tree with at most t losses
                     for t = 0, 1, ..., about n^t decodings, so it is cheap when the answer is small.
         """
+    def next_action(self, state: LossDecoder.State) -> LossDecoder.Attempt | None:
+        """
+        What this decoder's own policy attempts next from ``state`` (state.policy_action()), or None
+        once it has finished.
+        """
     def outcome_counts(self) -> dict[tuple[int, int], int]:
         """
         The successful leaves of the decision tree: {(successes, losses): number of leaves}.
@@ -932,12 +1092,14 @@ class LossDecoder:
                     for you to measure in the arbitrary basis.
         
                     Typically: ``shot = circuit.simulate_shot(seed)`` for a circuit of the encoder and
-                    HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``.
+                    HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``. ``max_attempts=1``
+                    makes one attempt at a time. The Run's ``state`` is a State to step on from with
+                    any policy.
         """
-    def sample(self, transmission: typing.Any, seed: typing.SupportsInt | typing.SupportsIndex) -> LossDecoder.Decoding:
+    def sample(self, transmission: typing.Any = None, *, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> LossDecoder.Decoding:
         """
         Decode once, each attempt succeeding with probability `transmission` (a float or one per
-        code qubit). Reproducible from the seed.
+        code qubit; None: the decoder's own, or 1). Reproducible from the seed.
         """
     def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.bool]:
         """
@@ -950,10 +1112,6 @@ class LossDecoder:
                     Shot i is ``sample(transmission, seed=LossDecoder.shot_seed(seed, first_shot + i))``,
                     so splitting a run into batches with ``first_shot`` gives exactly the same shots, on
                     every machine.
-        """
-    def step(self, register: GraphRegister, lost: typing.Any, *, resume: LossDecoder.Run = None) -> LossDecoder.Run:
-        """
-        One attempt of run: run(register, lost, resume=resume, max_attempts=1).
         """
     def strategies(self) -> list[LossDecoder.Strategy]:
         """
@@ -976,7 +1134,8 @@ class LossDecoder:
                     Exact probability of a successful logical measurement.
         
                     `transmission` is the probability that a qubit is there: a float for every code
-                    qubit, or one per code qubit (in the order of code.qubits). Default: the decoder's own.
+                    qubit, or one per code qubit (in the order of code.qubits). Default: the decoder's own,
+                    or 1 (no loss) if it was built without one.
         """
     @property
     def basis(self) -> str:

@@ -42,7 +42,7 @@ paper), so
 
 **What changes.** The state is the same either way, but the graph and VOPs
 can differ. Code that reads the graph ({py:obj}`adjacency_list <graphsim.GraphRegister.adjacency_list>`, {py:obj}`vop_list <graphsim.GraphRegister.vop_list>`, the
-graphsim-wasm drawing) or edits it ({py:obj}`toggle_edge <graphsim.GraphRegister.toggle_edge>`, {py:obj}`local_complementation <graphsim.GraphRegister.local_complementation>`)
+graphsim-wasm drawing) or edits it ({py:obj}`toggle_edge <graphsim.GraphRegister.toggle_edge>`, {py:obj}`local_complement <graphsim.GraphRegister.local_complement>`)
 can see a different result. That is why it is off by default.
 
 **Which objects it reaches.**

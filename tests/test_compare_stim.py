@@ -32,9 +32,9 @@ def run_both(n, ops, fast_cphase=False):
         if name in STIM_NAME:
             getattr(gr, name)(*args)
             getattr(sim, STIM_NAME[name])(*args)
-        elif name == "invert_neighborhood":
+        elif name == "lc_rewrite":
             # Rewrites the graph without changing the state; Stim does nothing.
-            gr.invert_neighborhood(*args)
+            gr.lc_rewrite(*args)
         elif name == "measure":
             q, force, basis = args
             # +1 or -1 if the outcome is determined, 0 if it is random

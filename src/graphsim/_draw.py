@@ -47,7 +47,7 @@ def _stabilizer_graph(register: GraphRegister):
             break
         for q in bad:
             if reg.vop_list()[q] not in _DECORATIONS:
-                reg.invert_neighborhood(q)
+                reg.lc_rewrite(q)
     for _ in range(limit):
         bad = undrawable(reg)
         if not bad:
@@ -55,11 +55,11 @@ def _stabilizer_graph(register: GraphRegister):
         best, best_count = bad[0], math.inf
         for q in [bad[0], *sorted(reg.adjacency_list()[bad[0]])]:
             trial = reg.copy()
-            trial.invert_neighborhood(q)
+            trial.lc_rewrite(q)
             count = len(undrawable(trial))
             if count < best_count:
                 best, best_count = q, count
-        reg.invert_neighborhood(best)
+        reg.lc_rewrite(best)
     if undrawable(reg):
         raise ValueError("could not find a stabilizer graph for this state")
     vops, adj = reg.vop_list(), reg.adjacency_list()
