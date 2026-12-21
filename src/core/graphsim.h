@@ -107,7 +107,7 @@ class GraphRegister {
     the ones a Circuit simulates on. Default false. */
     static void set_default_fast_cphase(bool on);
     static bool default_fast_cphase();
-    GraphRegister(VertexIndex numQubits = 0, int randomize = -1);
+    GraphRegister(VertexIndex numQubits = 0);
     void seed(uint64_t s);
     int random_bit();
     GraphRegister(const GraphRegister &gr);

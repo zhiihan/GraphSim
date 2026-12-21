@@ -462,37 +462,42 @@ struct GraphCodeJS {
     Register *reg() const { return new Register(code.graph_register()); }
 };
 
-val attempt_to_js(const graphsim::LossAttempt &a) {
+val action_to_js(const graphsim::LossAction &a) {
     val o = val::object();
     o.set("qubit", (double)a.qubit);
     o.set("basis", a.basis);
     return o;
 }
 
-val decoding_to_js(const graphsim::LossDecoding &d) {
+val decoding_to_js(const graphsim::LossDecoder &d, const graphsim::LossDecoder::State &s) {
+    const std::optional<graphsim::LossAction> next = d.next_action(s);
+    const bool success = s.success();
     val o = val::object();
-    o.set("finished", d.finished);
-    o.set("success", d.finished ? val(d.success) : val::null());
-    o.set("next", d.next ? attempt_to_js(*d.next) : val::null());
+    o.set("finished", !next);
+    o.set("success", next ? val::null() : val(success));
+    o.set("next", next ? action_to_js(*next) : val::null());
     val measured = val::array();
-    for (size_t i = 0; i < d.measured.size(); i++) measured.set(i, attempt_to_js(d.measured[i]));
+    const std::vector<graphsim::LossAction> made = s.measured();
+    for (size_t i = 0; i < made.size(); i++) measured.set(i, action_to_js(made[i]));
     o.set("measured", measured);
-    o.set("lost", to_js_array(std::vector<double>(d.lost.begin(), d.lost.end())));
-    o.set("logical_operator", d.logical_operator.empty() ? val::null() : val(d.logical_operator));
-    if (d.strategy) {
+    const std::vector<VertexIndex> lost = s.lost();
+    o.set("lost", to_js_array(std::vector<double>(lost.begin(), lost.end())));
+    const std::optional<std::string> op = s.logical_operator();
+    o.set("logical_operator", op ? val(*op) : val::null());
+    if (const std::optional<graphsim::LossStrategy> strategy = s.strategy()) {
         val st = val::object();
-        st.set("target", (double)d.strategy->target);
+        st.set("target", (double)strategy->target);
         val pattern = val::array();
-        for (size_t i = 0; i < d.strategy->pattern.size(); i++) {
+        for (size_t i = 0; i < strategy->pattern.size(); i++) {
             val q = val::array();
-            q.set(0, (double)d.strategy->pattern[i].first);
-            q.set(1, std::string(1, d.strategy->pattern[i].second));
+            q.set(0, (double)strategy->pattern[i].first);
+            q.set(1, std::string(1, strategy->pattern[i].second));
             pattern.set(i, q);
         }
         st.set("pattern", pattern);
         val checks = val::array();
-        checks.set(0, d.strategy->checks.first);
-        checks.set(1, d.strategy->checks.second);
+        checks.set(0, strategy->checks.first);
+        checks.set(1, strategy->checks.second);
         st.set("checks", checks);
         o.set("strategy", st);
     } else {
@@ -556,7 +561,7 @@ struct LossDecoderJS {
     }
     val decode(const val &outcomes) const {
         std::vector<bool> o = js_bools(outcomes, "outcomes");
-        return js_errors([&] { return decoding_to_js(d.decode(o)); });
+        return js_errors([&] { return decoding_to_js(d, d.decode(o)); });
     }
     val decode_start() const { return decode(val::undefined()); }
     /* Pauli bases, after a successful decoding: the logical value as a bit (0
@@ -569,18 +574,16 @@ struct LossDecoderJS {
         unsigned len = results["length"].as<unsigned>();
         for (unsigned i = 0; i < len; i++) r.push_back(results[i].as<int>());
         return js_errors([&] {
-            graphsim::LossDecoding dec = d.decode(o);
-            if (!dec.finished || !dec.success || !d.is_pauli())
+            const graphsim::LossDecoder::State s = d.decode(o);
+            if (!d.is_pauli() || !s.success())
                 throw std::invalid_argument("logical_outcome needs a finished, successful Pauli decoding");
-            if (r.size() != dec.measured.size())
-                throw std::invalid_argument("results needs one bit per successful measurement");
-            return dec.logical_outcome(r);
+            return s.logical_outcome(r);
         });
     }
     val sample(const val &transmission, double seed) const {
         std::vector<double> tr = js_transmission(transmission, d.code().n());
         uint64_t s = js_seed(seed);
-        return js_errors([&] { return decoding_to_js(d.sample(tr, s)); });
+        return js_errors([&] { return decoding_to_js(d, d.sample(tr, s)); });
     }
     val sample_shots_from(const val &transmission, double shots, double seed, double first_shot) const {
         std::vector<double> tr = js_transmission(transmission, d.code().n());
@@ -599,7 +602,7 @@ struct LossDecoderJS {
     val sample_shot(const val &transmission, double seed, double shot) const {
         std::vector<double> tr = js_transmission(transmission, d.code().n());
         uint64_t s = graphsim::LossDecoder::shot_seed(js_seed(seed), js_seed(shot));
-        return js_errors([&] { return decoding_to_js(d.sample(tr, s)); });
+        return js_errors([&] { return decoding_to_js(d, d.sample(tr, s)); });
     }
     val loss_distance_with(const val &max_losses) const {
         std::optional<size_t> m;

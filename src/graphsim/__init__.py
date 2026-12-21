@@ -39,7 +39,7 @@ except PackageNotFoundError:  # running from a source tree that isn't installed
 
 # The sinter adapters (sinter, stim and a decoder) load on first use, so
 # ``import graphsim`` stays light. graphsim.circuit is the Stim-style QEC side.
-_LOSS_SINTER_NAMES = ("LOSS_PREFIX", "Decoder", "Task", "loss_circuit", "loss_decoders")
+_LOSS_SINTER_NAMES = ("LossTask", "loss_circuit", "loss_decoders")
 
 
 def __getattr__(name: str):

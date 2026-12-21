@@ -41,7 +41,16 @@ def _resolve_decoder(decoder: str | sinter.Decoder) -> sinter.Decoder:
     return decoder
 
 
-class SinterAdapter(sinter.Sampler):
+class SeededSampler(sinter.Sampler):
+    """A GraphSim sampler whose ``seed`` collect may set, to give each worker its own stream.
+
+    A plain ``sinter.Sampler`` runs as it is, even if it has a ``seed``.
+    """
+
+    seed: int | None
+
+
+class SinterAdapter(SeededSampler):
     """A sinter sampler: GraphSim's frame sampler, then a sinter decoder.
 
     Args:

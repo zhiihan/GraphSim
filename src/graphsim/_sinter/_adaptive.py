@@ -33,8 +33,12 @@ from typing import Any
 import sinter
 import stim
 
-from ._loss import Decoder
-from ._sampler import DECODER_PREFIX, SinterAdapter, detector_error_model
+from ._sampler import (
+    DECODER_PREFIX,
+    SeededSampler,
+    SinterAdapter,
+    detector_error_model,
+)
 
 __all__ = ["collect"]
 
@@ -291,7 +295,7 @@ def _worker_loop(
             cache.move_to_end(task_index)
             return cache[task_index]
         sampler = samplers[task_index]
-        if base_seed is not None and isinstance(sampler, SinterAdapter | Decoder):
+        if base_seed is not None and isinstance(sampler, SeededSampler):
             # A distinct stream for each worker, task and recompilation.
             sampler = copy.copy(sampler)
             sampler.seed = _worker_seed(

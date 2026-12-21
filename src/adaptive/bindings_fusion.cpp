@@ -155,6 +155,7 @@ void bind_fusion(py::module_ &m) {
             return x.is_fusion ? py::none() : py::cast(std::string(1, x.pauli));
         }, "Measurement: 'X', 'Y' or 'Z'.")
         .def(py::self == py::self)
+        .def("__hash__", [](const FusionAction &x) { return py::hash(py::str(x.str())); })
         .def("__repr__", &FusionAction::str);
 
     py::class_<FusionState>(decoder, "State", R"doc(
@@ -163,11 +164,26 @@ void bind_fusion(py::module_ &m) {
         A value: fuse, measure and apply return a new State. Get the first from
         FusionDecoder.initial_state().
     )doc")
-        .def("success", &FusionState::success, "Both X_a X_b and Z_a Z_b are known: the logical fusion succeeded.")
-        .def("xx_recovered", &FusionState::xx_recovered, "X_a X_b is known.")
-        .def("zz_recovered", &FusionState::zz_recovered, "Z_a Z_b is known.")
-        .def("possible", &FusionState::possible,
+        .def_property_readonly("success", &FusionState::success, "Both X_a X_b and Z_a Z_b are known: the logical fusion succeeded.")
+        .def_property_readonly("xx_recovered", &FusionState::xx_recovered, "X_a X_b is known.")
+        .def_property_readonly("zz_recovered", &FusionState::zz_recovered, "Z_a Z_b is known.")
+        .def_property_readonly("possible", &FusionState::possible,
              "Whether some way to finish could still succeed. False means no policy can succeed from here.")
+        .def_property_readonly("terminal", &FusionState::terminal, "success, or not possible: nothing is left to decide.")
+        .def("key", [](const FusionState &s) {
+            const FusionState::Key k = s.key();
+            py::tuple pairs(k.pairs.size());
+            for (size_t i = 0; i < k.pairs.size(); i++) {
+                const auto &p = k.pairs[i];
+                pairs[i] = py::make_tuple(p[0], p[1], p[2], p[3]);
+            }
+            return py::make_tuple(k.lost, k.x, k.z, pairs);
+        }, R"doc(
+            The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
+            the X and Z parts of the single-qubit measurements), then the fused pairs, each with
+            the pairing of its basis and the parity that a flip made wrong. Equal keys mean equal
+            states, whatever the order of the actions. For memo tables.
+        )doc")
         .def("fuse", [](const FusionState &s, VertexIndex a, VertexIndex b, const py::object &basis,
                         const std::string &failure, const std::string &outcome, bool flipped) {
             const FusionBasis fb = to_basis(basis);
@@ -199,7 +215,7 @@ void bind_fusion(py::module_ &m) {
         .def("actions", &FusionState::actions, R"doc(
             Every action allowed here: each untouched qubit in X, Y and Z, and each pair of
             untouched qubits (a in A, b in B) in each of the decoder's bases and failure bases
-            (one per distinct pairing and failure).
+            (one per distinct pairing and failure). Empty once terminal.
         )doc")
         .def_property_readonly("history", [](const FusionState &s) {
             py::list out;
@@ -228,8 +244,8 @@ void bind_fusion(py::module_ &m) {
         .def("logical_operators", &FusionState::logical_operators,
              "After success: the operators read for X_a X_b and Z_a Z_b, each the parity times a stabilizer,\n"
              "over the code qubits of A then B.")
-        .def("logical_error", &FusionState::logical_error,
-             "After success: whether a flipped fusion makes one of the parities read wrong.")
+        .def_property_readonly("logical_error", &FusionState::logical_error,
+                               "After success: whether a flipped fusion makes one of the parities read wrong.")
         .def("__repr__", &FusionState::str);
 
     auto transmissions = [](const FusionDecoder &d, const py::object &t) -> std::vector<double> {
@@ -307,6 +323,16 @@ void bind_fusion(py::module_ &m) {
         .def("initial_state", &FusionDecoder::initial_state, "The state before any attempt.")
         .def("next_action", &FusionDecoder::next_action, py::arg("state"),
              "What the policy does next from `state`, or None when the decoding has ended.")
+        .def("branches", [transmissions](const FusionDecoder &d, const FusionState &s, const FusionAction &a,
+                                         const py::object &t) { return d.branches(s, a, transmissions(d, t)); },
+             py::arg("state"), py::arg("action"), py::arg("transmission") = py::none(), R"doc(
+            What can come of ``action`` from ``state``: a list of (probability, State).
+
+            The probabilities sum to 1; an outcome of probability 0 is left out. A fusion
+            succeeds, flips, fails, is erased or loses a photon, at the decoder's p_fail, p_erase
+            and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
+            per code qubit, A's then B's (default: the decoder's own, or 1).
+        )doc")
         .def("sample", [transmissions](const FusionDecoder &d, const py::object &t, uint64_t seed) {
                  return d.sample(transmissions(d, t), seed);
              }, py::arg("transmission") = py::none(), py::kw_only(), py::arg("seed") = 0,

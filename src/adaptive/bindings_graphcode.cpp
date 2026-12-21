@@ -142,18 +142,18 @@ void bind_graphcode(py::module_ &m) {
         Circuit shot whose qubits HERALDED_ERASE may have lost.
     )doc");
 
-    py::class_<LossAttempt>(decoder, "Attempt",
+    py::class_<LossAction>(decoder, "Action",
                             "A single-qubit measurement the decoder asks for: a vertex of the register and a basis.")
-        .def_readonly("qubit", &LossAttempt::qubit, "The vertex of the register to measure.")
-        .def_readonly("basis", &LossAttempt::basis,
+        .def_readonly("qubit", &LossAction::qubit, "The vertex of the register to measure.")
+        .def_readonly("basis", &LossAction::basis,
                       "'X', 'Y' or 'Z' for a Pauli measurement, 'arbitrary' for the target qubit of an\n"
                       "arbitrary-basis logical measurement.")
-        .def("instruction", &LossAttempt::instruction,
+        .def("instruction", &LossAction::instruction,
              "The measurement as a CircuitInstruction (MX, MY or M), or None for an arbitrary-basis target.")
-        .def("__eq__", [](const LossAttempt &a, const LossAttempt &b) { return a == b; })
-        .def("__hash__", [](const LossAttempt &p) { return std::hash<std::string>()(p.basis) * 31 + p.qubit; })
-        .def("__repr__", [](const LossAttempt &p) {
-            return "Attempt(qubit=" + std::to_string(p.qubit) + ", basis='" + p.basis + "')";
+        .def("__eq__", [](const LossAction &a, const LossAction &b) { return a == b; })
+        .def("__hash__", [](const LossAction &p) { return std::hash<std::string>()(p.basis) * 31 + p.qubit; })
+        .def("__repr__", [](const LossAction &p) {
+            return "Action(qubit=" + std::to_string(p.qubit) + ", basis='" + p.basis + "')";
         });
 
     py::class_<LossStrategy>(decoder, "Strategy", R"doc(
@@ -191,69 +191,13 @@ void bind_graphcode(py::module_ &m) {
                    s.checks.first + "', '" + s.checks.second + "'))";
         });
 
-    py::class_<LossDecoding>(decoder, "Decoding", "Where a LossDecoder has got to, given the outcomes so far.")
-        .def_readonly("finished", &LossDecoding::finished, "Whether decoding has ended.")
-        .def_property_readonly("success", [](const LossDecoding &d) -> py::object {
-            if (!d.finished) return py::none();
-            return py::bool_(d.success);
-        }, "None until finished, then whether the logical measurement was achieved.")
-        .def_property_readonly("next", [](const LossDecoding &d) { return d.next; },
-                               "The Attempt to make next, or None once finished.")
-        .def_readonly("measured", &LossDecoding::measured, "The successful attempts, in order.")
-        .def_readonly("lost", &LossDecoding::lost, "The qubits found lost, in order.")
-        .def_property_readonly("strategy", [](const LossDecoding &d) { return d.strategy; },
-                               "Arbitrary basis, on success: the strategy that was completed.")
-        .def_property_readonly("logical_operator", [](const LossDecoding &d) -> py::object {
-            if (d.logical_operator.empty()) return py::none();
-            return py::str(d.logical_operator);
-        }, "Pauli bases, on success: the logical operator read out, as a signed Pauli string over the code qubits.")
-        .def("logical_outcome", &LossDecoding::logical_outcome, py::arg("results"),
-             "Pauli bases, after success: the value of the logical Pauli as a bit (0 for +1), from the outcome\n"
-             "bit of each successful measurement in `measured`, in order.")
-        .def("__repr__", [](const LossDecoding &d) {
-            std::string s = std::string("Decoding(finished=") + (d.finished ? "True" : "False");
-            if (d.finished) s += std::string(", success=") + (d.success ? "True" : "False");
-            if (d.next) s += ", next=(" + std::to_string(d.next->qubit) + ", '" + d.next->basis + "')";
-            return s + ")";
-        });
-
-    py::class_<LossRun>(decoder, "Run", R"doc(
-        A decoding performed on a register by LossDecoder.run.
-
-        Pass it back to run as ``resume`` to carry on from where it stopped. ``state`` is the
-        decoding as a LossDecoder.State.
-    )doc")
-        .def_readonly("decoding", &LossRun::decoding, "Where the decoding has got to.")
-        .def_readonly("state", &LossRun::state, "The decoding as a State, to step on from with any policy.")
-        .def_property_readonly("finished", [](const LossRun &r) { return r.decoding.finished; })
-        .def_property_readonly("success", [](const LossRun &r) -> py::object {
-            if (!r.decoding.finished) return py::none();
-            return py::bool_(r.decoding.success);
-        }, "None until finished, then whether the logical measurement was achieved.")
-        .def_property_readonly("next", [](const LossRun &r) { return r.decoding.next; },
-                               "The Attempt the next step makes, or None once finished.")
-        .def_readonly("outcomes", &LossRun::outcomes, "One per attempt: True if its qubit was there.")
-        .def_readonly("results", &LossRun::results,
-                      "One per successful attempt: the measurement result (0 for +1), or -1 for an\n"
-                      "arbitrary-basis target, which is left unmeasured.")
-        .def_readonly("circuit", &LossRun::circuit, "The measurements performed, in order, as a Circuit.")
-        .def_property_readonly("logical_outcome", [](const LossRun &r) { return r.logical_outcome; },
-                               "Pauli bases, on success: the logical measurement as a bit (0 for +1); else None.")
-        .def("__repr__", [](const LossRun &r) {
-            std::string s = std::string("Run(finished=") + (r.decoding.finished ? "True" : "False");
-            if (r.decoding.finished) s += std::string(", success=") + (r.decoding.success ? "True" : "False");
-            if (r.logical_outcome) s += ", logical_outcome=" + std::to_string(*r.logical_outcome);
-            if (r.decoding.next) s += ", next=(" + std::to_string(r.decoding.next->qubit) + ", '" + r.decoding.next->basis + "')";
-            return s + ")";
-        });
-
     using LossState = LossDecoder::State;
-    // A step_round entry: (Attempt, arrived) or (qubit, basis, arrived).
-    auto batch_entry = [](const py::handle &h) -> std::pair<LossAttempt, bool> {
+    // A step_round entry: (Action, arrived) or (qubit, basis, arrived).
+    auto batch_entry = [](const py::handle &h) -> std::pair<LossAction, bool> {
         const py::tuple t = py::reinterpret_borrow<py::object>(h).cast<py::tuple>();
-        if (t.size() == 2) return {t[0].cast<LossAttempt>(), t[1].cast<bool>()};
-        if (t.size() == 3) return {LossAttempt{t[0].cast<VertexIndex>(), t[1].cast<std::string>()}, t[2].cast<bool>()};
-        throw py::value_error("Each entry of a round is (Attempt, arrived) or (qubit, basis, arrived).");
+        if (t.size() == 2) return {t[0].cast<LossAction>(), t[1].cast<bool>()};
+        if (t.size() == 3) return {LossAction{t[0].cast<VertexIndex>(), t[1].cast<std::string>()}, t[2].cast<bool>()};
+        throw py::value_error("Each entry of a round is (Action, arrived) or (qubit, basis, arrived).");
     };
     auto mask_array = [](const LossState &s) {
         const std::vector<uint8_t> mask = s.action_mask();
@@ -284,20 +228,20 @@ void bind_graphcode(py::module_ &m) {
         Code qubits are vertices of the register; masks and arrays are indexed by position
         in code.qubits.
     )doc")
-        .def("success", &LossState::success, R"doc(
+        .def_property_readonly("success", &LossState::success, R"doc(
             The measurements so far determine the logical measurement.
 
             For a Pauli, a logical operator is fully measured (logical_operator() names one); for
             the arbitrary basis, the logical qubit is teleported onto a target measured in the
             arbitrary basis (strategy() gives one).
         )doc")
-        .def("possible", &LossState::possible, R"doc(
+        .def_property_readonly("possible", &LossState::possible, R"doc(
             Whether some way to finish could still succeed.
 
             Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
             strategy is left, True that one may be.
         )doc")
-        .def("terminal", &LossState::terminal, "success(), or not possible(), or every code qubit attempted.")
+        .def_property_readonly("terminal", &LossState::terminal, "success, or not possible, or every code qubit attempted.")
         .def_property_readonly("round", &LossState::round, "The number of rounds so far.")
         .def("measure", &LossState::measure, py::arg("qubit"), py::arg("basis"), py::kw_only(),
              py::arg("arrived") = true, R"doc(
@@ -308,20 +252,20 @@ void bind_graphcode(py::module_ &m) {
             is not a code qubit or was attempted already.
         )doc")
         .def("apply", &LossState::apply, py::arg("action"), py::arg("arrived"),
-             "The state after an Attempt (from actions() or policy_action()), one round; arrived says whether\n"
+             "The state after an Action (from actions() or policy_action()), one round; arrived says whether\n"
              "its qubit was there.")
         .def("step_round", [batch_entry](const LossState &s, const py::iterable &batch) {
-            std::vector<std::pair<LossAttempt, bool>> b;
+            std::vector<std::pair<LossAction, bool>> b;
             for (const py::handle &h : batch) b.push_back(batch_entry(h));
             return s.step_round(b);
         }, py::arg("attempts"), R"doc(
             Several attempts on different qubits, decided together: one round.
 
-            Each entry is (Attempt, arrived) or (qubit, basis, arrived).
+            Each entry is (Action, arrived) or (qubit, basis, arrived).
         )doc")
         .def("actions", &LossState::actions, R"doc(
             The attempts worth making: each untouched code qubit in each basis after which,
-            if the qubit arrives, decoding is still possible(). Empty once terminal().
+            if the qubit arrives, decoding is still possible. Empty once terminal.
         )doc")
         .def("action_mask", mask_array, R"doc(
             actions() as a boolean array of shape (n, 4): row q is code.qubits[q], columns
@@ -364,14 +308,15 @@ void bind_graphcode(py::module_ &m) {
             ``method`` is '' (the decoder's own), 'enumerate' (only for a decoder built with it),
             'greedy', or 'optimal' (needs the decoder's transmission and at most 8 code qubits). A
             policy remembers the operator or strategy it is working on: it carries on with it
-            when the next step applies the Attempt this returned, and otherwise starts again
+            when the next step applies the Action this returned, and otherwise starts again
             from the state. Following it from initial_state() is exactly what decode() replays.
         )doc")
         .def_property_readonly("history", [](const LossState &s) {
             py::list out;
-            for (const LossState::Event &e : s.history()) out.append(py::make_tuple(e.attempt, e.arrived, e.round));
+            for (const LossState::Event &e : s.history()) out.append(py::make_tuple(e.action, e.arrived, e.round));
             return out;
-        }, "The attempts so far, as (Attempt, arrived, round).")
+        }, "The attempts so far, as (Action, arrived, round).")
+        .def_property_readonly("measured", &LossState::measured, "The attempts whose qubit arrived, in order.")
         .def_property_readonly("lost", &LossState::lost, "The code qubits found lost, in order.")
         .def("key", [](const LossState &s) {
             const auto k = s.key();
@@ -409,6 +354,11 @@ void bind_graphcode(py::module_ &m) {
             return std::vector<double>(d.code().n(), t.cast<double>());
         }
         return t.cast<std::vector<double>>();
+    };
+    // A State that keeps its decoder alive.
+    auto owned = [](const std::shared_ptr<LossDecoder> &d, LossState s) {
+        s.owner = d;
+        return s;
     };
     auto lost_flags = [](const py::object &lost) {
         std::vector<uint8_t> out;
@@ -466,14 +416,20 @@ void bind_graphcode(py::module_ &m) {
               (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
               reference to measure the other two against.
         )doc")
-        .def("initial_state", [](const std::shared_ptr<LossDecoder> &d) {
-            LossDecoder::State s = d->initial_state();
-            s.owner = d;
-            return s;
-        }, "The State before any attempt: nothing measured, nothing lost, round 0.")
+        .def("initial_state", [owned](const std::shared_ptr<LossDecoder> &d) { return owned(d, d->initial_state()); },
+             "The State before any attempt: nothing measured, nothing lost, round 0.")
         .def("next_action", &LossDecoder::next_action, py::arg("state"),
              "What this decoder's own policy attempts next from ``state`` (state.policy_action()), or None\n"
              "once it has finished.")
+        .def("branches", [transmissions](const LossDecoder &d, const LossState &s, const LossAction &a,
+                                         const py::object &t) { return d.branches(s, a, transmissions(d, t)); },
+             py::arg("state"), py::arg("action"), py::arg("transmission") = py::none(), R"doc(
+            What can come of ``action`` from ``state``: a list of (probability, State).
+
+            The qubit arrives, with its transmission, or is lost. The probabilities sum to 1; an
+            outcome of probability 0 is left out. ``transmission`` is a float or one per code
+            qubit, in the order of code.qubits (default: the decoder's own, or 1).
+        )doc")
         .def_property_readonly("method", &LossDecoder::method, "'enumerate', 'greedy' or 'optimal'.")
         .def_property_readonly("basis", &LossDecoder::basis)
         .def_property_readonly("logical", &LossDecoder::logical)
@@ -489,18 +445,20 @@ void bind_graphcode(py::module_ &m) {
              "Pauli bases: the logical operators that measure the Pauli, it times each stabilizer, as signed Pauli strings.")
         .def("strategies", &LossDecoder::strategies,
              "Arbitrary basis: every strategy of the code, by target and then by weight.")
-        .def("decode", &LossDecoder::decode, py::arg("outcomes") = std::vector<bool>{}, R"doc(
-            Replay a decoding from the outcomes of its attempts so far.
+        .def("decode", [owned](const std::shared_ptr<LossDecoder> &d, const std::vector<bool> &outcomes) {
+                 return owned(d, d->decode(outcomes));
+             }, py::arg("outcomes") = std::vector<bool>{}, R"doc(
+            Replay the decoder's own policy from the outcomes of its attempts so far, as a State.
 
-            outcomes[i] says whether the i-th measurement the decoder asked for succeeded (True)
-            or its qubit was lost (False). The result says what to measure next, or that decoding
-            has ended. Call it again with one more outcome after each attempt.
+            outcomes[i] says whether the qubit of the i-th attempt the decoder asked for was there
+            (True) or lost (False). next_action of the State says what to attempt next, or None
+            once decoding has ended.
         )doc")
-        .def("sample", [transmissions](const LossDecoder &d, const py::object &t, uint64_t seed) {
-                 return d.sample(transmissions(d, t), seed);
+        .def("sample", [owned, transmissions](const std::shared_ptr<LossDecoder> &d, const py::object &t, uint64_t seed) {
+                 return owned(d, d->sample(transmissions(*d, t), seed));
              }, py::arg("transmission") = py::none(), py::kw_only(), py::arg("seed") = 0,
-             "Decode once, each attempt succeeding with probability `transmission` (a float or one per\n"
-             "code qubit; None: the decoder's own, or 1). Reproducible from the seed.")
+             "Decode once, each qubit there with probability `transmission` (a float or one per code qubit;\n"
+             "None: the decoder's own, or 1), and return the final State. Reproducible from the seed.")
         .def("sample_shots", [transmissions](const LossDecoder &d, const py::object &t, size_t shots, uint64_t seed,
                                              uint64_t first_shot) {
                  const std::vector<uint8_t> ok = d.sample_shots(transmissions(d, t), shots, seed, first_shot);
@@ -522,26 +480,27 @@ void bind_graphcode(py::module_ &m) {
         )doc")
         .def_static("shot_seed", &LossDecoder::shot_seed, py::arg("seed"), py::arg("shot"),
                     "The seed that sample_shots(..., seed=seed) uses for shot number `shot`.")
-        .def("run", [lost_flags](const std::shared_ptr<LossDecoder> &d, GraphRegister &reg, const py::object &lost,
-                                 const LossRun *resume, std::optional<size_t> max_attempts) {
-                 LossRun r = d->run(reg, lost_flags(lost), resume, max_attempts ? *max_attempts : SIZE_MAX);
-                 r.state.owner = d;
-                 return r;
-             }, py::arg("register"), py::arg("lost"), py::kw_only(), py::arg("resume") = nullptr,
+        .def("run", [owned, lost_flags](const std::shared_ptr<LossDecoder> &d, GraphRegister &reg, const py::object &lost,
+                                        const std::optional<LossState> &state, std::optional<size_t> max_attempts) {
+                 auto [s, results] = d->run(reg, lost_flags(lost), state ? *state : d->initial_state(),
+                                            max_attempts ? *max_attempts : SIZE_MAX);
+                 return py::make_tuple(owned(d, std::move(s)), results);
+             }, py::arg("register"), py::arg("lost"), py::kw_only(), py::arg("state") = py::none(),
              py::arg("max_attempts") = py::none(), R"doc(
-            Perform the decoding on a register by measuring its code qubits, and return a Run.
+            Decode on a register, measuring its code qubits, and return (state, results).
 
             ``lost[v]`` says whether vertex v was lost, as ``ShotResult.lost`` reports it; a lost
             qubit is not measured. The register is changed: the qubits the decoder measures are
-            measured. With ``resume``, a Run returned earlier for the same register, it carries on
-            from there; with ``max_attempts``, it stops after that many more attempts. An
-            arbitrary-basis target is not measured: it succeeds when it is not lost, and is left
-            for you to measure in the arbitrary basis.
+            measured. ``results`` are the result bits (0 for +1) of the measurements in
+            ``state.circuit()``, so after a successful Pauli decoding
+            ``state.logical_outcome(results)`` is the logical value. An arbitrary-basis target is
+            not measured: it succeeds when it is not lost, and is left for you to measure in the
+            arbitrary basis.
 
             Typically: ``shot = circuit.simulate_shot(seed)`` for a circuit of the encoder and
-            HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``. ``max_attempts=1``
-            makes one attempt at a time. The Run's ``state`` is a State to step on from with
-            any policy.
+            HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``. ``max_attempts``
+            stops after that many attempts. Pass ``state`` to carry on from a State reached on
+            the same register; ``results`` then has only the new measurements.
         )doc")
         .def("outcome_counts", &LossDecoder::outcome_counts,
              "The successful leaves of the decision tree: {(successes, losses): number of leaves}.")

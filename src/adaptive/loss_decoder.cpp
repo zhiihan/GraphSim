@@ -26,26 +26,7 @@ double power(double base, size_t exponent) {
 
 } // namespace
 
-int LossDecoding::logical_outcome(const std::vector<int> &results) const {
-    if (!finished || !success || logical_operator.empty()) {
-        throw std::logic_error("Only a successful Pauli decoding has a logical outcome; this one has not succeeded.");
-    }
-    if (results.size() != measured_positions.size()) {
-        throw std::invalid_argument("Expected " + std::to_string(measured_positions.size()) +
-                                    " results, one per successful measurement, got " + std::to_string(results.size()) +
-                                    ".");
-    }
-    int bit = operator_sign;
-    for (size_t i = 0; i < results.size(); i++) {
-        if (std::find(operator_positions.begin(), operator_positions.end(), measured_positions[i]) !=
-            operator_positions.end()) {
-            bit ^= results[i] & 1;
-        }
-    }
-    return bit;
-}
-
-std::optional<Instruction> LossAttempt::instruction() const {
+std::optional<Instruction> LossAction::instruction() const {
     if (basis == "arbitrary") return std::nullopt;
     Circuit c;
     c.append(basis == "Z" ? "M" : "M" + basis, {GateTarget::qubit(qubit)}, {});
@@ -84,15 +65,7 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         throw std::invalid_argument("The optimal policy depends on the transmission: pass one.");
     }
     const size_t n = code.n();
-    if (!transmission.empty()) {
-        if (transmission.size() != n) {
-            throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(n) + "), got " +
-                                        std::to_string(transmission.size()) + ".");
-        }
-        for (double t : transmission) {
-            if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
-        }
-    }
+    if (!transmission.empty()) check_transmission(transmission);
     if (!is_pauli()) {
         if (code.k() != 1) {
             throw std::invalid_argument(
@@ -577,18 +550,25 @@ LossDecoder::Next LossDecoder::next_enumerate_arbitrary(const Masks &ms, Memory 
 
 // ----- Shared -----
 
-LossDecoding LossDecoder::decode_with(const Oracle &oracle) const {
-    return drive(method_, oracle);
-}
-
-LossDecoding LossDecoder::decode(const std::vector<bool> &outcomes) const {
+LossDecoder::State LossDecoder::decode(const std::vector<bool> &outcomes) const {
+    State s = initial_state();
     size_t used = 0;
-    LossDecoding d = decode_with([&](const LossAttempt &) { return used < outcomes.size() ? int(outcomes[used++]) : -1; });
-    if (d.finished && used != outcomes.size()) {
-        throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " measurements but " +
+    follow(s, [&](const LossAction &) { return bool(outcomes[used++]); }, outcomes.size());
+    if (used != outcomes.size()) {
+        throw std::invalid_argument("Decoding finished after " + std::to_string(used) + " attempts but " +
                                     std::to_string(outcomes.size()) + " outcomes were given.");
     }
-    return d;
+    return s;
+}
+
+void LossDecoder::check_transmission(const std::vector<double> &transmission) const {
+    if (transmission.size() != code_.n()) {
+        throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(code_.n()) +
+                                    "), got " + std::to_string(transmission.size()) + ".");
+    }
+    for (double t : transmission) {
+        if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
+    }
 }
 
 size_t LossDecoder::position(VertexIndex v) const {
@@ -604,25 +584,23 @@ double LossDecoder::completion(uint64_t mask) const {
     return p;
 }
 
-LossDecoding LossDecoder::sample(double transmission, uint64_t seed) const {
-    if (!(transmission >= 0 && transmission <= 1)) throw std::invalid_argument("transmission must be in [0, 1].");
+// Whether each attempt's qubit is there. One draw per attempt: 53 random bits scaled by 2^-53, exact, so the
+// shots are the same on every platform.
+LossDecoder::Oracle LossDecoder::draw(const std::vector<double> &transmission, uint64_t &rng) const {
+    return [this, &transmission, &rng](const LossAction &a) {
+        return gf2::uniform(rng) < transmission[position(a.qubit)];
+    };
+}
+
+LossDecoder::State LossDecoder::sample(double transmission, uint64_t seed) const {
     return sample(std::vector<double>(code_.n(), transmission), seed);
 }
 
-LossDecoding LossDecoder::sample(const std::vector<double> &transmission, uint64_t seed) const {
-    if (transmission.size() != code_.n()) {
-        throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(code_.n()) +
-                                    "), got " + std::to_string(transmission.size()) + ".");
-    }
-    for (double t : transmission) {
-        if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
-    }
-    uint64_t state = seed;
-    // One draw per attempt: 53 random bits scaled by 2^-53, exact, so the shots are the same on every platform.
-    return decode_with([&](const LossAttempt &a) {
-        const double u = double(splitmix64(state) >> 11) * (1.0 / 9007199254740992.0);
-        return int(u < transmission[position(a.qubit)]);
-    });
+LossDecoder::State LossDecoder::sample(const std::vector<double> &transmission, uint64_t seed) const {
+    check_transmission(transmission);
+    State s = initial_state();
+    follow(s, draw(transmission, seed));
+    return s;
 }
 
 uint64_t LossDecoder::shot_seed(uint64_t seed, uint64_t shot) {
@@ -632,76 +610,57 @@ uint64_t LossDecoder::shot_seed(uint64_t seed, uint64_t shot) {
 
 std::vector<uint8_t> LossDecoder::sample_shots(const std::vector<double> &transmission, size_t shots, uint64_t seed,
                                                uint64_t first_shot) const {
-    if (transmission.size() != code_.n()) {
-        throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(code_.n()) +
-                                    "), got " + std::to_string(transmission.size()) + ".");
-    }
-    for (double t : transmission) {
-        if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
-    }
+    check_transmission(transmission);
     std::vector<uint8_t> out(shots);
-    for (size_t i = 0; i < shots; i++) out[i] = sample(transmission, shot_seed(seed, first_shot + i)).success;
+    for (size_t i = 0; i < shots; i++) {
+        State s = initial_state();
+        uint64_t rng = shot_seed(seed, first_shot + i);
+        out[i] = follow(s, draw(transmission, rng)).success;
+    }
     return out;
 }
 
-LossRun LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost, const LossRun *resume,
-                         size_t max_attempts) const {
+std::pair<LossDecoder::State, std::vector<int>> LossDecoder::run(GraphRegister &reg, const std::vector<uint8_t> &lost,
+                                                                 const State &state, size_t max_attempts) const {
     for (VertexIndex v : code_.qubits()) {
         if (v >= reg.num_qubits()) {
             throw std::invalid_argument("The register has " + std::to_string(reg.num_qubits()) +
                                         " qubits; code qubit " + std::to_string(v) + " is not one of them.");
         }
     }
-    LossRun r = resume ? *resume : LossRun{};
-    if (!resume) r.state = initial_state();
-    if (r.state.dec_ != this) throw std::invalid_argument("The run to resume belongs to another decoder.");
-    // Step the state with the decoder's policy, measuring on the register, up to max_attempts times.
-    for (size_t attempts = 0; attempts < max_attempts; attempts++) {
-        const std::optional<LossAttempt> a = r.state.policy_action();
-        if (!a) break;
-        const bool there = !(a->qubit < lost.size() && lost[a->qubit]);
-        if (there) {
-            if (a->basis == "arbitrary") {
-                r.results.push_back(-1);
-            } else {
-                const LocCliffOp b = a->basis == "X" ? lco_X : a->basis == "Y" ? lco_Y : lco_Z;
-                r.results.push_back(reg.measure(a->qubit, b));
-                r.circuit.instructions.push_back(*a->instruction());
-            }
+    if (state.dec_ != this) throw std::invalid_argument("The state belongs to another decoder.");
+    State s = state;
+    std::vector<int> results;
+    follow(s, [&](const LossAction &a) {
+        if (a.qubit < lost.size() && lost[a.qubit]) return false;
+        if (a.basis != "arbitrary") {
+            results.push_back(reg.measure(a.qubit, a.basis == "X" ? lco_X : a.basis == "Y" ? lco_Y : lco_Z));
         }
-        r.outcomes.push_back(there);
-        r.state = r.state.apply(*a, there);
-    }
-    r.decoding = decode(r.outcomes);
-    r.logical_outcome.reset();
-    if (r.decoding.finished && r.decoding.success && is_pauli()) {
-        r.logical_outcome = r.decoding.logical_outcome(r.results);
-    }
-    return r;
+        return true;
+    }, max_attempts);
+    return {std::move(s), std::move(results)};
 }
 
 void LossDecoder::walk_tree() const {
     if (counts_) return;
     std::map<std::pair<size_t, size_t>, uint64_t> counts;
     std::vector<std::pair<uint64_t, uint64_t>> leaves;
-    std::vector<std::vector<bool>> stack = {{}};
+    std::vector<State> stack = {initial_state()};
     while (!stack.empty()) {
-        std::vector<bool> outcomes = std::move(stack.back());
+        State s = std::move(stack.back());
         stack.pop_back();
-        const LossDecoding d = decode(outcomes);
-        if (!d.finished) {
-            outcomes.push_back(true);
-            stack.push_back(outcomes);
-            outcomes.back() = false;
-            stack.push_back(std::move(outcomes));
-        } else if (d.success) {
-            uint64_t ok = 0, gone = 0;
-            for (const LossAttempt &m : d.measured) ok |= uint64_t(1) << position(m.qubit);
-            for (VertexIndex v : d.lost) gone |= uint64_t(1) << position(v);
-            if ((ok & gone) || size_t(popcount64(ok) + popcount64(gone)) != outcomes.size()) {
+        const Next next = policy_next(method_, s.m_, s.mem_);
+        if (!next.finished) {
+            stack.push_back(s);
+            stack.back().advance(next, true);
+            s.advance(next, false);
+            stack.push_back(std::move(s));
+        } else if (next.success) {
+            const uint64_t ok = s.m_.arb | s.m_.px | s.m_.pz, gone = s.m_.lost;
+            if ((ok & gone) || size_t(popcount64(ok) + popcount64(gone)) != s.history_.size()) {
                 throw std::logic_error("A decoding attempted a qubit twice.");
             }
-            counts[{d.measured.size(), d.lost.size()}]++;
+            counts[{size_t(popcount64(ok)), size_t(popcount64(gone))}]++;
             leaves.push_back({ok, gone});
         }
     }
@@ -714,22 +673,22 @@ std::optional<size_t> LossDecoder::loss_distance(std::optional<size_t> max_losse
     const size_t limit = std::min(max_losses.value_or(code_.n()), code_.n());
     for (size_t budget = 0; budget <= limit; budget++) {
         // Every path of the decision tree with at most `budget` losses: does one end in failure?
-        std::vector<std::pair<std::vector<bool>, size_t>> stack = {{{}, 0}};
+        std::vector<State> stack = {initial_state()};
         while (!stack.empty()) {
-            auto [outcomes, losses] = std::move(stack.back());
+            State s = std::move(stack.back());
             stack.pop_back();
-            const LossDecoding d = decode(outcomes);
-            if (d.finished) {
-                if (!d.success) return losses;
+            const size_t losses = size_t(popcount64(s.m_.lost));
+            const Next next = policy_next(method_, s.m_, s.mem_);
+            if (next.finished) {
+                if (!next.success) return losses;
                 continue;
             }
             if (losses < budget) {
-                std::vector<bool> lost = outcomes;
-                lost.push_back(false);
-                stack.push_back({std::move(lost), losses + 1});
+                stack.push_back(s);
+                stack.back().advance(next, false);
             }
-            outcomes.push_back(true);
-            stack.push_back({std::move(outcomes), losses});
+            s.advance(next, true);
+            stack.push_back(std::move(s));
         }
     }
     return std::nullopt;
@@ -782,13 +741,7 @@ double LossDecoder::success_probability(double eta) const {
 }
 
 double LossDecoder::success_probability(const std::vector<double> &eta) const {
-    if (eta.size() != code_.n()) {
-        throw std::invalid_argument("Expected one transmission per code qubit (" + std::to_string(code_.n()) +
-                                    "), got " + std::to_string(eta.size()) + ".");
-    }
-    for (double t : eta) {
-        if (!(t >= 0 && t <= 1)) throw std::invalid_argument("Every transmission must be in [0, 1].");
-    }
+    check_transmission(eta);
     walk_tree();
     double total = 0;
     for (const auto &[ok, gone] : leaves_) {

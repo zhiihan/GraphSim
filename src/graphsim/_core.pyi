@@ -122,14 +122,12 @@ class GraphRegister:
         ...
     def __deepcopy__(self, memo: dict) -> GraphRegister:
         ...
-    def __init__(self, num_qubits: typing.SupportsInt | typing.SupportsIndex = 0, randomize: typing.SupportsInt | typing.SupportsIndex = -1, *, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> None:
+    def __init__(self, num_qubits: typing.SupportsInt | typing.SupportsIndex = 0, *, seed: typing.SupportsInt | typing.SupportsIndex | None = None) -> None:
         """
                     Initialize a quantum register with 'num_qubits' qubits, all in :math:`|0\\rangle`.
         
                     Args:
                         num_qubits (int): The number of qubits.
-                        randomize (int): Kept from the original release. If >= 0 and no seed is
-                            given, seed the generator with the current time plus this value.
                         seed (int | None): Seed for random measurement outcomes, in range(2**64).
                             The same seed gives the same outcomes on every run and platform.
                             None seeds from the operating system.
@@ -246,9 +244,12 @@ class GraphRegister:
                     equivalent to the app's ``LC v`` command. lc_rewrite does the same to the graph but
                     keeps the state.
         """
-    def measure(self, vertex: typing.SupportsInt | typing.SupportsIndex, force: typing.SupportsInt | typing.SupportsIndex = -1, basis: str = 'Z') -> int:
+    def measure(self, vertex: typing.SupportsInt | typing.SupportsIndex, basis: str = 'Z', *, force: typing.SupportsInt | typing.SupportsIndex | None = None) -> int:
         """
-        Measure a qubit in the specified basis (X, Y, or Z).
+                        Measure a qubit in ``basis`` ("X", "Y" or "Z"): 0 for the +1 eigenvalue, 1 for -1.
+        
+                        ``force`` (0 or 1) picks the outcome when it is random, and is ignored when the
+                        state determines it.
         """
     def merge(self, other: GraphRegister) -> GraphRegister:
         """
@@ -715,11 +716,11 @@ class LossDecoder:
             Circuit shot whose qubits HERALDED_ERASE may have lost.
         
     """
-    class Attempt:
+    class Action:
         """
         A single-qubit measurement the decoder asks for: a vertex of the register and a basis.
         """
-        def __eq__(self, arg0: LossDecoder.Attempt) -> bool:
+        def __eq__(self, arg0: LossDecoder.Action) -> bool:
             ...
         def __hash__(self) -> int:
             ...
@@ -767,106 +768,6 @@ class LossDecoder:
         @property
         def weight(self) -> int:
             ...
-    class Decoding:
-        """
-        Where a LossDecoder has got to, given the outcomes so far.
-        """
-        def __repr__(self) -> str:
-            ...
-        def logical_outcome(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> int:
-            """
-            Pauli bases, after success: the value of the logical Pauli as a bit (0 for +1), from the outcome
-            bit of each successful measurement in `measured`, in order.
-            """
-        @property
-        def finished(self) -> bool:
-            """
-            Whether decoding has ended.
-            """
-        @property
-        def logical_operator(self) -> typing.Any:
-            """
-            Pauli bases, on success: the logical operator read out, as a signed Pauli string over the code qubits.
-            """
-        @property
-        def lost(self) -> list[int]:
-            """
-            The qubits found lost, in order.
-            """
-        @property
-        def measured(self) -> list[LossDecoder.Attempt]:
-            """
-            The successful attempts, in order.
-            """
-        @property
-        def next(self) -> LossDecoder.Attempt | None:
-            """
-            The Attempt to make next, or None once finished.
-            """
-        @property
-        def strategy(self) -> LossDecoder.Strategy | None:
-            """
-            Arbitrary basis, on success: the strategy that was completed.
-            """
-        @property
-        def success(self) -> typing.Any:
-            """
-            None until finished, then whether the logical measurement was achieved.
-            """
-    class Run:
-        """
-                A decoding performed on a register by LossDecoder.run.
-        
-                Pass it back to run as ``resume`` to carry on from where it stopped. ``state`` is the
-                decoding as a LossDecoder.State.
-            
-        """
-        def __repr__(self) -> str:
-            ...
-        @property
-        def circuit(self) -> Circuit:
-            """
-            The measurements performed, in order, as a Circuit.
-            """
-        @property
-        def decoding(self) -> LossDecoder.Decoding:
-            """
-            Where the decoding has got to.
-            """
-        @property
-        def finished(self) -> bool:
-            ...
-        @property
-        def logical_outcome(self) -> int | None:
-            """
-            Pauli bases, on success: the logical measurement as a bit (0 for +1); else None.
-            """
-        @property
-        def next(self) -> LossDecoder.Attempt | None:
-            """
-            The Attempt the next step makes, or None once finished.
-            """
-        @property
-        def outcomes(self) -> list[bool]:
-            """
-            One per attempt: True if its qubit was there.
-            """
-        @property
-        def results(self) -> list[int]:
-            """
-            One per successful attempt: the measurement result (0 for +1), or -1 for an
-            arbitrary-basis target, which is left unmeasured.
-            """
-        @property
-        def state(self) -> ...:
-            """
-            The decoding as a State, to step on from with any policy.
-            """
-        @property
-        def success(self) -> typing.Any:
-            """
-            None until finished, then whether the logical measurement was achieved.
-            """
     class State:
         """
                 Where a loss decoding has got to: which code qubits are lost, and which are measured in which basis.
@@ -895,14 +796,14 @@ class LossDecoder:
                         actions() as a boolean array of shape (n, 4): row q is code.qubits[q], columns
                         X, Y, Z and arbitrary (always False for a Pauli decoder).
             """
-        def actions(self) -> list[LossDecoder.Attempt]:
+        def actions(self) -> list[LossDecoder.Action]:
             """
                         The attempts worth making: each untouched code qubit in each basis after which,
-                        if the qubit arrives, decoding is still possible(). Empty once terminal().
+                        if the qubit arrives, decoding is still possible. Empty once terminal.
             """
-        def apply(self, action: LossDecoder.Attempt, arrived: bool) -> LossDecoder.State:
+        def apply(self, action: LossDecoder.Action, arrived: bool) -> LossDecoder.State:
             """
-            The state after an Attempt (from actions() or policy_action()), one round; arrived says whether
+            The state after an Action (from actions() or policy_action()), one round; arrived says whether
             its qubit was there.
             """
         def circuit(self) -> Circuit:
@@ -942,22 +843,15 @@ class LossDecoder:
                         without VOPs), ``input_adjacency`` (n,), which code qubits neighbor an input, and
                         ``round``.
             """
-        def policy_action(self, method: str = '') -> LossDecoder.Attempt | None:
+        def policy_action(self, method: str = '') -> LossDecoder.Action | None:
             """
                         What a built-in policy attempts next, or None once it has finished.
             
                         ``method`` is '' (the decoder's own), 'enumerate' (only for a decoder built with it),
                         'greedy', or 'optimal' (needs the decoder's transmission and at most 8 code qubits). A
                         policy remembers the operator or strategy it is working on: it carries on with it
-                        when the next step applies the Attempt this returned, and otherwise starts again
+                        when the next step applies the Action this returned, and otherwise starts again
                         from the state. Following it from initial_state() is exactly what decode() replays.
-            """
-        def possible(self) -> bool:
-            """
-                        Whether some way to finish could still succeed.
-            
-                        Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
-                        strategy is left, True that one may be.
             """
         def status(self) -> numpy.typing.NDArray[numpy.uint8]:
             """
@@ -968,12 +862,41 @@ class LossDecoder:
             """
                         Several attempts on different qubits, decided together: one round.
             
-                        Each entry is (Attempt, arrived) or (qubit, basis, arrived).
+                        Each entry is (Action, arrived) or (qubit, basis, arrived).
             """
         def strategy(self) -> LossDecoder.Strategy | None:
             """
             Arbitrary basis, on success: a complete Strategy; else None.
             """
+        @property
+        def history(self) -> list:
+            """
+            The attempts so far, as (Action, arrived, round).
+            """
+        @property
+        def lost(self) -> list[int]:
+            """
+            The code qubits found lost, in order.
+            """
+        @property
+        def measured(self) -> list[LossDecoder.Action]:
+            """
+            The attempts whose qubit arrived, in order.
+            """
+        @property
+        def possible(self) -> bool:
+            """
+                        Whether some way to finish could still succeed.
+            
+                        Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
+                        strategy is left, True that one may be.
+            """
+        @property
+        def round(self) -> int:
+            """
+            The number of rounds so far.
+            """
+        @property
         def success(self) -> bool:
             """
                         The measurements so far determine the logical measurement.
@@ -982,24 +905,10 @@ class LossDecoder:
                         the arbitrary basis, the logical qubit is teleported onto a target measured in the
                         arbitrary basis (strategy() gives one).
             """
+        @property
         def terminal(self) -> bool:
             """
-            success(), or not possible(), or every code qubit attempted.
-            """
-        @property
-        def history(self) -> list:
-            """
-            The attempts so far, as (Attempt, arrived, round).
-            """
-        @property
-        def lost(self) -> list[int]:
-            """
-            The code qubits found lost, in order.
-            """
-        @property
-        def round(self) -> int:
-            """
-            The number of rounds so far.
+            success, or not possible, or every code qubit attempted.
             """
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
@@ -1036,17 +945,25 @@ class LossDecoder:
         """
     def __repr__(self) -> str:
         ...
+    def branches(self, state: LossDecoder.State, action: LossDecoder.Action, transmission: typing.Any = None) -> list[tuple[float, LossDecoder.State]]:
+        """
+                    What can come of ``action`` from ``state``: a list of (probability, State).
+        
+                    The qubit arrives, with its transmission, or is lost. The probabilities sum to 1; an
+                    outcome of probability 0 is left out. ``transmission`` is a float or one per code
+                    qubit, in the order of code.qubits (default: the decoder's own, or 1).
+        """
     def break_even_loss(self) -> float | None:
         """
         The physical loss rate below which the logical loss rate is lower, or None if there is none.
         """
-    def decode(self, outcomes: collections.abc.Sequence[bool] = []) -> LossDecoder.Decoding:
+    def decode(self, outcomes: collections.abc.Sequence[bool] = []) -> LossDecoder.State:
         """
-                    Replay a decoding from the outcomes of its attempts so far.
+                    Replay the decoder's own policy from the outcomes of its attempts so far, as a State.
         
-                    outcomes[i] says whether the i-th measurement the decoder asked for succeeded (True)
-                    or its qubit was lost (False). The result says what to measure next, or that decoding
-                    has ended. Call it again with one more outcome after each attempt.
+                    outcomes[i] says whether the qubit of the i-th attempt the decoder asked for was there
+                    (True) or lost (False). next_action of the State says what to attempt next, or None
+                    once decoding has ended.
         """
     def initial_state(self) -> LossDecoder.State:
         """
@@ -1071,7 +988,7 @@ class LossDecoder:
                     pattern of that many losses. It searches the decision tree with at most t losses
                     for t = 0, 1, ..., about n^t decodings, so it is cheap when the answer is small.
         """
-    def next_action(self, state: LossDecoder.State) -> LossDecoder.Attempt | None:
+    def next_action(self, state: LossDecoder.State) -> LossDecoder.Action | None:
         """
         What this decoder's own policy attempts next from ``state`` (state.policy_action()), or None
         once it has finished.
@@ -1080,26 +997,27 @@ class LossDecoder:
         """
         The successful leaves of the decision tree: {(successes, losses): number of leaves}.
         """
-    def run(self, register: GraphRegister, lost: typing.Any, *, resume: LossDecoder.Run = None, max_attempts: typing.SupportsInt | typing.SupportsIndex | None = None) -> LossDecoder.Run:
+    def run(self, register: GraphRegister, lost: typing.Any, *, state: LossDecoder.State | None = None, max_attempts: typing.SupportsInt | typing.SupportsIndex | None = None) -> tuple[LossDecoder.State, list[int]]:
         """
-                    Perform the decoding on a register by measuring its code qubits, and return a Run.
+                    Decode on a register, measuring its code qubits, and return (state, results).
         
                     ``lost[v]`` says whether vertex v was lost, as ``ShotResult.lost`` reports it; a lost
                     qubit is not measured. The register is changed: the qubits the decoder measures are
-                    measured. With ``resume``, a Run returned earlier for the same register, it carries on
-                    from there; with ``max_attempts``, it stops after that many more attempts. An
-                    arbitrary-basis target is not measured: it succeeds when it is not lost, and is left
-                    for you to measure in the arbitrary basis.
+                    measured. ``results`` are the result bits (0 for +1) of the measurements in
+                    ``state.circuit()``, so after a successful Pauli decoding
+                    ``state.logical_outcome(results)`` is the logical value. An arbitrary-basis target is
+                    not measured: it succeeds when it is not lost, and is left for you to measure in the
+                    arbitrary basis.
         
                     Typically: ``shot = circuit.simulate_shot(seed)`` for a circuit of the encoder and
-                    HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``. ``max_attempts=1``
-                    makes one attempt at a time. The Run's ``state`` is a State to step on from with
-                    any policy.
+                    HERALDED_ERASE, then ``decoder.run(shot.register, shot.lost)``. ``max_attempts``
+                    stops after that many attempts. Pass ``state`` to carry on from a State reached on
+                    the same register; ``results`` then has only the new measurements.
         """
-    def sample(self, transmission: typing.Any = None, *, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> LossDecoder.Decoding:
+    def sample(self, transmission: typing.Any = None, *, seed: typing.SupportsInt | typing.SupportsIndex = 0) -> LossDecoder.State:
         """
-        Decode once, each attempt succeeding with probability `transmission` (a float or one per
-        code qubit; None: the decoder's own, or 1). Reproducible from the seed.
+        Decode once, each qubit there with probability `transmission` (a float or one per code qubit;
+        None: the decoder's own, or 1), and return the final State. Reproducible from the seed.
         """
     def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.bool]:
         """
@@ -1240,7 +1158,6 @@ class FusionDecoder:
         """
         A fusion of two code qubits, or a single-qubit measurement.
         """
-        __hash__: typing.ClassVar[None] = None
         @staticmethod
         def fuse(a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P') -> FusionDecoder.Action:
             ...
@@ -1248,6 +1165,8 @@ class FusionDecoder:
         def measure(block: typing.Any, qubit: typing.SupportsInt | typing.SupportsIndex, pauli: str) -> FusionDecoder.Action:
             ...
         def __eq__(self, arg0: FusionDecoder.Action) -> bool:
+            ...
+        def __hash__(self) -> int:
             ...
         def __repr__(self) -> str:
             ...
@@ -1308,7 +1227,7 @@ class FusionDecoder:
             """
                         Every action allowed here: each untouched qubit in X, Y and Z, and each pair of
                         untouched qubits (a in A, b in B) in each of the decoder's bases and failure bases
-                        (one per distinct pairing and failure).
+                        (one per distinct pairing and failure). Empty once terminal.
             """
         def apply(self, action: FusionDecoder.Action, outcome: typing.Any, *, flipped: bool = False) -> FusionDecoder.State:
             """
@@ -1332,9 +1251,12 @@ class FusionDecoder:
                         'success', 'fail', 'erased' or 'lost'; ``flipped`` marks a successful fusion
                         whose flippable parity was read wrong.
             """
-        def logical_error(self) -> bool:
+        def key(self) -> tuple[int, int, int, tuple]:
             """
-            After success: whether a flipped fusion makes one of the parities read wrong.
+                        The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
+                        the X and Z parts of the single-qubit measurements), then the fused pairs, each with
+                        the pairing of its basis and the parity that a flip made wrong. Equal keys mean equal
+                        states, whatever the order of the actions. For memo tables.
             """
         def logical_operators(self) -> tuple[str, str]:
             """
@@ -1351,26 +1273,15 @@ class FusionDecoder:
             """
             The state after measuring a code qubit ('A' or 'B', vertex) in a Pauli, or finding it lost.
             """
-        def possible(self) -> bool:
-            """
-            Whether some way to finish could still succeed. False means no policy can succeed from here.
-            """
-        def success(self) -> bool:
-            """
-            Both X_a X_b and Z_a Z_b are known: the logical fusion succeeded.
-            """
-        def xx_recovered(self) -> bool:
-            """
-            X_a X_b is known.
-            """
-        def zz_recovered(self) -> bool:
-            """
-            Z_a Z_b is known.
-            """
         @property
         def history(self) -> list:
             """
             The actions so far, as (Action, outcome, flipped).
+            """
+        @property
+        def logical_error(self) -> bool:
+            """
+            After success: whether a flipped fusion makes one of the parities read wrong.
             """
         @property
         def lost(self) -> list:
@@ -1381,6 +1292,31 @@ class FusionDecoder:
         def num_fusions(self) -> int:
             """
             The number of successful fusions.
+            """
+        @property
+        def possible(self) -> bool:
+            """
+            Whether some way to finish could still succeed. False means no policy can succeed from here.
+            """
+        @property
+        def success(self) -> bool:
+            """
+            Both X_a X_b and Z_a Z_b are known: the logical fusion succeeded.
+            """
+        @property
+        def terminal(self) -> bool:
+            """
+            success, or not possible: nothing is left to decide.
+            """
+        @property
+        def xx_recovered(self) -> bool:
+            """
+            X_a X_b is known.
+            """
+        @property
+        def zz_recovered(self) -> bool:
+            """
+            Z_a Z_b is known.
             """
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
@@ -1415,6 +1351,15 @@ class FusionDecoder:
         """
     def __repr__(self) -> str:
         ...
+    def branches(self, state: FusionDecoder.State, action: FusionDecoder.Action, transmission: typing.Any = None) -> list[tuple[float, FusionDecoder.State]]:
+        """
+                    What can come of ``action`` from ``state``: a list of (probability, State).
+        
+                    The probabilities sum to 1; an outcome of probability 0 is left out. A fusion
+                    succeeds, flips, fails, is erased or loses a photon, at the decoder's p_fail, p_erase
+                    and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
+                    per code qubit, A's then B's (default: the decoder's own, or 1).
+        """
     def initial_state(self) -> FusionDecoder.State:
         """
         The state before any attempt.
