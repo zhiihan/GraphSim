@@ -460,7 +460,7 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   gs.GraphCode.from_circuit(c, 0, 5).delete();
   c.delete();
 
-  // LossDecoder (method "register"): walk the decision tree with decode(outcomes)
+  // LossDecoder (method "greedy"): walk the decision tree with decode(outcomes)
   // and sum the leaves, which gives the pentagon's success polynomials.
   const exact = (dec, eta) => {
     const walk = (outcomes) => {
@@ -473,7 +473,7 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   const eta = 0.7;
   for (const basis of ["X", "Y", "Z", "arbitrary"]) {
     const dec = new gs.LossDecoder(code, basis);
-    check(dec.method() === "register" && dec.basis() === basis && dec.transmission() === null, `LossDecoder ${basis}`);
+    check(dec.method() === "greedy" && dec.basis() === basis && dec.transmission() === null, `LossDecoder ${basis}`);
     const want = basis === "arbitrary" ? 4 * eta ** 3 - 3 * eta ** 4 : 2 * eta ** 2 - eta ** 4;
     const got = exact(dec, eta);
     check(Math.abs(got - want) < 1e-12, `pentagon ${basis}: ${got} vs ${want}`);
