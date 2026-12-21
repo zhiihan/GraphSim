@@ -58,8 +58,6 @@ char letter_at(uint64_t x, uint64_t z, size_t q) {
     return xb ? (zb ? 'Y' : 'X') : (zb ? 'Z' : 'I');
 }
 
-struct NeedOutcome {};
-
 } // namespace
 
 int LossDecoding::logical_outcome(const std::vector<int> &results) const {
@@ -135,8 +133,9 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                 "An arbitrary-basis measurement needs a code with one logical qubit, this one has " +
                 std::to_string(code.k()) + ".");
         }
+        // Every decoder has the linear spaces, for its states and the greedy and optimal policies.
+        build_spaces();
         if (method_ != Method::Enumerate) {
-            build_spaces();
             if (method_ == Method::Optimal) optimal_arbitrary(ArbState{});
             return;
         }
@@ -153,10 +152,10 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         base.phase = (base.phase + 1) & 3;
     }
     if (base.phase & 1) throw std::logic_error("The logical Y operator came out anti-Hermitian.");
+    space_.rows = {base};
+    for (const std::string &s : code.stabilizers()) space_.rows.push_back(parse_row(s, n));
+    build_spaces();
     if (method_ != Method::Enumerate) {
-        space_.rows = {base};
-        for (const std::string &s : code.stabilizers()) space_.rows.push_back(parse_row(s, n));
-        build_spaces();
         if (method_ == Method::Optimal) optimal_pauli(PauliState{});
         return;
     }
@@ -302,51 +301,30 @@ LossDecoder::Choice LossDecoder::choose(const PauliState &s) const {
     return choice;
 }
 
-LossDecoding LossDecoder::decode_pauli(const Oracle &oracle) const {
-    PauliState s;
-    LossDecoding d;
-    while (true) {
-        const Choice c = choose(s);
-        if (c.none || c.complete) {
-            d.finished = true;
-            d.success = c.complete;
-            if (c.complete) {
-                d.logical_operator = op_string(c.op);
-                d.operator_sign = (c.op.phase >> 1) & 1;
-                for (size_t q = 0; q < code_.n(); q++) {
-                    if (c.op.support() >> q & 1) d.operator_positions.push_back(q);
-                }
-            }
-            return d;
-        }
-        // The next qubit of the operator: the lowest, or with a transmission
-        // the least reliable (the lowest of those), so that a loss is found
-        // before other qubits are committed to this operator.
-        const uint64_t left = c.op.support() & ~s.measured;
-        int q = lowest_bit(left);
-        if (policy_ == Policy::RankLeastReliableFirst) {
-            for (uint64_t m = left; m; m &= m - 1) {
-                const int p = lowest_bit(m);
-                if (transmission_[p] < transmission_[q]) q = p;
-            }
-        }
-        const LossAttempt m{code_.qubits()[q], std::string(1, letter_at(c.op.x, c.op.z, q))};
-        const int there = oracle(m);
-        if (there < 0) {
-            d.next = m;
-            return d;
-        }
-        if (there) {
-            s.measured |= uint64_t(1) << q;
-            if (c.op.x >> q & 1) s.mx |= uint64_t(1) << q;
-            if (c.op.z >> q & 1) s.mz |= uint64_t(1) << q;
-            d.measured.push_back(m);
-            d.measured_positions.push_back(q);
-        } else {
-            s.lost |= uint64_t(1) << q;
-            d.lost.push_back(m.qubit);
+LossDecoder::Next LossDecoder::next_enumerate_pauli(const Masks &ms) const {
+    const PauliState s = ms.pauli();
+    Next next;
+    const Choice c = choose(s);
+    if (c.none || c.complete) {
+        next.finished = true;
+        next.success = c.complete;
+        if (c.complete) next.op = c.op;
+        return next;
+    }
+    // The next qubit of the operator: the lowest, or with a transmission
+    // the least reliable (the lowest of those), so that a loss is found
+    // before other qubits are committed to this operator.
+    const uint64_t left = c.op.support() & ~s.measured;
+    int q = lowest_bit(left);
+    if (policy_ == Policy::RankLeastReliableFirst) {
+        for (uint64_t m = left; m; m &= m - 1) {
+            const int p = lowest_bit(m);
+            if (transmission_[p] < transmission_[q]) q = p;
         }
     }
+    next.qubit = q;
+    next.basis = letter_at(c.op.x, c.op.z, size_t(q));
+    return next;
 }
 
 // ----- Arbitrary basis (Algorithm 2, stabilizer pathfinding) -----
@@ -543,107 +521,98 @@ size_t LossDecoder::pick(const ArbState &s, int current) const {
     return best;
 }
 
-LossDecoding LossDecoder::decode_arbitrary(const Oracle &oracle) const {
-    LossDecoding d;
-    ArbState st;
-    const std::vector<size_t> *rem = &remaining(st);
-    if (rem->empty()) {
-        d.finished = true;
-        return d;
-    }
-    int current = -1;
-    const Strat *strat = &strategies_[pick(st, current)];
-    current = (int)strat->target;
-    bool target_measured = false, done = false, ok = false;
-
-    auto bit = [](uint64_t mask, int q) { return (mask >> q) & 1; };
-    auto finished = [&]() {
-        if (!((st.px ^ strat->x) & strat->support) && !((st.pz ^ strat->z) & strat->support) &&
-            bit(st.arb, current)) {
-            done = true;
-            ok = true;
-        } else if (rem->empty()) {
-            done = true;
-            ok = false;
-        } else {
-            done = false;
-            ok = false;
-        }
-    };
-    auto attempt = [&](size_t pos, const std::string &basis) {
-        const LossAttempt m{code_.qubits()[pos], basis};
-        const int there = oracle(m);
-        if (there < 0) {
-            d.next = m;
-            throw NeedOutcome();
-        }
-        const bool succeeded = there;
-        if (succeeded) {
-            d.measured.push_back(m);
-        } else {
-            d.lost.push_back(m.qubit);
-        }
-        return succeeded;
-    };
+/* Algorithm 2 as LTdecode runs it, one attempt at a time. A strategy is
+picked for the current target (or a new target when it has none left); the
+target is measured first, then the strategy's qubits, and after every attempt
+the strategy is picked again. mem.resume says which kind of attempt was made
+last, since the two go on in slightly different orders. */
+LossDecoder::Next LossDecoder::next_enumerate_arbitrary(const Masks &ms, Memory &mem) const {
+    using Resume = Memory::Resume;
+    const ArbState st = ms.arbitrary();
+    const std::vector<size_t> &rem = remaining(st);
+    auto bit = [](uint64_t mask, int q) { return bool((mask >> q) & 1); };
     auto repick = [&]() {
-        strat = &strategies_[pick(st, current)];
-        current = (int)strat->target;
+        mem.strat = pick(st, mem.current);
+        mem.current = int(strategies_[mem.strat].target);
     };
-
-    try {
-        while (!done) {
-            while (!target_measured) {
-                repick();
-                if (bit(st.arb, current)) {
-                    target_measured = true;
-                } else {
-                    if (attempt(current, "arbitrary")) {
-                        st.arb |= uint64_t(1) << current;
-                        target_measured = true;
-                    } else {
-                        st.lost |= uint64_t(1) << current;
-                    }
-                    rem = &remaining(st);
-                }
-                finished();
-                if (!rem->empty()) {
-                    repick();
-                    target_measured = bit(st.arb, current);
-                }
-                if (done) break;
-            }
-            if (done) break;
-            const int q = lowest_bit(strat->support & ~(st.px | st.pz));
-            const std::string letter(1, letter_at(strat->x, strat->z, q));
-            if (attempt(q, letter)) {
-                st.px |= strat->x & (uint64_t(1) << q);
-                st.pz |= strat->z & (uint64_t(1) << q);
-            } else {
-                st.lost |= uint64_t(1) << q;
-            }
-            rem = &remaining(st);
-            if (!rem->empty()) {
-                repick();
-                target_measured = bit(st.arb, current);
-            }
-            finished();
+    // 1: the current strategy is complete; 0: no strategy is left; -1: go on.
+    auto finished = [&]() {
+        const Strat &s = strategies_[mem.strat];
+        if (!((st.px ^ s.x) & s.support) && !((st.pz ^ s.z) & s.support) && bit(st.arb, mem.current)) return 1;
+        return rem.empty() ? 0 : -1;
+    };
+    auto end = [&](int result) {
+        Next next;
+        next.finished = true;
+        next.success = result == 1;
+        if (next.success) next.strategy = export_strategy(strategies_[mem.strat]);
+        return next;
+    };
+    switch (mem.resume) {
+    case Resume::Start:
+        if (rem.empty()) return end(0);
+        mem.current = -1;
+        repick();
+        mem.target_measured = false;
+        break;
+    case Resume::AfterTarget: {
+        const int r = finished();
+        if (!rem.empty()) {
+            repick();
+            mem.target_measured = bit(st.arb, mem.current);
         }
-    } catch (const NeedOutcome &) {
-        return d;
+        if (r >= 0) return end(r);
+        break;
     }
-    d.finished = true;
-    d.success = ok;
-    if (ok) d.strategy = export_strategy(*strat);
-    return d;
+    case Resume::AfterPattern: {
+        if (!rem.empty()) {
+            repick();
+            mem.target_measured = bit(st.arb, mem.current);
+        }
+        const int r = finished();
+        if (r >= 0) return end(r);
+        break;
+    }
+    }
+    while (true) {
+        if (!mem.target_measured) {
+            repick();
+            if (!bit(st.arb, mem.current)) {
+                mem.resume = Resume::AfterTarget;
+                Next next;
+                next.qubit = mem.current;
+                next.basis = 'A';
+                return next;
+            }
+            mem.target_measured = true;
+            const int r = finished();
+            if (!rem.empty()) {
+                repick();
+                mem.target_measured = bit(st.arb, mem.current);
+            }
+            if (r >= 0) return end(r);
+            continue;
+        }
+        const Strat &s = strategies_[mem.strat];
+        const uint64_t left = s.support & ~(st.px | st.pz);
+        if (!left) {
+            // Complete, with its target measured: it has succeeded.
+            const int r = finished();
+            return end(r >= 0 ? r : 0);
+        }
+        const int q = lowest_bit(left);
+        mem.resume = Resume::AfterPattern;
+        Next next;
+        next.qubit = q;
+        next.basis = letter_at(s.x, s.z, size_t(q));
+        return next;
+    }
 }
 
 // ----- Shared -----
 
 LossDecoding LossDecoder::decode_with(const Oracle &oracle) const {
-    if (method_ != Method::Enumerate) {
-        return is_pauli() ? decode_pauli_linear(oracle) : decode_arbitrary_linear(oracle);
-    }
-    return is_pauli() ? decode_pauli(oracle) : decode_arbitrary(oracle);
+    return drive(method_, oracle);
 }
 
 LossDecoding LossDecoder::decode(const std::vector<bool> &outcomes) const {

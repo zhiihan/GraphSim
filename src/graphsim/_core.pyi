@@ -850,6 +850,129 @@ class LossDecoder:
             """
             None until finished, then whether the logical measurement was achieved.
             """
+    class State:
+        """
+                Where a loss decoding has got to: which code qubits are lost, and which are measured in which basis.
+        
+                A value: measure, apply and step_round return a new State, so a decoding can be
+                copied and branched from any point. Get the first from LossDecoder.initial_state().
+                The caller chooses every attempt, from actions() or with a built-in policy
+                (policy_action), and says whether its qubit arrived.
+        
+                A round is a batch of attempts decided together from the outcomes before it:
+                measure and apply are one attempt each, a round of their own; step_round makes
+                several at once. Loss does not depend on the round yet.
+        
+                Code qubits are vertices of the register; masks and arrays are indexed by position
+                in code.qubits.
+            
+        """
+        def __copy__(self) -> LossDecoder.State:
+            ...
+        def __deepcopy__(self, memo: dict) -> LossDecoder.State:
+            ...
+        def __repr__(self) -> str:
+            ...
+        def action_mask(self) -> numpy.typing.NDArray[numpy.bool]:
+            """
+                        actions() as a boolean array of shape (n, 4): row q is code.qubits[q], columns
+                        X, Y, Z and arbitrary (always False for a Pauli decoder).
+            """
+        def actions(self) -> list[LossDecoder.Attempt]:
+            """
+                        The attempts worth making: each untouched code qubit in each basis after which,
+                        if the qubit arrives, decoding is still possible(). Empty once terminal().
+            """
+        def apply(self, action: LossDecoder.Attempt, arrived: bool) -> LossDecoder.State:
+            """
+            The state after an Attempt (from actions() or policy_action()), one round; arrived says whether
+            its qubit was there.
+            """
+        def key(self) -> tuple[int, int, int, int]:
+            """
+                        The state as a hashable tuple of four bit masks over code positions: lost,
+                        arbitrary, and the X and Z parts of the Pauli measurements (Y sets both). Equal
+                        keys mean equal states, whatever the order of the attempts. For memo tables.
+            """
+        def logical_operator(self) -> str | None:
+            """
+            Pauli, on success: a logical operator that is read out, as a signed Pauli string over the code
+            qubits; else None.
+            """
+        def measure(self, qubit: typing.SupportsInt | typing.SupportsIndex, basis: str, *, arrived: bool = True) -> LossDecoder.State:
+            """
+                        The state after attempting code qubit ``qubit`` (a vertex) in ``basis``, one round.
+            
+                        ``basis`` is 'X', 'Y' or 'Z', or 'arbitrary' (an arbitrary-basis decoder's target).
+                        ``arrived`` False means the qubit was found lost. Raises ValueError for a vertex that
+                        is not a code qubit or was attempted already.
+            """
+        def observation(self) -> dict:
+            """
+                        The state as numpy arrays, for a learning agent: ``status`` (n,), ``action_mask``
+                        (n, 4), ``adjacency`` (n, n), the code's graph on its qubits (the register's graph,
+                        without VOPs), ``input_adjacency`` (n,), which code qubits neighbor an input, and
+                        ``round``.
+            """
+        def policy_action(self, method: str = '') -> LossDecoder.Attempt | None:
+            """
+                        What a built-in policy attempts next, or None once it has finished.
+            
+                        ``method`` is '' (the decoder's own), 'enumerate' (only for a decoder built with it),
+                        'greedy', or 'optimal' (needs the decoder's transmission and at most 8 code qubits). A
+                        policy remembers the operator or strategy it is working on: it carries on with it
+                        when the next step applies the Attempt this returned, and otherwise starts again
+                        from the state. Following it from initial_state() is exactly what decode() replays.
+            """
+        def possible(self) -> bool:
+            """
+                        Whether some way to finish could still succeed.
+            
+                        Exact for a Pauli. For the arbitrary basis it is a linear relaxation: False means no
+                        strategy is left, True that one may be.
+            """
+        def status(self) -> numpy.typing.NDArray[numpy.uint8]:
+            """
+                        Per code qubit (uint8 array, in the order of code.qubits): 0 not attempted, 1 lost,
+                        2 X, 3 Y, 4 Z, 5 arbitrary.
+            """
+        def step_round(self, attempts: collections.abc.Iterable) -> LossDecoder.State:
+            """
+                        Several attempts on different qubits, decided together: one round.
+            
+                        Each entry is (Attempt, arrived) or (qubit, basis, arrived).
+            """
+        def strategy(self) -> LossDecoder.Strategy | None:
+            """
+            Arbitrary basis, on success: a complete Strategy; else None.
+            """
+        def success(self) -> bool:
+            """
+                        The measurements so far determine the logical measurement.
+            
+                        For a Pauli, a logical operator is fully measured (logical_operator() names one); for
+                        the arbitrary basis, the logical qubit is teleported onto a target measured in the
+                        arbitrary basis (strategy() gives one).
+            """
+        def terminal(self) -> bool:
+            """
+            success(), or not possible(), or every code qubit attempted.
+            """
+        @property
+        def history(self) -> list:
+            """
+            The attempts so far, as (Attempt, arrived, round).
+            """
+        @property
+        def lost(self) -> list[int]:
+            """
+            The code qubits found lost, in order.
+            """
+        @property
+        def round(self) -> int:
+            """
+            The number of rounds so far.
+            """
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         """
@@ -897,6 +1020,10 @@ class LossDecoder:
                     or its qubit was lost (False). The result says what to measure next, or that decoding
                     has ended. Call it again with one more outcome after each attempt.
         """
+    def initial_state(self) -> LossDecoder.State:
+        """
+        The State before any attempt: nothing measured, nothing lost, round 0.
+        """
     def logical_operators(self) -> list[str]:
         """
         Pauli bases: the logical operators that measure the Pauli, it times each stabilizer, as signed Pauli strings.
@@ -915,6 +1042,11 @@ class LossDecoder:
                     With max_losses, returns None as soon as it knows the decoder survives every
                     pattern of that many losses. It searches the decision tree with at most t losses
                     for t = 0, 1, ..., about n^t decodings, so it is cheap when the answer is small.
+        """
+    def next_action(self, state: LossDecoder.State) -> LossDecoder.Attempt | None:
+        """
+        What this decoder's own policy attempts next from ``state`` (state.policy_action()), or None
+        once it has finished.
         """
     def outcome_counts(self) -> dict[tuple[int, int], int]:
         """

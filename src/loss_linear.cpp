@@ -63,8 +63,6 @@ constexpr size_t kCacheLimit = size_t(1) << 18;
 // Probabilities that differ by less than this are a tie.
 constexpr double kTie = 1e-12;
 
-struct NeedOutcome {};
-
 } // namespace
 
 // ----- Linear algebra -----
@@ -351,70 +349,44 @@ const LossDecoder::OptNode &LossDecoder::optimal_pauli(const PauliState &s) cons
     return optimal_.emplace(key, node).first->second;
 }
 
-LossDecoding LossDecoder::finish_pauli(LossDecoding d, const Op &op) const {
-    d.finished = true;
-    d.success = true;
-    d.logical_operator = op_string(op);
-    d.operator_sign = (op.phase >> 1) & 1;
-    for (size_t q = 0; q < code_.n(); q++) {
-        if (op.support() >> q & 1) d.operator_positions.push_back(q);
+LossDecoder::Next LossDecoder::next_linear_pauli(Method m, const Masks &ms, Memory &mem) const {
+    const PauliState s = ms.pauli();
+    Next next;
+    if (const std::optional<Op> done = pauli_solution(s, true)) {
+        next.finished = true;
+        next.success = true;
+        next.op = *done;
+        return next;
     }
-    return d;
-}
-
-LossDecoding LossDecoder::decode_pauli_linear(const Oracle &oracle) const {
-    PauliState s;
-    LossDecoding d;
-    std::optional<Op> current;
-    while (true) {
-        if (const std::optional<Op> done = pauli_solution(s, true)) {
-            return finish_pauli(d, *done);
-        }
-        int q;
-        char letter;
-        if (method_ == Method::Optimal) {
-            const OptNode &node = optimal_pauli(s);
-            q = node.qubit;
-            letter = node.basis;
-        } else if (!pauli_solution(s, false)) {
-            q = -1;
-            letter = 0;
-        } else {
-            // Keep the operator while it can still be completed, so that measured qubits are not wasted.
-            if (!current || !valid(*current, s)) current = plan_pauli(s);
-            const uint64_t left = current->support() & ~s.measured;
-            q = lowest_bit(left);
-            if (!transmission_.empty()) {
-                for (uint64_t m = left; m; m &= m - 1) {
-                    const int p = lowest_bit(m);
-                    if (transmission_[p] < transmission_[q]) q = p;
-                }
+    int q;
+    char letter;
+    if (m == Method::Optimal) {
+        const OptNode &node = optimal_pauli(s);
+        q = node.qubit;
+        letter = node.basis;
+    } else if (!pauli_solution(s, false)) {
+        q = -1;
+        letter = 0;
+    } else {
+        // Keep the operator while it can still be completed, so that measured qubits are not wasted.
+        if (!mem.op || !valid(*mem.op, s)) mem.op = plan_pauli(s);
+        const uint64_t left = mem.op->support() & ~s.measured;
+        q = lowest_bit(left);
+        if (!transmission_.empty()) {
+            for (uint64_t r = left; r; r &= r - 1) {
+                const int p = lowest_bit(r);
+                if (transmission_[p] < transmission_[q]) q = p;
             }
-            letter = letter_at(current->x, current->z, size_t(q));
         }
-        if (q < 0) {
-            d.finished = true;
-            d.success = false;
-            return d;
-        }
-        const LossAttempt m{code_.qubits()[q], std::string(1, letter)};
-        const int there = oracle(m);
-        if (there < 0) {
-            d.next = m;
-            return d;
-        }
-        const uint64_t bit = uint64_t(1) << q;
-        if (there) {
-            s.measured |= bit;
-            if (letter != 'Z') s.mx |= bit;
-            if (letter != 'X') s.mz |= bit;
-            d.measured.push_back(m);
-            d.measured_positions.push_back(size_t(q));
-        } else {
-            s.lost |= bit;
-            d.lost.push_back(m.qubit);
-        }
+        letter = letter_at(mem.op->x, mem.op->z, size_t(q));
     }
+    if (q < 0) {
+        next.finished = true;
+        return next;
+    }
+    next.qubit = q;
+    next.basis = letter;
+    return next;
 }
 
 // ----- Arbitrary basis -----
@@ -633,95 +605,81 @@ LossStrategy LossDecoder::export_plan(const ArbPlan &p) const {
     return out;
 }
 
-LossDecoding LossDecoder::decode_arbitrary_linear(const Oracle &oracle) const {
-    LossDecoding d;
-    ArbState s;
-    int current = -1;
-    ArbPlan plan;
-    const uint64_t all = (uint64_t(1) << code_.n()) - 1;
-    auto attempt = [&](size_t pos, const std::string &basis) {
-        const LossAttempt m{code_.qubits()[pos], basis};
-        const int answer = oracle(m);
-        if (answer < 0) {
-            d.next = m;
-            throw NeedOutcome();
-        }
-        const bool there = answer;
-        if (there) {
-            d.measured.push_back(m);
-        } else {
-            d.lost.push_back(m.qubit);
-        }
-        return there;
-    };
-    try {
-        while (true) {
-            if (const std::optional<ArbPlan> done = arb_success(s)) {
-                d.success = true;
-                d.strategy = export_plan(*done);
-                break;
-            }
-            size_t q;
-            char basis;
-            if (method_ == Method::Optimal) {
-                const OptNode &node = optimal_arbitrary(s);
-                if (node.qubit < 0) break;
-                q = size_t(node.qubit);
-                basis = node.basis;
-            } else {
-                const bool valid = current >= 0 && plan.found &&
-                                   !(((plan.pattern.x | plan.pattern.z) | (uint64_t(1) << current)) & s.lost);
-                if (!valid) {
-                    plan = ArbPlan{};
-                    if (current >= 0 && ((s.arb >> current) & 1)) plan = plan_arbitrary(s, size_t(current), kArbitraryOrders);
-                    if (!plan.found) {
-                        // A new target: one that is not lost, measured, or already tried. On a
-                        // large code each is scanned with one order, and the best searched with all.
-                        const uint64_t candidates = all & ~(s.lost | s.arb | s.px | s.pz);
-                        const size_t scan = code_.n() <= kFullScanQubits ? kArbitraryOrders : 1;
-                        for (uint64_t m = candidates; m; m &= m - 1) {
-                            ArbPlan p = plan_arbitrary(s, size_t(lowest_bit(m)), scan);
-                            if (p.found && (!plan.found || p.score < plan.score)) plan = std::move(p);
-                        }
-                        if (plan.found && scan != kArbitraryOrders) {
-                            ArbPlan p = plan_arbitrary(s, plan.target, kArbitraryOrders);
-                            if (p.found && p.score < plan.score) plan = std::move(p);
-                        }
-                    }
-                    if (!plan.found) break;
-                    current = int(plan.target);
-                }
-                const uint64_t tbit = uint64_t(1) << current;
-                if (!(s.arb & tbit)) {
-                    q = size_t(current);
-                    basis = 'A';
-                } else {
-                    const uint64_t left = (plan.pattern.x | plan.pattern.z) & ~(s.px | s.pz);
-                    int p = lowest_bit(left);
-                    if (!transmission_.empty()) {
-                        for (uint64_t m = left; m; m &= m - 1) {
-                            const int r = lowest_bit(m);
-                            if (transmission_[r] < transmission_[p]) p = r;
-                        }
-                    }
-                    q = size_t(p);
-                    basis = letter_at(plan.pattern.x, plan.pattern.z, q);
-                }
-            }
-            const uint64_t bit = uint64_t(1) << q;
-            if (attempt(q, basis == 'A' ? "arbitrary" : std::string(1, basis))) {
-                if (basis == 'A') s.arb |= bit;
-                if (basis == 'X' || basis == 'Y') s.px |= bit;
-                if (basis == 'Z' || basis == 'Y') s.pz |= bit;
-            } else {
-                s.lost |= bit;
-            }
-        }
-    } catch (const NeedOutcome &) {
-        return d;
+LossDecoder::Next LossDecoder::next_linear_arbitrary(Method m, const Masks &ms, Memory &mem) const {
+    const ArbState s = ms.arbitrary();
+    Next next;
+    if (const std::optional<ArbPlan> done = arb_success(s)) {
+        next.finished = true;
+        next.success = true;
+        next.strategy = export_plan(*done);
+        return next;
     }
-    d.finished = true;
-    return d;
+    if (m == Method::Optimal) {
+        const OptNode &node = optimal_arbitrary(s);
+        if (node.qubit < 0) {
+            next.finished = true;
+        } else {
+            next.qubit = node.qubit;
+            next.basis = node.basis;
+        }
+        return next;
+    }
+    const uint64_t all = (uint64_t(1) << code_.n()) - 1;
+    ArbPlan &plan = mem.plan;
+    int &current = mem.current;
+    const uint64_t pattern = plan.pattern.x | plan.pattern.z;
+    const uint64_t pauli = s.px | s.pz;
+    // The plan carries on while none of its qubits is lost. (The other conditions
+    // always hold when the policy made every attempt, and fail only after
+    // attempts of another policy.)
+    const bool valid = current >= 0 && plan.found && !((pattern | (uint64_t(1) << current)) & s.lost) &&
+                       !(pauli & (uint64_t(1) << current)) &&
+                       !(pattern & s.arb) &&
+                       !(pattern & pauli & ((s.px ^ plan.pattern.x) | (s.pz ^ plan.pattern.z)));
+    if (!valid) {
+        plan = ArbPlan{};
+        if (current >= 0 && ((s.arb >> current) & 1)) plan = plan_arbitrary(s, size_t(current), kArbitraryOrders);
+        if (!plan.found) {
+            // A new target: one that is not lost, measured, or already tried. On a
+            // large code each is scanned with one order, and the best searched with all.
+            const uint64_t candidates = all & ~(s.lost | s.arb | s.px | s.pz);
+            const size_t scan = code_.n() <= kFullScanQubits ? kArbitraryOrders : 1;
+            for (uint64_t r = candidates; r; r &= r - 1) {
+                ArbPlan p = plan_arbitrary(s, size_t(lowest_bit(r)), scan);
+                if (p.found && (!plan.found || p.score < plan.score)) plan = std::move(p);
+            }
+            if (plan.found && scan != kArbitraryOrders) {
+                ArbPlan p = plan_arbitrary(s, plan.target, kArbitraryOrders);
+                if (p.found && p.score < plan.score) plan = std::move(p);
+            }
+        }
+        if (!plan.found) {
+            next.finished = true;
+            return next;
+        }
+        current = int(plan.target);
+    }
+    const uint64_t tbit = uint64_t(1) << current;
+    if (!(s.arb & tbit)) {
+        next.qubit = current;
+        next.basis = 'A';
+        return next;
+    }
+    const uint64_t left = (plan.pattern.x | plan.pattern.z) & ~(s.px | s.pz);
+    if (!left) {  // complete, so arb_success would have found it; never reached
+        next.finished = true;
+        return next;
+    }
+    int p = lowest_bit(left);
+    if (!transmission_.empty()) {
+        for (uint64_t r = left; r; r &= r - 1) {
+            const int q = lowest_bit(r);
+            if (transmission_[q] < transmission_[p]) p = q;
+        }
+    }
+    next.qubit = p;
+    next.basis = letter_at(plan.pattern.x, plan.pattern.z, size_t(p));
+    return next;
 }
 
 } // namespace graphsim

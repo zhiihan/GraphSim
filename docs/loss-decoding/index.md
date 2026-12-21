@@ -7,6 +7,7 @@ Measure a logical qubit of a graph code when photons can be lost, and decide wha
 
 idea.md
 step-by-step.md
+state.md
 methods.md
 shots.md
 ```
