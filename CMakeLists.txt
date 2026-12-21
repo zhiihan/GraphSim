@@ -12,20 +12,23 @@ include_directories(src)
 
 # Add all source files that contain the method implementations
 set(SOURCES
-    src/bindings.cpp
-    src/bindings_circuit.cpp
-    src/bindings_fusion.cpp
-    src/bindings_graphcode.cpp
-    src/circuit.cpp
-    src/fusion_decoder.cpp
-    src/graphcode.cpp
-    src/graphsim.cpp
-    src/lc_equivalence.cpp
-    src/loccliff.cpp
-    src/loss_decoder.cpp
-    src/loss_linear.cpp
-    src/loss_state.cpp
-    src/stabilizer.cpp
+    # core: graph states, local Cliffords, stabilizers
+    src/core/bindings.cpp
+    src/core/graphsim.cpp
+    src/core/lc_equivalence.cpp
+    src/core/loccliff.cpp
+    src/core/stabilizer.cpp
+    # circuit: Stim-style circuits and frame samplers (never depends on adaptive)
+    src/circuit/bindings_circuit.cpp
+    src/circuit/circuit.cpp
+    # adaptive: graph codes, loss and fusion decoding
+    src/adaptive/bindings_fusion.cpp
+    src/adaptive/bindings_graphcode.cpp
+    src/adaptive/fusion_decoder.cpp
+    src/adaptive/graphcode.cpp
+    src/adaptive/loss_decoder.cpp
+    src/adaptive/loss_linear.cpp
+    src/adaptive/loss_state.cpp
 )
 
 # Build the Python module

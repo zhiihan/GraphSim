@@ -1,0 +1,430 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+#include <pybind11/numpy.h>
+#include <algorithm>
+#include <optional>
+#include <sstream>
+
+#include "core/graphsim.h"
+#include "core/loccliff.h"
+#include "core/stabilizer.h"
+
+namespace py = pybind11;
+
+namespace {
+
+//! A LocCliffOp from its index, checked: the tables hold 24 operators.
+LocCliffOp checked_op(unsigned short op) {
+    if (op >= num_LocCliffOps) throw py::value_error("A local Clifford index must be in range(24), got " + std::to_string(op) + ".");
+    return LocCliffOp(op);
+}
+
+//! Throws unless op is a Pauli (I, X, Y or Z).
+void require_pauli(const LocCliffOp &op, const char *what) {
+    if (op.op > lco_Z.op) {
+        throw py::value_error(std::string(what) + " must be a Pauli (I, X, Y or Z), got " + op.get_name() + ".");
+    }
+}
+
+} // namespace
+
+void bind_circuit(py::module_ &m);  // bindings_circuit.cpp
+void bind_graphcode(py::module_ &m);  // bindings_graphcode.cpp
+void bind_fusion(py::module_ &m);  // bindings_fusion.cpp
+
+PYBIND11_MODULE(_core, m) {
+    m.doc() = "Pybind11 bindings for GraphSim";
+
+    py::class_<LocCliffOp>(m, "LocCliffOp", "Class representing a Local Clifford Operator.")
+        .def(py::init(&checked_op),
+            py::arg("op"),
+            "Construct by its assigned integer, in range(24).")
+
+        .def(py::init([](unsigned short signsymb, unsigned short permsymb) {
+                if (signsymb > 3) throw py::value_error("signsymb must be in range(4).");
+                if (permsymb > 5) throw py::value_error("permsymb must be in range(6).");
+                return LocCliffOp(signsymb, permsymb);
+            }),
+            py::arg("signsymb"),
+            py::arg("permsymb"),
+            R"doc(
+            Construct from Pauli and permutation integers.
+
+            Args:
+                signsymb (int): A Pauli integer representing "I", "X", "Y" or "Z" in the range [0, 3].
+                permsymb (int): A permutation integer in the range [0, 5].
+            )doc")
+
+        .def(py::init([](const std::string &s) {
+            if (s.size() != 2)
+                throw std::runtime_error("Input must be 2 characters");
+            
+            unsigned short signsymb;
+            switch (s[0]) {
+                case 'I': signsymb = 0; break;
+                case 'X': signsymb = 1; break;
+                case 'Y': signsymb = 2; break;
+                case 'Z': signsymb = 3; break;
+                default:
+                    throw std::runtime_error("First character must be I, X, Y, Z");
+            }
+
+            unsigned short permsymb;
+            switch (s[1]) {
+                case 'A': permsymb = 0; break;
+                case 'B': permsymb = 1; break;
+                case 'C': permsymb = 2; break;
+                case 'D': permsymb = 3; break;
+                case 'E': permsymb = 4; break;
+                case 'F': permsymb = 5; break;
+                default:
+                    throw std::runtime_error("Second character must be A, B, C, D, E, F");
+            }
+
+            return LocCliffOp(signsymb, permsymb);
+        }), py::arg("s"), "Construct from string representation (e.g. 'IA').")
+
+        .def("get_name", &LocCliffOp::get_name, "Get the string representation of the operator.")
+
+        .def("conjugate",
+            [](const LocCliffOp &self, const LocCliffOp &other) {
+                require_pauli(self, "The operator to conjugate");
+                LocCliffOp image = self;  // self is left unchanged
+                RightPhase rp = image.conjugate(other);
+                return py::make_tuple(image, rp.get_name());
+            },
+            py::arg("other"),
+            R"doc(
+            Conjugate this Pauli by a local Clifford: ``other * self * other^dagger``.
+
+            Returns ``(image, sign)``: the Pauli it becomes, and ``"+"`` or ``"-"``.
+            ``self`` must be a Pauli and is not changed.
+            )doc"
+        )
+
+        .def("herm_adjoint", &LocCliffOp::herm_adjoint, "Get the Hermitian adjoint of the operator.")
+
+        .def_static("mult_phase",
+            [](const LocCliffOp &op1, const LocCliffOp &op2) {
+                require_pauli(op1, "op1");
+                require_pauli(op2, "op2");
+                return LocCliffOp::mult_phase(op1, op2).get_name();
+            },
+            py::arg("op1"),
+            py::arg("op2"),
+            R"doc(
+            The phase of the product of two Paulis: ``op1 * op2 = phase * (op1 * op2 as a LocCliffOp)``.
+
+            Returns ``"+"``, ``" i"``, ``"-"`` or ``"-i"``. Both operators must be Paulis.
+            )doc"
+        )
+
+        .def("isXY", &LocCliffOp::isXY, "Check if the operator is X or Y type.")
+
+        .def("is_diagonal", &LocCliffOp::is_diagonal, "Check if the operator is diagonal.")
+
+        .def("get_matrix", [](const LocCliffOp &self) {
+            RightMatrix rm = self.get_matrix();
+
+            std::complex<float> scale = rm.sqrt2norm ? 1.0f / std::sqrt(2.0f) : 1.0f;
+            py::array_t<std::complex<float>> arr({2,2});
+
+            auto buf = arr.mutable_unchecked<2>();
+
+            // Global phase: e^{-i*pi/4}
+            const std::complex<float> global_phase = {1.0f/std::sqrt(2.0f), -1.0f/std::sqrt(2.0f)};
+
+            // Only apply global phase if loc.op == 4 or 7 (See Simon Anders' thesis)
+            scale = (self.op == 4 || self.op == 7) ? scale * global_phase : scale;
+
+            for (py::ssize_t i = 0; i < 2; i++) {
+                for (py::ssize_t j = 0; j < 2; j++) {
+                    float ampl = rm.ampls[i][j] ? 1.0f : 0.0f;
+                    std::complex<float> phase_value;
+
+                    switch (rm.phases[i][j].ph & 0x03) {
+                        case 0: phase_value = std::complex<float>(1.0f, 0.0f); break;  // 0 -> 1
+                        case 1: phase_value = std::complex<float>(0.0f, 1.0f); break;  // 1 -> i
+                        case 2: phase_value = std::complex<float>(-1.0f, 0.0f); break; // 2 -> -1
+                        case 3: phase_value = std::complex<float>(0.0f, -1.0f); break; // 3 -> -i
+                    }
+
+                    buf(i, j) = ampl * phase_value * scale;
+                }
+            }
+            return arr;
+        }, "Get the matrix representation of the operator.")
+
+        .def_property("op", [](const LocCliffOp &self) { return self.op; },
+            [](LocCliffOp &self, unsigned short op) { self = checked_op(op); },
+            "The operator's index, in range(24).")
+
+        .def("__repr__", [](const LocCliffOp &self) {
+            return "<LocCliffOp Id: "+ std::to_string(self.op)+" Name: "+ self.get_name() + ">";
+        });
+
+    m.attr("lco_X") = py::cast(lco_X);
+    m.attr("lco_Y") = py::cast(lco_Y);
+    m.attr("lco_Z") = py::cast(lco_Z);
+    m.attr("lco_H") = py::cast(lco_H);
+    m.attr("lco_S") = py::cast(lco_S);
+
+    m.def("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase, py::arg("on"),
+          R"doc(
+          Set whether new registers use the :math:`O(d)` CZ rules (GraphRegister.fast_cphase).
+
+          Applies to every GraphRegister created afterwards, including the ones
+          Circuit simulates on. Existing registers and copies keep their own
+          setting. Default False.
+          )doc");
+    m.def("default_fast_cphase", &GraphRegister::default_fast_cphase,
+          "Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.");
+
+    py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
+        .def(py::init([](VertexIndex num_qubits, int randomize, std::optional<uint64_t> seed) {
+                auto gr = std::make_unique<GraphRegister>(num_qubits, randomize);
+                if (seed) gr->seed(*seed);
+                return gr;
+            }),
+            py::arg("num_qubits") = 0,
+            py::arg("randomize") = -1,
+            py::kw_only(),
+            py::arg("seed") = py::none(),
+            R"doc(
+            Initialize a quantum register with 'num_qubits' qubits, all in :math:`|0\rangle`.
+
+            Args:
+                num_qubits (int): The number of qubits.
+                randomize (int): Kept from the original release. If >= 0 and no seed is
+                    given, seed the generator with the current time plus this value.
+                seed (int | None): Seed for random measurement outcomes, in range(2**64).
+                    The same seed gives the same outcomes on every run and platform.
+                    None seeds from the operating system.
+            )doc"
+        )
+
+        .def("copy", [](const GraphRegister &gr) { return GraphRegister(gr); },
+             "Return an independent copy of the register, generator state included.")
+        .def("__copy__", [](const GraphRegister &gr) { return GraphRegister(gr); })
+        .def("__deepcopy__", [](const GraphRegister &gr, py::dict) { return GraphRegister(gr); }, py::arg("memo"))
+
+        .def_readwrite("fast_cphase", &GraphRegister::fast_cphase,
+            R"doc(
+            Use the :math:`O(d)` CZ update rules of Hu and Khesin (arXiv:2109.10210).
+
+            If True, CZ (and CX) use the paper's rules whenever one operand's
+            vertex operator maps :math:`Z` to :math:`\pm Z`, with :math:`d` the operands' degree. In the
+            other cases they use the original algorithm. The state is the same
+            either way, but the graph and vertex operators can differ. A new
+            register starts with graphsim.default_fast_cphase() (False unless
+            changed). Copies and merged registers keep their setting.
+            )doc")
+
+        .def("merge", &GraphRegister::merge,
+             py::arg("other"),
+             "Merge another GraphRegister with this one, returning a new combined register.")
+
+        .def("__add__", &GraphRegister::merge, 
+             py::arg("other"),
+             "Syntactic sugar for merge: reg1 + reg2.")
+
+        .def("num_qubits", &GraphRegister::num_qubits, 
+             "Get the number of qubits in the register.")
+
+        .def("__len__", &GraphRegister::num_qubits, 
+             "Return the number of qubits in the register.")
+
+        // Edge operations
+        .def("add_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("Cannot add a self-loop.");
+            gr.add_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Add an edge between two vertices.")
+        .def("del_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a != b) gr.del_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Delete an edge between two vertices.")
+        .def("toggle_edge", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("Cannot toggle a self-loop.");
+            gr.toggle_edge(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Toggle an edge between two vertices.")
+
+        // Quantum gates
+        .def("H", &GraphRegister::hadamard, "Apply Hadamard gate to a vertex.")
+        .def("S", &GraphRegister::phaserot, "Apply Phase rotation (S gate) to a vertex.")
+        .def("X", &GraphRegister::bitflip, "Apply Bit flip (X gate) to a vertex.")
+        .def("Z", &GraphRegister::phaseflip, "Apply Phase flip (Z gate) to a vertex.")
+        .def("CZ", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
+            if (a == b) throw py::value_error("CZ needs two different qubits.");
+            gr.cphase(a, b);
+        }, py::arg("v1"), py::arg("v2"), "Apply Controlled-Phase (CZ) gate between two vertices.")
+        .def("CX", [](GraphRegister &gr, VertexIndex c, VertexIndex t) {
+            if (c == t) throw py::value_error("CX needs two different qubits.");
+            gr.cnot(c, t);
+        }, py::arg("control"), py::arg("target"), "Apply Controlled-NOT (CX) gate between control and target vertices.")
+        .def("I", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")
+        .def("Id", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")
+        .def("identity", &GraphRegister::identity, "Apply Identity gate to a vertex (no-op, but resizes the register if out of bounds).")
+        .def("VOP", &GraphRegister::local_op, "Apply a local Clifford operation to a vertex.")
+
+        .def(
+            "measure",
+            [](GraphRegister &gr, VertexIndex v, int force, char basis) {
+                if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
+                if (force < -1 || force > 1) throw py::value_error("force must be -1, 0 or 1.");
+                LocCliffOp lco_basis = lco_Z;
+
+                switch (basis){
+                    case 'X':
+                        lco_basis = lco_X; break;
+                    case 'Y':
+                        lco_basis = lco_Y; break;
+                    case 'Z':
+                        lco_basis = lco_Z; break;
+                    default:
+                        throw std::invalid_argument("basis must be 'X', 'Y', or 'Z'");
+                }
+                return gr.measure(v, lco_basis, nullptr, force);
+            },
+                py::arg("vertex"),
+                py::arg("force") = -1,
+                py::arg("basis") = "Z",
+                "Measure a qubit in the specified basis (X, Y, or Z).")
+
+        // Local complementation
+        .def("lc_rewrite", [](GraphRegister &gr, VertexIndex v) {
+            if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
+            gr.lc_rewrite(v);
+        }, R"doc(
+            Rewrite the graph by local complementation about v, keeping the state.
+
+            The edges among v's neighbors are toggled and the VOPs of v and its neighbors
+            absorb the difference, so the state is the same: as a gate this is equivalent to
+            the identity. Only the representation (graph and VOPs) changes. Use it to move
+            between graphs of one state; local_complement changes the state.
+        )doc")
+
+        .def("local_complement", [](GraphRegister &gr, VertexIndex v) {
+            if (v >= gr.vertices.size()) throw py::index_error("Vertex index out of range");
+            gr.local_complement(v);
+        }, R"doc(
+            Local complementation of the graph about v: toggle every edge between v's neighbors.
+
+            The VOPs are left alone, so the state changes (to one LC-equivalent to it). This is
+            equivalent to the app's ``LC v`` command. lc_rewrite does the same to the graph but
+            keeps the state.
+        )doc")
+
+        // Reduced and canonical forms (arXiv:2109.10210, Section III)
+        .def("reduced_form", &GraphRegister::reduced_form, R"doc(
+            Return a copy of the register in reduced form. The state does not change.
+
+            In reduced form every VOP is :math:`cz`, with :math:`c \in \{I, S, H\}`
+            and :math:`z \in \{I, Z\}` (:math:`z` applied first), and no edge joins
+            two qubits whose :math:`c` is :math:`H`
+            (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
+            )doc")
+        .def("canonical_form", &GraphRegister::canonical_form, R"doc(
+            Return a copy of the register in canonical form. The state does not change.
+
+            Canonical form is reduced form in which every neighbor of a qubit
+            whose :math:`c` is :math:`H` has a higher index (Definition III.2 of arXiv:2109.10210).
+            It is unique: two registers hold the same state, up to global phase,
+            exactly when their canonical forms have the same edges and VOPs.
+            )doc")
+        .def("lc_operation", &GraphRegister::lc_operation, py::arg("other"), R"doc(
+            Local Cliffords that turn this state into ``other``'s, or None.
+
+            Returns one LocCliffOp per qubit such that applying ``VOP(v, ops[v])``
+            to every qubit gives the state of ``other`` (same ``canonical_key``,
+            up to global phase). Returns None when no local Clifford does it, or
+            when the registers have different sizes. Qubit labels are kept, so
+            this does not look for relabellings (graph isomorphism).
+
+            Bouchet's test in the form of Van den Nest, Dehaene and De Moor,
+            Phys. Rev. A 70, 034302 (2004): polynomial, O(n^4).
+            )doc")
+        .def("lc_equivalent", &GraphRegister::lc_equivalent, py::arg("other"),
+             "Whether the two states are related by local Cliffords on each qubit (labels kept). See lc_operation.")
+        .def("lc_sequence", &GraphRegister::lc_sequence, py::arg("other"), R"doc(
+            Local complementations that turn this register's graph into ``other``'s, or None.
+
+            Returns vertices ``v1, v2, ...`` such that ``local_complement``
+            about each in turn gives ``other``'s edges. Use ``lc_rewrite``
+            instead to keep the state (it updates the VOPs); ``lc_operation``
+            then gives the local Cliffords that are left. Only the graphs are
+            compared, VOPs are ignored. Returns None when the graphs are not LC
+            equivalent or have different sizes. Labels are kept.
+
+            Built from the solution of Bouchet's test (see ``lc_operation``): at
+            most 2n local complementations (short, but not always the shortest),
+            found in O(n^4).
+            )doc")
+        .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
+        .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
+        .def("canonical_key", [](const GraphRegister &gr) {
+            GraphRegister c = gr.canonical_form();
+            py::list vops;
+            for (const auto &name : c.vop_list()) vops.append(name);
+            py::list edges;
+            for (VertexIndex i = 0; i < c.vertices.size(); i++) {
+                std::vector<VertexIndex> nb(c.vertices[i].neighbors.begin(), c.vertices[i].neighbors.end());
+                std::sort(nb.begin(), nb.end());
+                for (VertexIndex j : nb) {
+                    if (i < j) edges.append(py::make_tuple(i, j));
+                }
+            }
+            return py::make_tuple(py::tuple(vops), py::tuple(edges));
+        }, R"doc(
+            A hashable key for the state: (VOP names, sorted edges) of the canonical form.
+
+            Two registers have the same key exactly when they hold the same state,
+            up to global phase, so the key can be used to count states, e.g. with
+            collections.Counter.
+            )doc")
+
+        // Pybindings for exporting the data
+        .def("stabilizer_list", &GraphRegister::stabilizer_list, "Get the list of stabilizer generators.")
+        .def("canonical_stabilizers", &GraphRegister::canonical_stabilizers, R"doc(
+            The stabilizer generators in Stim's canonical form.
+
+            Same format as stabilizer_list(), and the same generators that Stim's
+            TableauSimulator.canonical_stabilizers() gives for the same state. The
+            list is unique to the state, so it can be compared directly.
+            )doc")
+
+        .def("adjacency_matrix", [](const GraphRegister &gr) {
+            auto mat = gr.adjacency_matrix();
+            size_t n = mat.size();
+            py::array_t<uint8_t> arr({n, n});
+            auto buf = arr.mutable_unchecked<2>();
+            for (size_t i = 0; i < n; i++) {
+                for (size_t j = 0; j < n; j++) {
+                    buf(i, j) = static_cast<uint8_t>(mat[i][j]);
+                }
+            }
+            return arr;
+        }, "Get the adjacency matrix of the graph as a NumPy array (entries are 0 or 1).")
+
+        .def("adjacency_list", &GraphRegister::adjacency_list, "Get the adjacency list of the graph.")
+
+        .def("vop_list", &GraphRegister::vop_list, "Get the list of local Clifford operators.")
+
+        // Debug
+        .def("print_adjacency_list",
+             [](const GraphRegister &gr) {
+                 std::ostringstream oss;
+                 gr.print_adj_list(oss);
+                 return oss.str();
+             }, "Return the adjacency list as a string.")
+        
+        .def("__repr__", [](const GraphRegister &gr) {
+            std::ostringstream oss;
+            oss << "<GraphRegister>" << std::endl;
+            oss << "Adjacency List: " << std::endl;
+            gr.print_adj_list(oss);
+            return oss.str();
+        });
+
+    bind_circuit(m);
+    bind_graphcode(m);
+    bind_fusion(m);
+}

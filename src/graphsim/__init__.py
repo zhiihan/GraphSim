@@ -37,7 +37,29 @@ try:
 except PackageNotFoundError:  # running from a source tree that isn't installed
     __version__ = "unknown"
 
+# The sinter adapters (sinter, stim and a decoder) load on first use, so
+# ``import graphsim`` stays light. graphsim.circuit is the Stim-style QEC side.
+_LOSS_SINTER_NAMES = ("LOSS_PREFIX", "Decoder", "Task", "loss_circuit", "loss_decoders")
+
+
+def __getattr__(name: str):
+    if name in _LOSS_SINTER_NAMES:
+        from graphsim._sinter import _loss
+
+        return getattr(_loss, name)
+    if name == "circuit":
+        import graphsim.circuit
+
+        return graphsim.circuit
+    raise AttributeError(f"module 'graphsim' has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted([*globals(), *_LOSS_SINTER_NAMES, "circuit"])
+
+
 __all__ = [
+    *_LOSS_SINTER_NAMES,
     "Circuit",
     "CircuitInstruction",
     "CircuitRepeatBlock",

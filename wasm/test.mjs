@@ -1,7 +1,7 @@
 // Tests for the WebAssembly build. Run after wasm/build.sh:  node wasm/test.mjs
 //
 // The stored graph must not depend on hash-set order (see
-// tests/test_neighbor_order.py, which checks the Python build the same way):
+// tests/core/test_neighbor_order.py, which checks the Python build the same way):
 // build the same graph state in two different edge orders, with differently
 // sized neighbor sets, run the same random circuit, and require the same graph
 // and vertex operators.
@@ -307,7 +307,7 @@ OBSERVABLE_INCLUDE(0) rec[-1]`;
 
 {
   // The Pauli-frame sampler gives the same samples as the native build for
-  // the same seed: the checksum is the one in tests/test_frame_sampler.py
+  // the same seed: the checksum is the one in tests/circuit/test_frame_sampler.py
   // (sha256 of numpy.packbits of the rows).
   const { createHash } = await import("crypto");
   const c = new gs.Circuit(`H 0 2 4 6

@@ -108,11 +108,11 @@ does not use them; its gates work as before.
 
 ## How they are tested
 
-`tests/test_canonical_form.py` runs the forms against
+`tests/core/test_canonical_form.py` runs the forms against
 [Stim](https://github.com/quantumlib/Stim). Random circuits are drawn with
 [Hypothesis](https://hypothesis.readthedocs.io/): single-qubit Cliffords, CZ,
 CX, {py:obj}`lc_rewrite <graphsim.GraphRegister.lc_rewrite>` and $X$, $Y$ and $Z$ measurements, run in GraphSim and in a
-Stim `TableauSimulator` side by side, as in `tests/test_compare_stim.py`.
+Stim `TableauSimulator` side by side, as in `tests/circuit/test_compare_stim.py`.
 
 | Test | Checks |
 | --- | --- |
@@ -130,7 +130,7 @@ Stim `TableauSimulator` side by side, as in `tests/test_compare_stim.py`.
 Run them with:
 
 ```
-uv run pytest tests/test_canonical_form.py
+uv run pytest tests/core/test_canonical_form.py
 ```
 
 `wasm/test.mjs` checks the same for the WebAssembly build: the forms keep the
