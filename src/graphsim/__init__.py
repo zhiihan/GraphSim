@@ -44,7 +44,7 @@ _SINTER_NAMES = (
     "LOSS_PREFIX",
     "GraphSimSampler",
     "LossSampler",
-    "adaptive_collect",
+    "collect",
     "detector_error_model",
     "graphsim_decoders",
     "loss_circuit",

@@ -23,7 +23,7 @@ These live in `graphsim` and load sinter on first use, so
 - `graphsim_decoders(["pymatching", "fusion_blossom"])` names those samplers
   `"graphsim+pymatching"` and so on, for `sinter.collect` and sinter's command
   line (`--custom_decoders_module_function graphsim:graphsim_decoders`).
-- `adaptive_collect(tasks, decoders=[...])` is a drop-in alternative to
+- `collect(tasks, decoders=[...])` is a drop-in alternative to
   `sinter.collect` with progress bars, described below.
 
 Postselection, discards, sinter's custom counts and decoders that only
@@ -130,15 +130,15 @@ This is how a task speeds up the calculation:
 - **Results add up.** The stats of a task are just shots and errors, so
   more shots can be added later: `sinter.collect` with `save_resume_filepath`
   continues where an earlier run stopped, and
-  [`adaptive_collect`](#adaptive-collection-with-progress-bars) does the same with
+  [`collect`](#adaptive-collection-with-progress-bars) does the same with
   its `checkpoint_path`.
 
 The slowest tasks (large distances, low noise) decide how long the whole run
-takes, which is what `adaptive_collect` is for.
+takes, which is what `collect` is for.
 
 ## Adaptive collection with progress bars
 
-`sinter.collect` gives each worker one task at a time. `adaptive_collect`
+`sinter.collect` gives each worker one task at a time. `collect`
 hands out short batches (about `batch_seconds` of work each) instead, always
 to the task with the most estimated work left per worker already on it.
 Workers move between tasks, the slow tasks get the most of them, and all
@@ -159,7 +159,7 @@ decoders.
 import sinter
 import stim
 
-from graphsim import adaptive_collect
+from graphsim import collect
 
 
 def tasks():
@@ -178,7 +178,7 @@ def tasks():
 
 
 if __name__ == "__main__":  # worker processes import this file too
-    stats = adaptive_collect(
+    stats = collect(
         list(tasks()),
         decoders=["pymatching"],
         max_shots=1_000_000,
@@ -210,7 +210,7 @@ it uses the seconds per shot of the started tasks with that `d`. A bar counts
 shots against an estimated total, so a task that stops at `max_errors` fills
 its bar as it finishes.
 
-![adaptive_collect progress bars](/images/frame-sampler/adaptive-progress.svg)
+![collect progress bars](/images/frame-sampler/adaptive-progress.svg)
 
 The checkpoint is a sinter CSV, rewritten after every batch. Run the same
 call again and it resumes from the totals there, and `sinter plot` and

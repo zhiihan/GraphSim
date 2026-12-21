@@ -1,6 +1,6 @@
-"""adaptive_collect: sinter-style collection with an adaptive batch scheduler.
+"""collect: sinter-style collection with an adaptive batch scheduler.
 
-sinter.collect gives each worker process one task at a time. adaptive_collect
+sinter.collect gives each worker process one task at a time. collect
 keeps a pool of workers and hands out short batches (about batch_seconds of
 work each), always to the task with the most estimated work left per worker
 already on it. Workers move freely between tasks: the tasks with the most
@@ -36,7 +36,7 @@ import stim
 from ._loss import LossSampler
 from ._sampler import DECODER_PREFIX, GraphSimSampler, detector_error_model
 
-__all__ = ["adaptive_collect"]
+__all__ = ["collect"]
 
 _MASK64 = (1 << 64) - 1
 
@@ -680,7 +680,7 @@ class _NoBars:
 # ---- Public API --------------------------------------------------------------
 
 
-def adaptive_collect(
+def collect(
     tasks: Sequence[sinter.Task],
     *,
     decoders: Sequence[str] | None = None,

@@ -14,7 +14,7 @@ pytest.importorskip("pymatching")
 
 from graphsim import (
     GraphSimSampler,
-    adaptive_collect,
+    collect,
     graphsim_decoders,
 )
 
@@ -195,9 +195,9 @@ def surface_tasks():
     ]
 
 
-def test_adaptive_collect_matches_sinter_collect():
+def test_collect_matches_sinter_collect():
     tasks = surface_tasks()
-    ours = adaptive_collect(
+    ours = collect(
         tasks,
         decoders=["pymatching"],
         num_workers=2,
@@ -218,8 +218,8 @@ def test_adaptive_collect_matches_sinter_collect():
         assert abs(rate - ref) <= 5 * sigma
 
 
-def test_adaptive_collect_stops_at_max_errors():
-    stats = adaptive_collect(
+def test_collect_stops_at_max_errors():
+    stats = collect(
         surface_tasks()[:2],
         num_workers=2,
         max_shots=10_000_000,
@@ -232,28 +232,28 @@ def test_adaptive_collect_stops_at_max_errors():
         assert s.shots < 10_000_000
 
 
-def test_adaptive_collect_resumes_from_checkpoint(tmp_path):
+def test_collect_resumes_from_checkpoint(tmp_path):
     path = tmp_path / "stats.csv"
     tasks = surface_tasks()[:2]
     kwargs = dict(num_workers=2, print_progress=False, checkpoint_path=path)
-    first = adaptive_collect(tasks, max_shots=5_000, **kwargs)
+    first = collect(tasks, max_shots=5_000, **kwargs)
     saved = sinter.read_stats_from_csv_files(path)
     assert sorted(s.shots for s in saved) == [5_000, 5_000]
-    second = adaptive_collect(tasks, max_shots=12_000, **kwargs)
+    second = collect(tasks, max_shots=12_000, **kwargs)
     assert [s.shots for s in second] == [12_000, 12_000]
     for a, b in zip(first, second, strict=True):
         assert b.errors >= a.errors
     # Nothing left to do: no workers start and the totals come back as they are.
-    third = adaptive_collect(tasks, max_shots=12_000, **kwargs)
+    third = collect(tasks, max_shots=12_000, **kwargs)
     assert [(s.strong_id, s.shots, s.errors) for s in third] == [
         (s.strong_id, s.shots, s.errors) for s in second
     ]
 
 
 @pytest.mark.parametrize("start_method", [None, "spawn"])
-def test_adaptive_collect_custom_decoders(start_method):
+def test_collect_custom_decoders(start_method):
     # A sinter.Decoder is sampled with GraphSim; a sinter.Sampler runs as it is.
-    stats = adaptive_collect(
+    stats = collect(
         surface_tasks()[:1],
         decoders=["zero", "vacuous", "my_sampler"],
         custom_decoders={
@@ -272,10 +272,10 @@ def test_adaptive_collect_custom_decoders(start_method):
     ]
     assert all(s.shots == 5_000 for s in stats)
     with pytest.raises(ValueError, match="Unknown decoder"):
-        adaptive_collect(surface_tasks()[:1], decoders=["nope"], max_shots=10)
+        collect(surface_tasks()[:1], decoders=["nope"], max_shots=10)
 
 
-def test_adaptive_collect_progress_bars():
+def test_collect_progress_bars():
     from rich.console import Console
 
     from graphsim._sinter._adaptive import (

@@ -28,7 +28,7 @@ True
 ## With sinter
 
 {py:mod}`graphsim` runs loss decoding as sinter tasks, so
-`sinter.collect` or {py:func}`graphsim.adaptive_collect` can spread the
+`sinter.collect` or {py:func}`graphsim.collect` can spread the
 shots over worker processes, stop at a target number of errors and save the
 stats. An *error* is a shot whose decoding failed, so sinter's error rate is the
 logical loss rate.
@@ -86,7 +86,7 @@ Notes:
 - `LossSampler` takes loss only. A task circuit with other noise is refused,
   because a failed shot would then mean something else.
 - Leave `seed` as `None` under sinter, so every worker draws different shots.
-  `adaptive_collect(seed=...)` gives each worker its own stream, as it does for
+  `collect(seed=...)` gives each worker its own stream, as it does for
   {py:class}`~graphsim.GraphSimSampler`.
 - `method="optimal"` and `"enumerate"` work too, for small codes. For them each
   shot is a lookup in a policy that is built once.

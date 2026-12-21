@@ -149,9 +149,9 @@ def test_sinter_collect_with_loss_decoders():
         assert_close(1 - s.errors / s.shots, exact, s.shots)
 
 
-def test_adaptive_collect_with_a_loss_sampler():
+def test_collect_with_a_loss_sampler():
     code = code_of(5, PENTAGON)
-    stats = gs.adaptive_collect(
+    stats = gs.collect(
         tasks=[gs.loss_task(code, 0.2)],
         decoders=["graphsim+loss-greedy:Z"],
         custom_decoders=gs.loss_decoders(),
