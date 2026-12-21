@@ -222,8 +222,7 @@ Adaptive decoding for photonics (top level of `graphsim`):
 
 Circuits and QEC, Stim and sinter style (`graphsim.circuit`):
 
-7. **Circuits** (`docs/circuits/`): building and running circuits, noise and photon loss.
-8. **Sampling** (`docs/sampling/`): frame samplers and decoding with sinter.
+7. **Circuits** (`docs/circuits/`): building and running circuits, noise and sampling.
 
 The C++ sources (`src/core`, `src/circuit`, `src/adaptive`) and the tests
 (`tests/core`, `tests/circuit`, `tests/adaptive`) are split the same way.
