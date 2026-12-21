@@ -122,8 +122,12 @@ are where the heuristic switches to other checks.)
 The middle panel agrees with Fig. 7(i) of the paper, and the same loss calculation
 for plain pentagons with its Fig. 13(b). The left panel does not agree with
 Fig. 7(h), which shows less loss from two layers on (39% instead of 46% for two
-layers at 40% loss). We get close to that figure only by giving the target of each outer
-block the loss rate of a Pauli measurement.
+layers at 40% loss). The difference comes from the authors' code,
+[LTdecode](https://github.com/tomjbell/LTdecode): when it includes Pauli errors,
+`ConcatenatedResult` does not pass on the loss rate of an arbitrary-basis
+measurement, so the target of each outer block gets the lower loss rate of an
+$X$ measurement. Making the same substitution reproduces the curves printed in
+their notebook for all four layers.
 
 ## Limits
 
