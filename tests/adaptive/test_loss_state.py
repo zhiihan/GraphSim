@@ -181,6 +181,36 @@ def test_policy_takes_over_after_other_attempts(basis, method):
                 assert state.terminal()
 
 
+def follow(decoder, state, eta):
+    """The exact success probability of the decoder's policy from a state."""
+    action = decoder.next_action(state)
+    if action is None:
+        return float(state.success())
+    return eta * follow(decoder, state.apply(action, True), eta) + (1 - eta) * follow(
+        decoder, state.apply(action, False), eta
+    )
+
+
+def test_greedy_keeps_a_target_measured_without_asking_it():
+    """Greedy finishes the target that is already measured, whoever chose to measure it."""
+    eta = 0.9
+    cycle = code_of(5, PENTAGON)  # the pentagon code: the input is on the ring
+    for code in [cycle, *random_codes(20, seed=11, max_vertices=6)]:
+        decoder = graphsim.LossDecoder(code, "arbitrary", method="greedy")
+        asked = decoder.initial_state()
+        action = decoder.next_action(asked)
+        if action is None:
+            continue
+        on = asked.apply(action, True)
+        off = decoder.initial_state().apply(action, True)  # the policy wasn't asked
+        assert on.key() == off.key()
+        assert follow(decoder, off, eta) >= follow(decoder, on, eta) - 1e-12
+    decoder = graphsim.LossDecoder(cycle, "arbitrary", method="greedy")
+    state = decoder.initial_state().measure(1, "arbitrary")
+    assert decoder.next_action(state).basis != "arbitrary"
+    assert follow(decoder, state, eta) == pytest.approx(0.972)
+
+
 def test_states_are_values():
     decoder = graphsim.LossDecoder(pentagon(), "Z", method="greedy")
     s0 = decoder.initial_state()

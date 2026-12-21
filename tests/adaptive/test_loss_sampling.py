@@ -117,6 +117,14 @@ def test_loss_sampler_matches_the_exact_value():
         assert_close(1 - stats.errors / stats.shots, exact, stats.shots)
 
 
+@pytest.mark.parametrize("key", ["input", "n", "loss"])
+def test_task_refuses_reserved_metadata(key):
+    """Overriding "input" would make the decoder rebuild another code without a word."""
+    code = code_of(5, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)])
+    with pytest.raises(ValueError, match=f"can't set {key}"):
+        gs.Task(code, 0.2, json_metadata={key: 2})
+
+
 def test_loss_sampler_seed_continues_one_stream():
     task = gs.Task(code_of(6, SIX), 0.35)
     a = gs.Decoder("Y", seed=5).compiled_sampler_for_task(task)

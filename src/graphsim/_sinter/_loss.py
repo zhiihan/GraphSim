@@ -65,7 +65,8 @@ class Task(sinter.Task):
 
     The circuit is :func:`loss_circuit`. The metadata records the input vertex
     (which :class:`Decoder` needs to rebuild the code), ``n`` and, for a
-    uniform loss, ``loss``. Entries of ``json_metadata`` are added to it.
+    uniform loss, ``loss``. Entries of ``json_metadata`` are added to it, and
+    can't replace these.
     """
 
     def __init__(
@@ -82,7 +83,13 @@ class Task(sinter.Task):
         metadata: dict[str, Any] = {"input": int(code.inputs[0]), "n": code.n}
         if isinstance(loss, int | float):
             metadata["loss"] = float(loss)
-        metadata.update(json_metadata or {})
+        extra = dict(json_metadata or {})
+        # Decoder reads "input" back to rebuild the code, so an override would decode another one.
+        if taken := sorted(metadata.keys() & extra.keys()):
+            raise ValueError(
+                f"json_metadata can't set {', '.join(taken)}: the task sets it from the code and the loss."
+            )
+        metadata.update(extra)
         super().__init__(circuit=loss_circuit(code, loss), json_metadata=metadata)
 
 

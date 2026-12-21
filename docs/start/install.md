@@ -7,7 +7,7 @@ pip install graphstatesim
 ```
 
 Then in Python, `import graphsim`. This also installs sinter, Stim and rich,
-which the [sampling](/sampling/index.md) tools use. The `extra` extra adds
+which the [sampling](/circuits/index.md) tools use. The `extra` extra adds
 pymatching, sinter's usual decoder, and matplotlib, for
 [`graphsim.draw`](/states/drawing.md):
 

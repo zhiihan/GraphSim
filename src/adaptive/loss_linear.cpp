@@ -591,7 +591,12 @@ LossDecoder::Next LossDecoder::next_linear_arbitrary(Method m, const Masks &ms, 
                        !(pattern & pauli & ((s.px ^ plan.pattern.x) | (s.pz ^ plan.pattern.z)));
     if (!valid) {
         plan = ArbPlan{};
-        if (current >= 0 && ((s.arb >> current) & 1)) plan = plan_arbitrary(s, size_t(current), kArbitraryOrders);
+        // Finish a target that is already measured, if one still can be. Read it off the state,
+        // not the memory, which is empty after an attempt the policy did not choose.
+        for (uint64_t r = s.arb; r; r &= r - 1) {
+            ArbPlan p = plan_arbitrary(s, size_t(lowest_bit(r)), kArbitraryOrders);
+            if (p.found && (!plan.found || p.score < plan.score)) plan = std::move(p);
+        }
         if (!plan.found) {
             // A new target: one that is not lost, measured, or already tried. On a
             // large code each is scanned with one order, and the best searched with all.

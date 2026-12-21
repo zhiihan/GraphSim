@@ -215,7 +215,7 @@ reference shot, then simulate only how each shot's noise differs from it, at
 about Stim's speed. They give the same distribution as
 {meth}`~graphsim.Circuit.simulate_shot`, but not the same draws, and they keep
 only the record. A seed gives the same samples on every machine and for any
-batch size. [Frame samplers](/sampling/frame-samplers.md) explains how they work and
+batch size. [Frame samplers](/circuits/frame-samplers.md) explains how they work and
 shows them checked against exact simulation and Stim.
 
 ### Sweeping the noise
@@ -268,5 +268,5 @@ only supported instructions, so they run in GraphSim as they are.
 ## Where next
 
 - [Noise and photon loss](/circuits/noise-and-loss.md) adds loss and a photonic fusion.
-- [Frame samplers](/sampling/frame-samplers.md) run a circuit many times, fast.
+- [Frame samplers](/circuits/frame-samplers.md) run a circuit many times, fast.
 - The [supported instructions](/reference/instructions.md) are in the reference.

@@ -9,7 +9,6 @@
 start/index.md
 states/index.md
 circuits/index.md
-sampling/index.md
 ```
 
 ```{toctree}
