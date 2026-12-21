@@ -13,6 +13,10 @@ This is a modified repository of Simon Anders' library GraphSim, using pybind11.
 
 If you find this codebase useful, please cite the original paper [here](https://arxiv.org/abs/quant-ph/0504117).
 
+Try the interactive web simulator, compiled with WebAssembly (experimental): 
+
+[https://zhiihan.github.io/graphsim-wasm/](https://zhiihan.github.io/graphsim-wasm/).
+
 ## Installation
 
 ### PyPI
