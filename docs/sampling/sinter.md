@@ -14,7 +14,7 @@ pip install "graphstatesim[extra]"
 and fusion decoders are at the top level). Importing it loads sinter;
 `import graphsim` alone does not. It has three pieces:
 
-- `Sampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
+- `CircuitSampler(decoder)` is a `sinter.Sampler`. It draws bit-packed
   detection events with {meth}`~graphsim.Circuit.compile_detector_sampler`
   and hands them to the decoder, which sees only the detector error model
   (built by Stim from the same circuit) and the detection events, as with
