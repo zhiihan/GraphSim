@@ -35,7 +35,7 @@ flipped. The samplers keep only the measurement record, or the detection
 events and observable flips.
 
 The rest of the page covers [seeds](#seeds) and [how the samplers work](#how-they-work).
-[Decoding with sinter](/sampling/sinter.md) collects logical error rates, and
+[Decoding with sinter](/circuits/sinter.md) collects logical error rates, and
 [sampler validation and speed](/reference/sampler-validation.md) shows them checked against
 exact simulation and Stim.
 
@@ -102,5 +102,5 @@ the record of `simulate_shot(seed=k)`.
 
 ## Where next
 
-- [Decoding with sinter](/sampling/sinter.md) collects logical error rates.
+- [Decoding with sinter](/circuits/sinter.md) collects logical error rates.
 - [Sampler validation and speed](/reference/sampler-validation.md) shows the samplers checked against exact simulation and Stim.

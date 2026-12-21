@@ -72,7 +72,7 @@ samples on every machine:
 0.1
 ```
 
-See [Frame samplers](/sampling/frame-samplers.md) for seeds, sinter and checks against Stim.
+See [Frame samplers](/circuits/frame-samplers.md) for seeds, sinter and checks against Stim.
 
 ## Build an error-correcting code
 

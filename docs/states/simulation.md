@@ -109,7 +109,7 @@ simulator that keeps the graph, which is what makes drawing a state,
 [comparing states exactly](/states/canonical.md), testing [LC
 equivalence](/states/lc-classes.md) and [loss-tolerant decoding](/loss-decoding/idea.md)
 possible. For sampling a circuit many times, GraphSim's [frame
-samplers](/sampling/frame-samplers.md) work the way Stim's do and run at about
+samplers](/circuits/frame-samplers.md) work the way Stim's do and run at about
 the same speed.
 
 Every circuit GraphSim accepts is also a valid `stim.Circuit`, and the tests run

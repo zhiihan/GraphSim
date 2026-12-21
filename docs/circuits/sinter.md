@@ -125,7 +125,7 @@ This is how a task speeds up the calculation:
   takes millions, and `max_shots` caps it. The shots go where the precision is
   hardest to get.
 - **A task is compiled once.** A worker compiles the task's sampler the first
-  time (one noiseless reference shot, see [how they work](/sampling/frame-samplers.md#how-they-work), and
+  time (one noiseless reference shot, see [how they work](/circuits/frame-samplers.md#how-they-work), and
   the decoder from the detector error model) and reuses it for every batch, so
   many short batches cost no more than a few long ones.
 - **Results add up.** The stats of a task are just shots and errors, so
