@@ -137,6 +137,56 @@ reads a parity from contains an odd number of flipped parities.
 (0.7068, 0.0723)
 ```
 
+## With sinter
+
+{py:class}`graphsim.FusionTask` and {py:func}`graphsim.fusion_decoders` run
+fusion decoding as sinter tasks, so `sinter.collect` or
+{py:func}`graphsim.circuit.collect` can spread the shots over worker processes
+and save the stats. An *error* is a shot without a correct logical fusion, and
+the custom counts split it into `failed` (a parity was not measured) and
+`wrong` (both were, but a flip made one wrong).
+
+The task's circuit prepares both codes and applies `HERALDED_ERASE` for the
+photon loss. The fusion error rates are not circuit noise, so they are in the
+task's metadata.
+
+```python
+>>> task = graphsim.FusionTask(pentagon, p_fail=0.5, p_flip=0.05, loss=0.1)
+>>> samplers = graphsim.fusion_decoders(seed=1)
+>>> list(samplers)
+['graphsim+fusion-greedy']
+>>> stats = samplers["graphsim+fusion-greedy"].compiled_sampler_for_task(task).sample(10_000)
+>>> stats.errors == stats.custom_counts["failed"] + stats.custom_counts["wrong"]
+True
+>>> abs(stats.errors / stats.shots - (1 - 0.6299)) < 0.02
+True
+```
+
+A sweep with sinter, run from a script with a main guard:
+
+% skip: next
+
+```python
+import sinter
+import graphsim
+
+def main():
+    code = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], input=0)
+    stats = sinter.collect(
+        num_workers=4,
+        tasks=[graphsim.FusionTask(code, p_fail=0.5, loss=x) for x in (0.01, 0.05, 0.1)],
+        decoders=["graphsim+fusion-greedy"],
+        custom_decoders=graphsim.fusion_decoders(),
+        max_shots=100_000,
+        max_errors=1_000,
+    )
+    for s in sorted(stats, key=lambda s: s.json_metadata["loss"]):
+        print(s.json_metadata["loss"], s.errors / s.shots, s.custom_counts)
+
+if __name__ == "__main__":
+    main()
+```
+
 ## Reproducing Bell et al. Fig. 9b
 
 `benchmarks/fusion_bell_fig9b.py` fuses two copies of each graph code of their
