@@ -39,12 +39,13 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
                          const std::vector<PauliNoise> &pauli, const std::vector<BasisRates> &rates)
     : code_(code), basis_(basis), logical_(logical), transmission_(transmission), rates_(rates) {
     if (!rates.empty()) {
-        if (!transmission.empty() || !pauli.empty() || basis == "arbitrary" || rates.size() != code.n()) {
-            throw std::invalid_argument("Rates by basis need a Pauli basis, one entry per code qubit, and no other noise.");
+        if (!transmission.empty() || !pauli.empty() || rates.size() != code.n()) {
+            throw std::invalid_argument("Rates by basis need one entry per code qubit, and no other noise.");
         }
         for (const BasisRates &r : rates) {
             transmission_.push_back((r.arrive[0] + r.arrive[1] + r.arrive[2]) / 3);
             for (double f : r.flip) noisy_ = noisy_ || f > 0;
+            for (double f : r.error) noisy_ = noisy_ || (f > 0 && basis == "arbitrary");
         }
     }
     if (method == "enumerate") {
@@ -78,6 +79,9 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
     const size_t n = code.n();
     if (!transmission_.empty()) check_transmission(transmission_);
     set_pauli(pauli);
+    std::vector<PauliRow> gens;
+    for (const std::string &s : code.stabilizers()) gens.push_back(parse_row(s, n));
+    stabilizers_ = gf2::PauliCoset(PauliRow(n), gens, n);
     if (!is_pauli()) {
         if (code.k() != 1) {
             throw std::invalid_argument(
@@ -86,6 +90,8 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         }
         // Every decoder has the coset, for its states and the greedy and optimal policies.
         coset_ = register_group();
+        logical_x_ = gf2::PauliCoset(parse_row(code.logical_x()[0], n), gens, n);
+        logical_z_ = gf2::PauliCoset(parse_row(code.logical_z()[0], n), gens, n);
         if (method_ != Method::Enumerate) {
             if (method_ == Method::Optimal) optimal_arbitrary(ArbState{});
             return;
@@ -103,10 +109,7 @@ LossDecoder::LossDecoder(const GraphCode &code, const std::string &basis, size_t
         base.phase = (base.phase + 1) & 3;
     }
     if (base.phase & 1) throw std::logic_error("The logical Y operator came out anti-Hermitian.");
-    std::vector<PauliRow> gens;
-    for (const std::string &s : code.stabilizers()) gens.push_back(parse_row(s, n));
     coset_ = gf2::PauliCoset(base, gens, n);
-    stabilizers_ = gf2::PauliCoset(PauliRow(n), gens, n);
     if (method_ != Method::Enumerate) {
         if (method_ == Method::Optimal) optimal_pauli(PauliState{});
         return;
@@ -611,6 +614,13 @@ double LossDecoder::completion(uint64_t mask, const Op &letters) const {
         p *= arrival(q, letter_at(letters.x, letters.z, q));
     }
     return p;
+}
+
+double LossDecoder::completion(uint64_t pending, const gf2::Bits &pattern, size_t target) const {
+    if (rates_.empty()) return completion(pending);
+    const uint64_t t = uint64_t(1) << target;
+    const double p = completion(pending & ~t, Op{pattern.x, pattern.z, 0});
+    return pending & t ? p * arrival(target, 'A') : p;
 }
 
 LossDecoder::State LossDecoder::sample(double transmission, uint64_t seed) const {

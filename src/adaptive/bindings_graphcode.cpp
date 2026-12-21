@@ -349,9 +349,24 @@ void bind_graphcode(py::module_ &m) {
             complete; error_probability(results) says how sure it is.
         )doc")
         .def("error_probability", &LossState::error_probability, py::arg("results"), R"doc(
-            Pauli, on success: the probability that logical_outcome(results) is wrong all the same.
+            On success: the probability that logical_outcome(results) is wrong all the same.
 
-            It depends on this shot's results and on the decoder's Pauli noise; 0 without noise.
+            It depends on this shot's results and on the decoder's Pauli noise; 0 without noise. In
+            the arbitrary basis: the probability that the target has some Pauli error on top of
+            target_operators(results), its own noise included.
+        )doc")
+        .def("target_operators", [](const LossState &s, const std::vector<int> &results) {
+            const LossDecoder::Frame f = s.target_frame(results);
+            py::dict out;
+            for (size_t i = 0; i < 3; i++) out[py::str(std::string(1, char('X' + i)))] = f.pauli(i);
+            return out;
+        }, py::arg("results"), R"doc(
+            Arbitrary basis, on success: where the logical Paulis are on the target.
+
+            The strategy teleports the logical qubit onto the qubit strategy().target. The dict maps
+            'X', 'Y' and 'Z' to a signed Pauli on it: {'X': '-Z', ...} says that measuring -Z there
+            measures the logical X. ``results`` are the result bits of circuit()'s measurements, in
+            order, corrected by maximum likelihood with Pauli noise.
         )doc")
         .def("__copy__", [](const LossState &s) { return s; })
         .def("__deepcopy__", [](const LossState &s, const py::dict &) { return s; }, py::arg("memo"))
@@ -441,13 +456,14 @@ void bind_graphcode(py::module_ &m) {
               (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
               reference to measure the other two against.
 
-            `pauli` is the Pauli noise on each code qubit before it is measured, for the bases
-            'X', 'Y' and 'Z': (px, py, pz) for every code qubit, or a list with one per code
-            qubit. An outcome in X is then wrong with probability py + pz, and so on. The
+            `pauli` is the Pauli noise on each code qubit before it is measured: (px, py, pz)
+            for every code qubit, or a list with one per code qubit. An outcome in X is then wrong with probability py + pz, and so on. The
             decoder goes on after a logical operator is measured, to complete checks
             (stabilizers) that reveal flips, and State.logical_outcome corrects the outcome by
             maximum likelihood. 'optimal' then maximizes the chance that the logical outcome is
-            there and right; the other two secure the logical operator first.
+            there and right; the other two secure the logical operator first. In the arbitrary
+            basis the corrected results are the signs in State.target_operators, and an error on the
+            target itself can't be corrected.
         )doc")
         .def("initial_state", [owned](const std::shared_ptr<LossDecoder> &d) { return owned(d, d->initial_state()); },
              "The State before any attempt: nothing measured, nothing lost, round 0.")
@@ -525,10 +541,11 @@ void bind_graphcode(py::module_ &m) {
                  return out;
              }, py::arg("transmission"), py::arg("shots"), py::kw_only(), py::arg("seed") = 0, py::arg("first_shot") = 0,
              R"doc(
-            Monte Carlo with loss and the decoder's Pauli noise, for the bases 'X', 'Y' and 'Z'.
+            Monte Carlo with loss and the decoder's Pauli noise.
 
             Returns a uint8 array with one entry per shot: 0 if the logical outcome is right, 1 if
-            it is lost, 2 if it is there but wrong after correction. The shots are those of
+            it is lost, 2 if it is there but wrong after correction (in the
+            arbitrary basis: any Pauli error is left on the logical qubit). The shots are those of
             sample_shots, which returns False exactly where this returns 1.
         )doc")
         .def_static("shot_seed", &LossDecoder::shot_seed, py::arg("seed"), py::arg("shot"),
@@ -585,7 +602,9 @@ void bind_graphcode(py::module_ &m) {
         .def("fault_probability", [transmissions](const LossDecoder &d, const py::object &t) {
                  return d.fault_probability(transmissions(d, t));
              }, py::arg("transmission") = py::none(), R"doc(
-            Exact probability that a logical X, Y or Z measurement fails: lost, or wrong after correction.
+            Exact probability that the logical measurement fails: lost, or wrong after correction.
+
+            In the arbitrary basis any Pauli error left on the logical qubit is wrong.
 
             Uses the decoder's Pauli noise. Without noise it is 1 - success_probability. It walks
             the decision tree, so it is for small codes; sample_faults estimates it for others.

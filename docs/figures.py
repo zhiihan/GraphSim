@@ -419,28 +419,37 @@ def pauli_error_figure():
     save(fig, "loss-decoding/cube-pauli-errors.png")
 
 
-def concatenated_figure():
-    """The cube code in one to four layers, as in Fig. 7(c) and (d) of Bell et al., and with per-shot messages."""
-    edges = [(a, a ^ (1 << b)) for a in range(8) for b in range(3) if a < a ^ (1 << b)]
-    cube = graphsim.GraphCode.from_edges(edges, 0)
-    codes = [graphsim.ConcatenatedCode([cube] * k) for k in (1, 2, 3, 4)]
+def concatenated_figure(edges, basis, bare, name, max_lam, max_fault, thresholds=()):
+    """A code in one to four layers: loss, errors with average messages, errors with those of a shot.
+
+    ``bare`` times the Pauli error rate is the error rate of a bare qubit.
+    """
+    unit = graphsim.GraphCode.from_edges(edges, 0)
+    codes = [graphsim.ConcatenatedCode([unit] * k) for k in (1, 2, 3, 4)]
     # One hue, light to dark, as the layers add up.
     blues = ["#9cc6f5", "#5a9ee8", "#257de0", "#0f4a8c"]
 
     def decoder(code, loss, lam, messages):
         return graphsim.ConcatenatedDecoder(
-            code, "Z", transmission=1 - loss, pauli=(lam,) * 3, messages=messages
+            code, basis, transmission=1 - loss, pauli=(lam,) * 3, messages=messages
         )
 
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.9))
     loss = np.linspace(0, 0.7, 71)
-    lam = np.linspace(0, 0.07, 71)
-    shot_lam = np.linspace(0.01, 0.07, 13)
+    lam = np.linspace(0, max_lam, 71)
+    shot_lam = np.linspace(0.01, max_lam, round(200 * (max_lam - 0.01)) + 1)
     axes[0].plot(100 * loss, 100 * loss, color=GREY, lw=1.5, ls="--")
     for ax in axes[1:]:
-        ax.plot(100 * lam, 200 * lam, color=GREY, lw=1.5, ls="--", label="a bare qubit")
+        ax.plot(
+            100 * lam,
+            100 * bare * lam,
+            color=GREY,
+            lw=1.5,
+            ls="--",
+            label="a bare qubit",
+        )
     for k, (code, color) in enumerate(zip(codes, blues, strict=True), start=1):
-        name = f"{k} layer{'s' if k > 1 else ''}, {code.n:,} qubits"
+        label = f"{k} layer{'s' if k > 1 else ''}, {code.n:,} qubits"
         lost = [1 - decoder(code, p, 0, "average").success_probability() for p in loss]
         average = [decoder(code, 0, v, "average").fault_probability() for v in lam]
         # Single shots have no exact sum: 95% error bars.
@@ -455,29 +464,35 @@ def concatenated_figure():
         axes[0].plot(100 * loss, 100 * np.array(lost), color=color, lw=2)
         axes[1].plot(100 * lam, 100 * np.array(average), color=color, lw=2)
         axes[2].errorbar(
-            100 * shot_lam, 100 * rate, 100 * bars, color=color, lw=2, label=name
+            100 * shot_lam, 100 * rate, 100 * bars, color=color, lw=2, label=label
         )
     axes[0].set_xlabel("loss of each qubit (%)")
     axes[0].set_ylabel("lost logical outcome (%)")
     axes[0].set_title("Loss only", loc="left", fontsize=10)
     axes[0].set_xlim(0, 70)
     axes[0].set_ylim(0, 100)
-    for ax, title, threshold in (
-        (axes[1], "Errors only, messages='average'", 3.2),
-        (axes[2], "Errors only, messages='shot'", 5.4),
-    ):
+    for ax, messages in zip(axes[1:], ("average", "shot"), strict=True):
+        ax.set_xlabel("Pauli error rate λ (%)")
+        ax.set_ylabel("wrong logical outcome (%)")
+        ax.set_title(f"Errors only, messages='{messages}'", loc="left", fontsize=10)
+        ax.set_xlim(0, 100 * max_lam)
+        ax.set_ylim(0, max_fault)
+    for ax, threshold in zip(axes[1:], thresholds, strict=False):
         ax.axvline(threshold, color=INK, lw=0.8, ls=":")
         ax.annotate(
             f"{threshold}%", (threshold, 40), textcoords="offset points", xytext=(4, 0)
         )
-        ax.set_xlabel("Pauli error rate λ (%)")
-        ax.set_ylabel("wrong logical outcome (%)")
-        ax.set_title(title, loc="left", fontsize=10)
-        ax.set_xlim(0, 7)
-        ax.set_ylim(0, 50)
     axes[2].legend(frameon=False, loc="upper left", fontsize=8)
     fig.tight_layout()
-    save(fig, "loss-decoding/cube-concatenated.png")
+    save(fig, f"loss-decoding/{name}-concatenated.png")
+
+
+def concatenated_figures():
+    """As in Fig. 7(c), (d), (h) and (i) of Bell et al., and with per-shot messages."""
+    cube = [(a, a ^ (1 << b)) for a in range(8) for b in range(3) if a < a ^ (1 << b)]
+    concatenated_figure(cube, "Z", 2, "cube", 0.07, 50, thresholds=(3.2, 5.4))
+    decorated = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (4, 5), (2, 6)]
+    concatenated_figure(decorated, "arbitrary", 3, "decorated-pentagon", 0.06, 70)
 
 
 def methods_figure():
@@ -570,6 +585,6 @@ if __name__ == "__main__":
     encoder_figure()
     loss_figure()
     pauli_error_figure()
-    concatenated_figure()
+    concatenated_figures()
     methods_figure()
     noise_figure()

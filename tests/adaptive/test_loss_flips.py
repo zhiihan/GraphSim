@@ -310,8 +310,6 @@ def test_large_code_decodes():
 
 
 def test_bad_noise(cube):
-    with pytest.raises(ValueError, match="bases 'X', 'Y' and 'Z'"):
-        graphsim.LossDecoder(cube, "arbitrary", pauli=(0.1, 0, 0))
     with pytest.raises(ValueError, match="sum of at most 1"):
         graphsim.LossDecoder(cube, "Z", pauli=(0.5, 0.5, 0.5))
     with pytest.raises(ValueError, match="one \\(px, py, pz\\) per code qubit"):

@@ -15,6 +15,10 @@
 // for this very shot (message passing, Poulin, quant-ph/0606126), which corrects
 // more: a block whose checks disagree is trusted less.
 //
+// In an arbitrary basis the logical qubit is teleported onto a qubit of the
+// outermost block, whose own block teleports it on, down to one physical qubit. What
+// moves up is then the logical Pauli noise that is left, one probability for each of X, Y and Z.
+//
 // GPL-2.0-or-later, like the rest of GraphSim.
 
 #ifndef GRAPHSIM_CONCATENATED_H
@@ -59,11 +63,17 @@ class ConcatenatedDecoder {
         bool success = false;
         int outcome = 0;
         double error = 0;
+        // The arbitrary basis has these in place of an outcome.
+        bool arbitrary = false;
+        size_t target = 0;                         //!< the physical qubit that holds the logical one
+        LossDecoder::Frame frame;                  //!< its Paulis there
+        LossDecoder::PauliNoise noise{0, 0, 0};    //!< the chances of a logical Pauli error; `error` is their sum
     };
-    //! Asked to measure physical qubit i in 'X', 'Y' or 'Z': the outcome bit, or nothing if the qubit is lost.
+    /*! Asked to measure physical qubit i in 'X', 'Y' or 'Z': the outcome bit, or nothing if the qubit is lost.
+    Asked for 'A', only whether it is there matters: the last such qubit may become the target. */
     using Measure = std::function<std::optional<int>(size_t, char)>;
 
-    /*! `basis` is "X", "Y" or "Z". Every physical qubit has the given
+    /*! `basis` is "X", "Y", "Z" or "arbitrary". Every physical qubit has the given
     transmission and Pauli noise. `method` is the LossDecoder method of every block.
     `average_messages` makes blocks pass up their average error rate, as in the
     paper, rather than the probability for this shot. The decision tree of a
@@ -95,6 +105,7 @@ class ConcatenatedDecoder {
         LossDecoder::State state;
         LossDecoder::Next next;
         LossDecoder::Readout readout;  //!< once finished, on success
+        LossDecoder::ArbReadout arb_readout;  //!< the same in the arbitrary basis
         int child[2] = {-1, -1};       //!< after a loss, after an arrival; -1 until first reached
     };
     //! The decoder of one layer's blocks for one basis, with the part of its decision tree seen so far.
@@ -105,14 +116,20 @@ class ConcatenatedDecoder {
     Block make_block(const GraphCode &code, char basis, const Rates &below) const;
     static int add_node(const Block &b, LossDecoder::State state);
     static int step(const Block &b, int node, bool arrived);
-    //! The chance that the logical qubit of a block arrives, and that it is then wrong.
-    static std::pair<double, double> block_rates(const Block &b, const Rates &below);
+    //! What a block does on average: the chance that its logical qubit arrives, and that it is then wrong.
+    struct Average {
+        double arrive = 0, flip = 0;
+        LossDecoder::PauliNoise noise{0, 0, 0};  //!< arbitrary basis: `flip` by the kind of error
+    };
+    static Average block_rates(const Block &b, const Rates &below);
     template <class Physical>
     Reading read(size_t layer, int basis, size_t index, bool signs, const Physical &physical) const;
+    //! A physical qubit that is there, as the target of an arbitrary-basis measurement.
+    Reading there(size_t qubit) const;
     //! Read a block at the decoder's noise, with outcomes relative to the noiseless ones.
     Reading sample_block(size_t layer, int basis, uint64_t &rng) const;
-    //! The mean error probability that such readings pass up.
-    double sampled_flip(size_t layer, int basis) const;
+    //! The mean error probabilities that such readings pass up.
+    Average sampled_rates(size_t layer, int basis) const;
     //! Forget large decision trees, between shots.
     void trim() const;
     const Block &block(size_t layer, int basis) const { return blocks_[layer][size_t(basis)]; }
@@ -122,10 +139,10 @@ class ConcatenatedDecoder {
     double transmission_;
     LossDecoder::PauliNoise pauli_;
     bool average_;
-    int top_;  //!< the basis of the logical measurement: 0 X, 1 Y, 2 Z
-    std::vector<std::array<Block, 3>> blocks_;  //!< by layer and basis; the outermost has only top_
+    int top_;  //!< the basis of the logical measurement: 0 X, 1 Y, 2 Z, 3 arbitrary
+    std::vector<std::array<Block, 4>> blocks_;  //!< by layer and basis; the outermost has only top_, and only that needs the arbitrary basis
     std::vector<Rates> below_;                  //!< the average rates of the qubits of each layer
-    mutable std::optional<std::pair<double, double>> logical_rates_;
+    mutable std::optional<Average> logical_rates_;
 };
 
 } // namespace graphsim

@@ -3,7 +3,8 @@
 Encode every code qubit in another code, and again, and a logical measurement
 fails less and less often, as long as loss and errors are below a threshold.
 {py:class}`graphsim.ConcatenatedCode` holds one graph code per layer, the outermost
-first, and {py:class}`graphsim.ConcatenatedDecoder` measures logical $X$, $Y$ or $Z$.
+first, and {py:class}`graphsim.ConcatenatedDecoder` measures logical $X$, $Y$ or $Z$,
+or the logical qubit in an arbitrary basis.
 This follows Sec. IV B of {cite:t}`bell2023`.
 
 ```python
@@ -90,9 +91,42 @@ $i + 1$:
 graphsim.ConcatenatedDecoder.Result(success=True, outcome=1, error_probability=0.0)
 ```
 
+## The arbitrary basis
+
+With the basis `"arbitrary"` the logical qubit is teleported onto a qubit of the
+outermost block, from there into that qubit's own block, and so on down to one
+physical qubit. Now the function you pass to `decode` can be asked for the basis
+`"arbitrary"`: say whether the qubit is there and leave it unmeasured. The result
+names the physical qubit that holds the logical one, and where its Paulis are:
+
+```python
+>>> register = circuit.simulate_shot(seed=0).register  # |1> again
+>>> def measure(i, basis):
+...     return 0 if basis == "arbitrary" else register.measure(i + 1, basis)
+>>> arbitrary = graphsim.ConcatenatedDecoder(small, "arbitrary", transmission=0.9)
+>>> result = arbitrary.decode(measure)
+>>> sign, letter = result.target_operators["Z"]
+>>> register.measure(result.target + 1, letter) ^ (sign == "-")  # the logical Z
+1
+```
+
+What moves up a layer is the chance of each logical Pauli error that is left.
+
+![Logical failure in the arbitrary basis against loss and against the Pauli error rate, for one to four layers of the decorated pentagon](/images/loss-decoding/decorated-pentagon-concatenated.png)
+
+More layers suppress loss but not errors, since nothing protects the last physical
+qubit: every curve starts along the bare qubit's $3\lambda$. With messages of single
+shots four layers stay much closer to that line. (The small kinks in the middle panel
+are where the heuristic switches to other checks.)
+
+The middle panel agrees with Fig. 7(i) of the paper, and the same loss calculation
+for plain pentagons with its Fig. 13(b). The left panel does not agree with
+Fig. 7(h), which shows less loss from two layers on (39% instead of 46% for two
+layers at 40% loss). We get close to that figure only by giving the target of each outer
+block the loss rate of a Pauli measurement.
+
 ## Limits
 
-- The bases are $X$, $Y$ and $Z$; there is no arbitrary basis yet.
 - Every physical qubit has the same noise.
 - A block that fails in one basis counts as lost in all of them, as in the paper,
   even if another logical Pauli could still be measured.

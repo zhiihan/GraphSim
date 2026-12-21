@@ -153,7 +153,7 @@ const LossDecoder::OptNode &LossDecoder::optimal_pauli(const PauliState &s) cons
     } else if (success || pauli_solution(s, false)) {
         // With Pauli noise a success is worth the chance that its outcome is right, and
         // measuring more must beat stopping there.
-        double best_p = success ? correct_probability(s) : -1, best_e = 0;
+        double best_p = success ? correct_probability(Masks{s.lost, 0, s.mx, s.mz}) : -1, best_e = 0;
         for (size_t q = 0; q < code_.n(); q++) {
             const uint64_t bit = uint64_t(1) << q;
             if ((s.lost | s.measured) & bit) continue;
@@ -379,7 +379,7 @@ LossDecoder::ArbPlan LossDecoder::plan_arbitrary_uncached(const ArbState &s, siz
                 const Bits pattern = {k1.x | k2.x, k1.z | k2.z};
                 const uint64_t support = pattern.x | pattern.z;
                 const uint64_t pending = (support & free) | ((s.arb & tbit) ? 0 : tbit);
-                const std::vector<double> score = {transmission_.empty() ? 0.0 : -completion(pending),
+                const std::vector<double> score = {transmission_.empty() ? 0.0 : -completion(pending, pattern, t),
                                                    double(popcount64(pending)), double(popcount64(support)),
                                                    double(popcount64(pattern.x)), double(t)};
                 if (!best.found || score < best.score) {
@@ -402,16 +402,17 @@ const LossDecoder::OptNode &LossDecoder::optimal_arbitrary(const ArbState &s) co
     auto it = optimal_.find(key);
     if (it != optimal_.end()) return it->second;
     OptNode node;
-    if (arb_success(s)) {
+    const bool success = bool(arb_success(s));
+    if (success && !noisy_) {
         node.p = 1;
-    } else if (arb_maybe_feasible(s)) {
-        double best_p = -1, best_e = 0;
+    } else if (success || arb_maybe_feasible(s)) {
+        // As in optimal_pauli.
+        double best_p = success ? correct_probability(Masks{s.lost, s.arb, s.px, s.pz}) : -1, best_e = 0;
         for (size_t q = 0; q < code_.n(); q++) {
             const uint64_t bit = uint64_t(1) << q;
             if ((s.lost | s.arb | s.px | s.pz) & bit) continue;
-            const double eta = transmission_[q];
             double pl = 0, el = 0;
-            if (eta < 1) {
+            if (arrival(q, 'X') < 1 || arrival(q, 'Y') < 1 || arrival(q, 'Z') < 1 || arrival(q, 'A') < 1) {
                 ArbState l = s;
                 l.lost |= bit;
                 const OptNode &nl = optimal_arbitrary(l);
@@ -419,6 +420,7 @@ const LossDecoder::OptNode &LossDecoder::optimal_arbitrary(const ArbState &s) co
                 el = nl.e;
             }
             for (char b : {'X', 'Y', 'Z', 'A'}) {
+                const double eta = arrival(q, b);
                 double pm = 0, em = 0;
                 if (eta > 0) {
                     ArbState m = s;
@@ -465,6 +467,13 @@ LossDecoder::Next LossDecoder::next_linear_arbitrary(Method m, const Masks &ms, 
     const ArbState s = ms.arbitrary();
     Next next;
     if (const std::optional<ArbPlan> done = arb_success(s)) {
+        // With Pauli noise the optimal policy may go on, to complete checks.
+        const OptNode *node = noisy_ && m == Method::Optimal ? &optimal_arbitrary(s) : nullptr;
+        if (node && node->qubit >= 0) {
+            next.qubit = node->qubit;
+            next.basis = node->basis;
+            return next;
+        }
         next.finished = true;
         next.success = true;
         next.strategy = export_plan(*done);

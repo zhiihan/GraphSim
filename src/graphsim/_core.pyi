@@ -815,9 +815,11 @@ class LossDecoder:
             """
         def error_probability(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> float:
             """
-                        Pauli, on success: the probability that logical_outcome(results) is wrong all the same.
+                        On success: the probability that logical_outcome(results) is wrong all the same.
             
-                        It depends on this shot's results and on the decoder's Pauli noise; 0 without noise.
+                        It depends on this shot's results and on the decoder's Pauli noise; 0 without noise. In
+                        the arbitrary basis: the probability that the target has some Pauli error on top of
+                        target_operators(results), its own noise included.
             """
         def key(self) -> tuple[int, int, int, int]:
             """
@@ -877,6 +879,15 @@ class LossDecoder:
         def strategy(self) -> LossDecoder.Strategy | None:
             """
             Arbitrary basis, on success: a complete Strategy; else None.
+            """
+        def target_operators(self, results: collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex]) -> dict:
+            """
+                        Arbitrary basis, on success: where the logical Paulis are on the target.
+            
+                        The strategy teleports the logical qubit onto the qubit strategy().target. The dict maps
+                        'X', 'Y' and 'Z' to a signed Pauli on it: {'X': '-Z', ...} says that measuring -Z there
+                        measures the logical X. ``results`` are the result bits of circuit()'s measurements, in
+                        order, corrected by maximum likelihood with Pauli noise.
             """
         @property
         def history(self) -> list:
@@ -956,13 +967,14 @@ class LossDecoder:
                       (6^n for the arbitrary basis), so it takes at most 8 code qubits. It is the
                       reference to measure the other two against.
         
-                    `pauli` is the Pauli noise on each code qubit before it is measured, for the bases
-                    'X', 'Y' and 'Z': (px, py, pz) for every code qubit, or a list with one per code
-                    qubit. An outcome in X is then wrong with probability py + pz, and so on. The
+                    `pauli` is the Pauli noise on each code qubit before it is measured: (px, py, pz)
+                    for every code qubit, or a list with one per code qubit. An outcome in X is then wrong with probability py + pz, and so on. The
                     decoder goes on after a logical operator is measured, to complete checks
                     (stabilizers) that reveal flips, and State.logical_outcome corrects the outcome by
                     maximum likelihood. 'optimal' then maximizes the chance that the logical outcome is
-                    there and right; the other two secure the logical operator first.
+                    there and right; the other two secure the logical operator first. In the arbitrary
+                    basis the corrected results are the signs in State.target_operators, and an error on the
+                    target itself can't be corrected.
         """
     def __repr__(self) -> str:
         ...
@@ -988,7 +1000,9 @@ class LossDecoder:
         """
     def fault_probability(self, transmission: typing.Any = None) -> float:
         """
-                    Exact probability that a logical X, Y or Z measurement fails: lost, or wrong after correction.
+                    Exact probability that the logical measurement fails: lost, or wrong after correction.
+        
+                    In the arbitrary basis any Pauli error left on the logical qubit is wrong.
         
                     Uses the decoder's Pauli noise. Without noise it is 1 - success_probability. It walks
                     the decision tree, so it is for small codes; sample_faults estimates it for others.
@@ -1050,10 +1064,11 @@ class LossDecoder:
         """
     def sample_faults(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.uint8]:
         """
-                    Monte Carlo with loss and the decoder's Pauli noise, for the bases 'X', 'Y' and 'Z'.
+                    Monte Carlo with loss and the decoder's Pauli noise.
         
                     Returns a uint8 array with one entry per shot: 0 if the logical outcome is right, 1 if
-                    it is lost, 2 if it is there but wrong after correction. The shots are those of
+                    it is lost, 2 if it is there but wrong after correction (in the
+                    arbitrary basis: any Pauli error is left on the logical qubit). The shots are those of
                     sample_shots, which returns False exactly where this returns 1.
         """
     def sample_shots(self, transmission: typing.Any, shots: typing.SupportsInt | typing.SupportsIndex, *, seed: typing.SupportsInt | typing.SupportsIndex = 0, first_shot: typing.SupportsInt | typing.SupportsIndex = 0) -> numpy.typing.NDArray[numpy.bool]:
@@ -1174,22 +1189,35 @@ class ConcatenatedDecoder:
         @property
         def error_probability(self) -> float | None:
             """
-            The probability that the outcome is wrong all the same, or None if it is lost. It is
+            The probability that the outcome is wrong all the same (arbitrary basis: that the target
+            has a Pauli error on top of target_operators), or None if it is lost. It is
             computed from the messages, so it is exact for messages='shot' only.
             """
         @property
         def outcome(self) -> int | None:
             """
-            The corrected logical outcome as a bit (0 for +1), or None if it is lost.
+            The corrected logical outcome as a bit (0 for +1), or None if it is lost or the basis is
+            arbitrary.
             """
         @property
         def success(self) -> bool:
             """
             Whether the logical qubit was measured (False: it is lost).
             """
+        @property
+        def target(self) -> int | None:
+            """
+            Arbitrary basis: the physical qubit that the logical one was teleported onto, else None.
+            """
+        @property
+        def target_operators(self) -> typing.Any:
+            """
+            Arbitrary basis: where the logical Paulis are on the target, as in
+            LossDecoder.State.target_operators, else None.
+            """
     def __init__(self, code: ConcatenatedCode, basis: str, *, transmission: typing.SupportsFloat | typing.SupportsIndex = 1.0, pauli: typing.Annotated[collections.abc.Sequence[typing.SupportsFloat | typing.SupportsIndex], "FixedSize(3)"] | None = None, method: str = 'greedy', messages: str = 'shot') -> None:
         """
-                    A decoder for the logical ``basis``, 'X', 'Y' or 'Z'.
+                    A decoder for the logical ``basis``, 'X', 'Y', 'Z' or 'arbitrary'.
         
                     ``transmission`` and ``pauli``, (px, py, pz) or None, are the noise on every physical
                     qubit, as in LossDecoder. ``method`` is the LossDecoder method of every block. The
@@ -1203,7 +1231,8 @@ class ConcatenatedDecoder:
                     Decode once. ``measure(i, basis)`` is called for each physical qubit the decoder wants.
         
                     It returns the outcome bit (0 for +1) of measuring physical qubit i in 'X', 'Y' or 'Z',
-                    or None if the qubit is lost. In the flattened code, qubit i is vertex i + 1.
+                    or None if the qubit is lost. For a decoder of the arbitrary basis, the basis can be
+                    'arbitrary': return anything but None if the qubit is there, and leave it unmeasured. In the flattened code, qubit i is vertex i + 1.
         """
     def fault_probability(self) -> float:
         """
