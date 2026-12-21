@@ -199,7 +199,7 @@ def test_flips():
     for v in [2, 3, 4]:
         s1 = s1.fuse(v, v, "XX/ZZ", "Z", outcome="success")
     assert s1.success()
-    xx, zz = s1.logical_operators()
+    xx, _ = s1.logical_operators()
     # The XX read uses the flipped XX parity when its restriction to the pair is XX or YY (= -XX ZZ).
     uses_flipped_xx = xx[1] in "XY"
     assert s1.logical_error() == uses_flipped_xx
