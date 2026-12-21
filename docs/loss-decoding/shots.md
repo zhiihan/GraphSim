@@ -61,3 +61,7 @@ decoding the input vertex is in an eigenstate of $Z$ for logical $X$, $X$ for
 logical $Z$ and $Y$ for logical $Y$, with the eigenvalue that `logical_outcome`
 read off the outcomes. This catches wrong operators and wrong signs, which the
 success probability alone would not.
+
+## Where next
+
+- [Correcting Pauli errors](/loss-decoding/pauli-errors.md) handles wrong outcomes as well as lost ones.

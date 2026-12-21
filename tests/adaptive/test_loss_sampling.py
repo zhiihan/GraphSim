@@ -192,7 +192,7 @@ def test_loss_sampler_errors():
     with pytest.raises(ValueError, match="one loss per code qubit"):
         gs.loss_circuit(code, [0.1, 0.2])
     noisy = gs.loss_circuit(code, 0.1)
-    noisy.append("DEPOLARIZE1", [1], 0.01)
+    noisy.append("DEPOLARIZE2", [1, 2], 0.01)
     task = sinter.Task(circuit=noisy, json_metadata={"input": 0})
     with pytest.raises(ValueError, match="only apply HERALDED_ERASE"):
         sampler("Z").compiled_sampler_for_task(task)
