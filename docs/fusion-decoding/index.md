@@ -1,0 +1,148 @@
+# Logical fusion
+
+Fuse the logical qubits of two graph codes, a logical Bell measurement, from
+probabilistic physical fusions between their code qubits, when photons can be
+lost. {py:class}`~graphsim.FusionDecoder` decides which pairs to fuse, in which
+basis, and which single qubits to measure, from what has happened so far. It
+follows Section V of Bell, Pettersson and Paesani, PRX Quantum 4, 020328 (2023),
+and reproduces their Fig. 9b.
+
+## Fusions and their outcomes
+
+A physical fusion of qubit `a` of code A with qubit `b` of code B measures two
+parities, P_a P_b and Q_a Q_b. With a local Clifford on each side before the
+fusion, (P_a, Q_a) and (P_b, Q_b) can be any ordered pair of different Paulis,
+so there are 36 bases, named `"PaPb/QaQb"`:
+
+```python
+>>> import graphsim
+>>> len(graphsim.FusionBasis.all())
+36
+>>> b = graphsim.FusionBasis("XZ/ZX")  # measures X_a Z_b and Z_a X_b
+>>> b.partner("X"), b.partner("Y")
+('Z', 'Y')
+```
+
+Each attempt whose photons both arrive
+
+- succeeds and reads both parities,
+- fails (probability `p_fail`) and reads, on each qubit separately, the
+  failure basis chosen before the attempt: P_a and P_b (`'P'`) or Q_a and Q_b
+  (`'Q'`); the other parity is lost,
+- is erased (`p_erase`): nothing is learned,
+- or flips (`p_flip`): both parities are read, but the one the failure basis
+  does not read is wrong. Failure in Z (reading Z_a and Z_b) leaves only XX
+  able to flip, failure in X only ZZ.
+
+If either photon is lost, both qubits are gone. A single-qubit measurement
+either succeeds or finds its qubit lost.
+
+## When the logical fusion has succeeded
+
+The logical parity X_a X_b (or Z_a Z_b) is known once the parity times some
+stabilizer of the two codes is a product of what was measured. On a qubit
+measured in P that operator must be I or P, on a lost or untouched qubit I, and
+on a fused pair it must lie in span{P_a P_b, Q_a Q_b}. Each condition is one or
+two linear equations over GF(2) on the coefficients of the stabilizer, so the
+question is a Gaussian elimination, as for {doc}`loss decoding
+<../loss-decoding/methods>`. The logical fusion succeeds when both parities are
+known.
+
+## Stepping a decoding
+
+A {py:class}`FusionDecoder.State <graphsim.FusionDecoder.State>` holds what has
+happened. {py:obj}`next_action <graphsim.FusionDecoder.next_action>` says what
+the decoder does next, and `apply` (or `fuse` and `measure`) gives the state
+after an outcome. Qubits are named by vertex: a fusion takes a vertex of code A
+and one of code B, a measurement a block (`'A'` or `'B'`) and a vertex.
+
+```python
+>>> pentagon = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], 0)
+>>> dec = graphsim.FusionDecoder(pentagon, p_fail=0.5, method="bell_fixed_pair")
+>>> s = dec.initial_state()
+>>> dec.next_action(s)
+fuse(1, 1, XX/ZZ, failure XX)
+>>> s = s.apply(dec.next_action(s), "fail")
+>>> dec.next_action(s)
+fuse(2, 2, XX/ZZ, failure XX)
+>>> s = s.apply(dec.next_action(s), "success")
+>>> while (a := dec.next_action(s)) is not None:
+...     s = s.apply(a, True)  # every measurement finds its qubit
+...
+>>> s.success()
+True
+>>> s.logical_operators()  # over the code qubits of A, then of B
+('+XZIIXZII', '+IYYIIYYI')
+>>> print(s.circuit())
+MX 1 6
+MPP X2*X7 Z2*Z7
+MY 3 8
+```
+
+The circuit is valid Stim: a successful fusion is an `MPP` of its two parities,
+a failed one a single-qubit measurement on each side. Code B's vertex `v` is
+qubit `offset_b + v`, by default after code A's vertices.
+{py:obj}`logical_outcomes(results) <graphsim.FusionDecoder.State.logical_outcomes>`
+turns the measurement results into the two logical parities, signs included.
+{py:obj}`actions() <graphsim.FusionDecoder.State.actions>` lists every legal
+action, one per distinct pairing and failure for each pair of untouched qubits.
+
+## Methods
+
+- `"bell_fixed_pair"` is Bell et al.'s adaptive fusion: only qubit i of A is fused
+  with qubit i of B (or the given `pairs`), in XX/ZZ, with failure in X, Y or Z.
+  It looks for the cheapest way to finish, one more fusion plus single-qubit
+  measurements, fuses first and measures the rest, and plans again after every
+  loss or failure.
+- `"greedy"` searches every pair and every allowed basis, and ranks plans by the
+  probability that they complete at the decoder's `transmission`.
+- `"transversal"` is Bell et al.'s non-adaptive fusion: every pair is fused, with
+  the failure basis of each chosen in advance to maximize the success
+  probability at `transmission`.
+- `"optimal"` is the best adaptive policy, by dynamic programming over the states
+  of the decoding. It is exponential, so it takes at most 8 code qubits in the
+  two codes together; restrict `bases` to keep it fast.
+
+`bases` restricts the fusion bases (default: all 36 for greedy and optimal,
+`["XX/ZZ", "YY/XX"]` for the other two, which lets a failure read X, Y or Z on
+both qubits).
+
+```python
+>>> dec.success_probability(0.9)  # exact, by walking the decision tree
+0.69984136...
+>>> t = graphsim.FusionDecoder(pentagon, p_fail=0.5, method="transversal", transmission=0.9)
+>>> round(t.success_probability(0.9), 4)
+0.555
+```
+
+For the pentagon, `bell_fixed_pair`, `greedy` and `optimal` all reach the same
+success probability.
+
+## Flips and Monte Carlo
+
+The decoders plan for losses. A flip does not change which parities are known,
+only whether their values are right: a decoding is wrong when the operator it
+reads a parity from contains an odd number of flipped parities.
+{py:obj}`probabilities <graphsim.FusionDecoder.probabilities>` gives both, and
+{py:obj}`sample_shots <graphsim.FusionDecoder.sample_shots>` returns 0 (failed),
+1 (succeeded) or 2 (succeeded, but wrong) per shot, reproducibly from the seed:
+
+```python
+>>> g = graphsim.FusionDecoder(pentagon, p_fail=0.5, p_flip=0.05, method="greedy", transmission=0.9)
+>>> {k: round(v, 4) for k, v in g.probabilities(0.9).items()}
+{'success': 0.6998, 'correct': 0.6299, 'xx': 0.7066, 'zz': 0.7383}
+>>> shots = g.sample_shots(0.9, 10000, seed=1)
+>>> float((shots > 0).mean()), float((shots == 2).mean())
+(0.7068, 0.0723)
+```
+
+## Reproducing Bell et al. Fig. 9b
+
+`benchmarks/fusion_bell_fig9b.py` fuses two copies of each graph code of their
+Fig. 5(d) (n = 4 to 9 code qubits) with 50% fusions, where a fusion needs both
+photons. Solid lines are `bell_fixed_pair`, dashed lines `transversal`
+(re-optimized at every loss rate), and the dotted line is the best boosted fusion.
+The adaptive curves agree with the published figure to within 0.02 at every
+point checked (0.836 against their 0.84 for n = 9 at 10% loss).
+
+![Logical fusion success probability against physical loss, for n = 4 to 9](../images/fusion-decoding/fusion_fig9b.png)
