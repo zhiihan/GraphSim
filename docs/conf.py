@@ -58,9 +58,14 @@ bibtex_default_style = "plain"
 source_suffix = [".rst", ".md"]
 exclude_patterns = [
     "_build",
-    # Logical fusion is hidden: the page stays in the repository but is not built.
-    # To show it, also list it in index.md and the API in api/graphsim.rst.
+    # Logical fusion and loss decoding are hidden: the pages stay in the repository but are
+    # not built. To show them, also list them in index.md, javascript/index.md and
+    # reference/index.md, their API in api/graphsim.rst, and look for "<!-- hidden".
     "fusion-decoding",
+    "loss-decoding",
+    "loss-sampling",
+    "javascript/loss-decoder.md",
+    "reference/loss-decoder-notes.md",
     "**.ipynb_checkpoints",
     "Thumbs.db",
     ".DS_Store",

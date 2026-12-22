@@ -10,8 +10,8 @@ The `extra` extra adds pymatching, sinter's usual decoder (and matplotlib, for `
 pip install "graphstatesim[extra]"
 ```
 
-`graphsim.circuit` is the Stim-style QEC side of GraphSim (the adaptive
-loss <!-- hidden: and fusion -->decoders are at the top level). Importing it loads sinter;
+`graphsim.circuit` is the Stim-style QEC side of GraphSim<!-- hidden:  (the adaptive
+loss and fusion decoders are at the top level) -->. Importing it loads sinter;
 `import graphsim` alone does not. It has three pieces:
 
 - `SinterAdapter(decoder)` is a `sinter.Sampler`. It draws bit-packed

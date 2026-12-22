@@ -6,8 +6,10 @@ $n$ are the *code qubits*. This is the construction of
 {cite:t}`schlingemann2001`: a graph with
 input vertices defines an $[[n, k, d]]$ code.
 
-To measure a logical qubit when photons can be lost, continue with
-[Loss-tolerant decoding](/loss-decoding/idea.md). How the code is read off the register,
+<!-- hidden: To measure a logical qubit when photons can be lost, continue with
+[Loss-tolerant decoding](/loss-decoding/idea.md). -->
+
+How the code is read off the register,
 how the distance is found and how the encoder is built are explained at the end.
 
 ## Build a register and choose the inputs
@@ -165,9 +167,11 @@ None
 None
 ```
 
-This is the *code* distance, the same for every logical operator. How many lost qubits a
+This is the *code* distance, the same for every logical operator.
+
+<!-- hidden: How many lost qubits a
 *measurement* of one logical qubit tolerates is a different number, the loss distance:
-see [Code distance and loss distance](/loss-decoding/step-by-step.md#code-distance-and-loss-distance).
+see [Code distance and loss distance](/loss-decoding/step-by-step.md#code-distance-and-loss-distance). -->
 
 The distance is exact ([How the distance is found](/reference/code-internals.md#how-the-distance-is-found) says how).
 It is fast for codes up to a few dozen qubits, and for larger codes when the
@@ -263,6 +267,5 @@ tests check this in both Stim and GraphSim by encoding halves of Bell pairs.
 
 ## Where next
 
-- [Loading a code you already have](/codes/loading-codes.md), such as the Steane code.
-- [Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons can be lost.
+- [Loading a code you already have](/codes/loading-codes.md), such as the Steane code. <!-- hidden: [Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons can be lost. -->
 - [Graph code internals](/reference/code-internals.md) says how the code is read off and how the distance is found.

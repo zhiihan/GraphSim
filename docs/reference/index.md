@@ -9,7 +9,6 @@ instructions.md
 local-cliffords.md
 canonical-forms.md
 code-internals.md
-loss-decoder-notes.md
 sampler-validation.md
 settings.md
 background.md

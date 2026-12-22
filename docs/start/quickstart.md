@@ -89,6 +89,7 @@ $[[5, 1, 3]]$ code:
 ['+XIXZZ', '+ZIZYY', '+IXZZX', '+IZYYZ']
 ```
 
-[Graph codes](/codes/graph-codes.md) shows how to read, encode and load codes, and
-[Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons
-can be lost.
+[Graph codes](/codes/graph-codes.md) shows how to read, encode and load codes.
+
+<!-- hidden: [Loss-tolerant decoding](/loss-decoding/idea.md) measures a logical qubit when photons
+can be lost. -->

@@ -1,7 +1,7 @@
 # Noise and photon loss
 
 GraphSim models a lost photon as an erasure, and a circuit can carry the loss of
-each qubit, which the [loss decoder](/loss-decoding/idea.md) then works with.
+each qubit<!-- hidden: , which the [loss decoder](/loss-decoding/idea.md) then works with -->.
 This page adds loss to a circuit, shows how a decoder sees it, and builds a
 photonic fusion with the usual noise.
 
@@ -64,8 +64,8 @@ The per-fusion loss rate $1 - (1-\ell_1)(1-\ell_2)$ then follows on its own.
 {py:obj}`transmission() <graphsim.Circuit.transmission>` gives the probability
 that each qubit is still there at the end: the product of $1 - p$ over its
 erasures since its last reset, following `SWAP`s. {py:obj}`lost <graphsim.ShotResult.lost>`
-says which qubits a shot actually lost. Together they feed
-{py:class}`~graphsim.LossDecoder` (see {ref}`loss-shots`):
+says which qubits a shot actually lost<!-- hidden: . Together they feed
+{py:class}`~graphsim.LossDecoder` (see {ref}`loss-shots`) -->:
 
 ```python
 >>> lossy = graphsim.Circuit("HERALDED_ERASE(0.1) 0 1\nHERALDED_ERASE(0.5) 1\nSWAP 1 2")

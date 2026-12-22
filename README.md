@@ -155,12 +155,14 @@ $X$ and fixes the outcomes with classical feedback (`CZ rec[-1] 3`). The
 WebAssembly module has the same class, with `n()`, `k()`, `inputs()` and
 `qubits()` as methods. See the documentation for how it works.
 
+<!-- hidden:
 `graphsim.LossDecoder(code, basis)` measures a logical qubit under photon loss, in C++:
 `basis` is `"X"`, `"Y"` or `"Z"` for a logical Pauli, or `"arbitrary"` for any basis of a one-qubit code.
 It chooses the next code qubit to measure from which earlier ones were lost, and
 `success_probability(eta)` is exact. The pentagon code breaks even at 38% loss for a Pauli and
 23% for an arbitrary basis, as in Bell, Pettersson and Paesani,
 [PRX Quantum 4, 020328](https://doi.org/10.1103/PRXQuantum.4.020328).
+-->
 
 ### Same results on every platform
 
@@ -213,15 +215,19 @@ Core:
 1. **Start here** (`docs/start/`): install and a five-minute quickstart.
 2. **States** (`docs/states/`): `graphsim.GraphRegister`, `graphsim.draw`, how GraphSim simulates, canonical forms and LC classes.
 
-Adaptive decoding for photonics (top level of `graphsim`):
+Graph codes (top level of `graphsim`):
 
 3. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
+
+<!-- hidden:
 4. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder`, its methods, correcting Pauli errors, and concatenated codes (`graphsim.ConcatenatedDecoder`).
-5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling. <!-- hidden: 6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`. -->
+5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
+6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`.
+-->
 
 Circuits and QEC, Stim and sinter style (`graphsim.circuit`):
 
-6. **Circuits** (`docs/circuits/`): building and running circuits, noise and sampling.
+4. **Circuits** (`docs/circuits/`): building and running circuits, noise and sampling.
 
 The C++ sources (`src/core`, `src/circuit`, `src/adaptive`) and the tests
 (`tests/core`, `tests/circuit`, `tests/adaptive`) are split the same way.

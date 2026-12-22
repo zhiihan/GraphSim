@@ -99,6 +99,7 @@ operators), so after the sequence the graphs agree and
 {py:obj}`lc_operation() <graphsim.GraphRegister.lc_operation>` gives the local
 Cliffords that are left.
 
+<!-- hidden:
 ## Why it matters
 
 Properties of a state that come from its entanglement are the same across a
@@ -108,6 +109,7 @@ measurement policy, does not change under local complementation. A heuristic
 decoder's tie-breaks are not so invariant, so two LC-equivalent codes can get
 different heuristic results; the `"optimal"` method of
 [Choosing a method](/loss-decoding/methods.md) is the one that sees the class.
+-->
 
 ## How the test works
 
