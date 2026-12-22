@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.metadata
 from typing import Any
 
+from docutils import nodes
+
 project = "graphstatesim"
 author = "Zhihua Han"
 version = release = importlib.metadata.version("graphstatesim")
@@ -56,6 +58,9 @@ bibtex_default_style = "plain"
 source_suffix = [".rst", ".md"]
 exclude_patterns = [
     "_build",
+    # Logical fusion is hidden: the page stays in the repository but is not built.
+    # To show it, also list it in index.md and the API in api/graphsim.rst.
+    "fusion-decoding",
     "**.ipynb_checkpoints",
     "Thumbs.db",
     ".DS_Store",
@@ -66,6 +71,9 @@ exclude_patterns = [
 autoclass_content = "both"
 
 autodoc_member_order = "bysource"
+
+# The page sources would show the hidden text (see _remove_hidden).
+html_copy_source = False
 
 html_theme = "furo"
 html_title = "GraphStateSim"
@@ -132,5 +140,20 @@ def _resolve_core_reference(app, env, node, contnode):
     )
 
 
+def _remove_hidden(app, doctree):
+    """Leave ``<!-- hidden: ... -->`` comments out of the built pages.
+
+    MyST would otherwise copy them into the HTML source. To show the text again, remove the
+    comment marks around it.
+    """
+    for node in list(doctree.findall()):
+        if (
+            isinstance(node, (nodes.raw, nodes.comment))
+            and "<!-- hidden" in node.astext()
+        ):
+            node.parent.remove(node)
+
+
 def setup(app):
+    app.connect("doctree-read", _remove_hidden)
     app.connect("missing-reference", _resolve_core_reference)

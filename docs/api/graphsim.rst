@@ -3,6 +3,7 @@ graphsim package
 
 .. automodule:: graphsim
    :members:
+   :exclude-members: FusionBasis, FusionDecoder, FusionTask, fusion_decoders
    :show-inheritance:
    :undoc-members:
 

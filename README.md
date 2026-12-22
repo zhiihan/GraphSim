@@ -217,12 +217,11 @@ Adaptive decoding for photonics (top level of `graphsim`):
 
 3. **Codes** (`docs/codes/`): `graphsim.GraphCode` and loading existing codes.
 4. **Loss-tolerant decoding** (`docs/loss-decoding/`): `graphsim.LossDecoder`, its methods, correcting Pauli errors, and concatenated codes (`graphsim.ConcatenatedDecoder`).
-5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling.
-6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`.
+5. **Sampling loss decoding** (`docs/loss-sampling/`): estimating success by sampling. <!-- hidden: 6. **Fusion decoding** (`docs/fusion-decoding/`): `graphsim.FusionDecoder`. -->
 
 Circuits and QEC, Stim and sinter style (`graphsim.circuit`):
 
-7. **Circuits** (`docs/circuits/`): building and running circuits, noise and sampling.
+6. **Circuits** (`docs/circuits/`): building and running circuits, noise and sampling.
 
 The C++ sources (`src/core`, `src/circuit`, `src/adaptive`) and the tests
 (`tests/core`, `tests/circuit`, `tests/adaptive`) are split the same way.
