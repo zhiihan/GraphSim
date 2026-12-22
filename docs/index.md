@@ -16,9 +16,6 @@ circuits/index.md
 :hidden:
 
 codes/index.md
-loss-decoding/index.md
-loss-sampling/index.md
-fusion-decoding/index.md
 ```
 
 ```{toctree}

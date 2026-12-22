@@ -106,9 +106,8 @@ ahead:
 (The picture is drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
 returning the final register.) So GraphSim is not a faster Stim. It is the
 simulator that keeps the graph, which is what makes drawing a state,
-[comparing states exactly](/states/canonical.md), testing [LC
-equivalence](/states/lc-classes.md) and [loss-tolerant decoding](/loss-decoding/idea.md)
-possible. For sampling a circuit many times, GraphSim's [frame
+[comparing states exactly](/states/canonical.md) and testing [LC
+equivalence](/states/lc-classes.md) <!-- hidden: and [loss-tolerant decoding](/loss-decoding/idea.md) -->possible. For sampling a circuit many times, GraphSim's [frame
 samplers](/circuits/frame-samplers.md) work the way Stim's do and run at about
 the same speed.
 
