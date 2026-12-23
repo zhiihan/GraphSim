@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 #include <unordered_map>
@@ -227,6 +228,8 @@ struct FusionModel {
     GraphCode code_a, code_b;
     size_t na = 0, nb = 0, N = 0;
     double p_fail = 0, p_erase = 0, p_flip = 0, flip_weight = 0;
+    int boost = 0;
+    std::optional<double> ancilla_eta;  // per ancilla photon; nothing: that of the fused photons
     std::vector<double> eta;  // planning transmission, N entries
     std::vector<double> eta_given;
     std::string method_name;
@@ -255,6 +258,21 @@ struct FusionModel {
         const uint64_t a = (uint64_t(1) << na) - 1;
         return block ? all() & ~a : a;
     }
+
+    // ----- Boosting -----
+    //
+    // A fusion at boost level k takes 2^(k+1) - 2 ancilla photons, and one of them lost erases it.
+
+    // The probability that every ancilla photon of a fusion arrives, when its two fused photons
+    // both do with probability t. By default an ancilla photon is as lossy as the geometric
+    // mean of those two, so they arrive with probability t^(2^k - 1).
+    double ancillas_arrive(double t) const {
+        if (boost == 0) return 1;
+        const double pairs = std::ldexp(1.0, boost) - 1;
+        return ancilla_eta ? std::pow(*ancilla_eta, 2 * pairs) : std::pow(t, pairs);
+    }
+    // The probability that every photon of a fusion arrives, ancillas included.
+    double all_arrive(double t) const { return t * ancillas_arrive(t); }
 
     size_t position(int block, VertexIndex v) const {
         const std::vector<VertexIndex> &qs = block ? code_b.qubits() : code_a.qubits();
@@ -553,7 +571,7 @@ struct FusionModel {
         if (method == Method::BellFixedPair) return {p.extra ? 1.0 : 0.0, pending, support, e, sig};
         double prob = 1;
         for (uint64_t m = p.pending; m; m &= m - 1) prob *= eta[size_t(lowest_bit(m))];
-        if (p.extra) prob *= eta[p.e.a] * eta[p.e.b] * (1 - p_fail - p_erase);
+        if (p.extra) prob *= all_arrive(eta[p.e.a] * eta[p.e.b]) * (1 - p_fail - p_erase);
         return {-prob, pending, support, p.extra ? 1.0 : 0.0, e, sig};
     }
 
@@ -766,7 +784,7 @@ struct FusionModel {
         return nullptr;
     }
 
-    // The value of finishing plan (px, pz) if every photon arrives, fusing up to `fusions` pairs of its qubits.
+    // The value of finishing plan (px, pz) if every code qubit arrives, fusing up to `fusions` pairs of its qubits.
     double finish_value(FusionState s, uint64_t px, uint64_t pz, int fusions) const {
         while (true) {
             const uint64_t pending = (px | pz) & ~s.acted();
@@ -779,8 +797,9 @@ struct FusionModel {
                 FusionState failed = do_fuse(s, i, j, o->basis, o->failure, FusionOutcome::Fail, false);
                 won.history_.clear();
                 failed.history_.clear();
-                return (1 - p_fail - p_erase) * finish_value(std::move(won), px, pz, fusions - 1) +
-                       p_fail * finish_value(std::move(failed), px, pz, fusions - 1);
+                return ancillas_arrive(eta[i] * eta[j]) *
+                       ((1 - p_fail - p_erase) * finish_value(std::move(won), px, pz, fusions - 1) +
+                        p_fail * finish_value(std::move(failed), px, pz, fusions - 1));
             }
             set_single(s, i, letter_at(px, pz, i));
         }
@@ -813,7 +832,7 @@ struct FusionModel {
             const double t = eta[position(act.block, act.qubit)];
             return t * after(FusionOutcome::Success) + (t < 1 ? (1 - t) * after(FusionOutcome::Lost) : 0);
         }
-        const double t = eta[position(0, act.a)] * eta[position(1, act.b)];
+        const double t = all_arrive(eta[position(0, act.a)] * eta[position(1, act.b)]);
         const double gone = 1 - t + t * p_erase;
         return t * (1 - p_fail - p_erase) * after(FusionOutcome::Success) + t * p_fail * after(FusionOutcome::Fail) +
                (gone > 0 ? gone * after(FusionOutcome::Lost) : 0);
@@ -922,7 +941,7 @@ struct FusionModel {
             for (uint64_t ma = untouched & block_mask(0); ma; ma &= ma - 1) {
                 for (uint64_t mb = untouched & block_mask(1); mb; mb &= mb - 1) {
                     const size_t a = size_t(lowest_bit(ma)), b = size_t(lowest_bit(mb));
-                    const double t = eta[a] * eta[b];
+                    const double t = all_arrive(eta[a] * eta[b]);
                     const double gone = optimal(do_fuse(s, a, b, options[0].basis, options[0].failure,
                                                         FusionOutcome::Lost, false))
                                             .value;
@@ -997,7 +1016,7 @@ struct FusionModel {
         }
         const double ps = 1 - p_fail - p_erase;
         std::vector<double> t(m);
-        for (size_t i = 0; i < m; i++) t[i] = eta[pairs[i].first] * eta[pairs[i].second];
+        for (size_t i = 0; i < m; i++) t[i] = all_arrive(eta[pairs[i].first] * eta[pairs[i].second]);
         std::vector<size_t> choice(m, 0), best_choice(m, 0);
         double best = -1;
         std::function<double(size_t, size_t, double)> walk = [&](size_t i, size_t idx, double prob) -> double {
@@ -1053,7 +1072,7 @@ struct FusionModel {
             };
             if (act->is_fusion) {
                 const size_t a = position(0, act->a), b = position(1, act->b);
-                const double t = tr[a] * tr[b];
+                const double t = all_arrive(tr[a] * tr[b]);
                 add(1 - t + t * p_erase,
                     evaluate(do_fuse(s, a, b, act->basis, act->failure, FusionOutcome::Lost, false), tr, memo));
                 add(t * p_fail,
@@ -1261,7 +1280,8 @@ std::string FusionState::str() const {
 FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, double p_fail, double p_erase,
                              double p_flip, const std::vector<double> &transmission, const std::string &method,
                              const std::vector<std::string> &bases,
-                             const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs, double flip_weight) {
+                             const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs, double flip_weight,
+                             int boost, std::optional<double> ancilla_transmission) {
     if (!(flip_weight >= 0) || flip_weight > 1e12) {
         throw std::invalid_argument("flip_weight must be a number from 0 to 1e12.");
     }
@@ -1282,6 +1302,14 @@ FusionDecoder::FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, d
     if (p_fail + p_erase + p_flip > 1 + 1e-12) {
         throw std::invalid_argument("p_fail + p_erase + p_flip must be at most 1.");
     }
+    if (boost < 0 || boost > kMaxBoost) {
+        throw std::invalid_argument("boost must be from 0 to " + std::to_string(kMaxBoost) + ".");
+    }
+    if (ancilla_transmission && !(*ancilla_transmission >= 0 && *ancilla_transmission <= 1)) {
+        throw std::invalid_argument("ancilla_transmission must be in [0, 1].");
+    }
+    m->boost = boost;
+    m->ancilla_eta = ancilla_transmission;
     m->p_fail = p_fail;
     m->p_erase = p_erase;
     m->p_flip = p_flip;
@@ -1388,6 +1416,8 @@ const GraphCode &FusionDecoder::code_b() const { return m_->code_b; }
 double FusionDecoder::p_fail() const { return m_->p_fail; }
 double FusionDecoder::p_erase() const { return m_->p_erase; }
 double FusionDecoder::p_flip() const { return m_->p_flip; }
+int FusionDecoder::boost() const { return m_->boost; }
+std::optional<double> FusionDecoder::ancilla_transmission() const { return m_->ancilla_eta; }
 double FusionDecoder::flip_weight() const { return m_->flip_weight; }
 const std::string &FusionDecoder::method() const { return m_->method_name; }
 const std::vector<double> &FusionDecoder::transmission() const { return m_->eta_given; }
@@ -1452,12 +1482,13 @@ std::vector<std::pair<double, FusionState>> FusionDecoder::branches(const Fusion
         return out;
     }
     const double t = transmission[m_->position(0, action.a)] * transmission[m_->position(1, action.b)];
+    const double all = m_->all_arrive(t);
     const double bad = m_->p_fail + m_->p_erase + m_->p_flip;
     // The constructor lets the sum of the rates be 1 up to rounding.
-    if (bad < 1 - 1e-12) add(t * (1 - bad), FusionOutcome::Success, false);
-    add(t * m_->p_flip, FusionOutcome::Success, true);
-    add(t * m_->p_fail, FusionOutcome::Fail, false);
-    add(t * m_->p_erase, FusionOutcome::Erased, false);
+    if (bad < 1 - 1e-12) add(all * (1 - bad), FusionOutcome::Success, false);
+    add(all * m_->p_flip, FusionOutcome::Success, true);
+    add(all * m_->p_fail, FusionOutcome::Fail, false);
+    add(t - all + all * m_->p_erase, FusionOutcome::Erased, false);
     add(1 - t, FusionOutcome::Lost, false);
     return out;
 }
@@ -1478,6 +1509,8 @@ FusionState FusionDecoder::sample(const std::vector<double> &transmission, uint6
             bool flipped = false;
             if (!(uniform(rng) < t)) {
                 o = FusionOutcome::Lost;
+            } else if (m.boost > 0 && !(uniform(rng) < m.ancillas_arrive(t))) {
+                o = FusionOutcome::Erased;
             } else {
                 const double u = uniform(rng);
                 if (u < c1) {

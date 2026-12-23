@@ -23,6 +23,11 @@
 //    failure basis would not have given is wrong. Failure basis P gives P_a
 //    and P_b, so only Q_a Q_b can flip (failure in Z leaves only XX exposed).
 //
+// A boosted fusion fails less often but takes ancilla photons: 2^(k+1) - 2 of
+// them at level k, for p_fail = 2^-(k+1). The four rates are for an attempt
+// whose photons all arrive, ancillas included. An ancilla lost erases the
+// fusion.
+//
 // Deciding whether a logical parity has been measured is the same GF(2)
 // question as in LossDecoder (pauli_coset.h). The parity L is known when
 // L * s, for some s in the stabilizer group of the two blocks, is a product
@@ -229,12 +234,14 @@ class FusionDecoder {
   public:
     //! The most code qubits in the two blocks together (64-bit masks).
     static constexpr size_t kMaxPositions = 64;
+    //! The highest boost level.
+    static constexpr int kMaxBoost = 10;
     //! The most code qubits in the two blocks together for method "optimal".
     static constexpr size_t kMaxOptimalPositions = 8;
 
     /*! A decoder for the logical fusion of the single logical qubit of
     code_a with that of code_b. p_fail, p_erase and p_flip are the
-    probabilities that an attempt whose photons both arrive fails, is erased
+    probabilities that an attempt whose photons all arrive fails, is erased
     or flips. `transmission` (one per code qubit, A then B; empty for 1) is
     what the decoder plans for: greedy ranks by it, transversal and optimal
     are optimized at it. `bases` restricts the fusion bases (names; empty: all
@@ -243,11 +250,16 @@ class FusionDecoder {
     vertex of B) are the pairs bell_fixed_pair and transversal fuse (default:
     the i-th code qubit of A with the i-th of B). `flip_weight` is how many
     correct logical fusions one wrong one costs (see the top of this file); 0
-    plans for losses alone. Throws std::invalid_argument for a bad parameter, a code with k != 1, or too many qubits. */
+    plans for losses alone. `boost` is the boost level k: each fusion takes
+    2^(k+1) - 2 ancilla photons and is erased if one is lost. It does not set
+    p_fail, which is 2^-(k+1) for ideal boosting. `ancilla_transmission` is
+    per ancilla photon (nothing: the geometric mean of the two fused
+    photons', at whatever transmission is asked about). Throws std::invalid_argument for a bad parameter, a code with k != 1, or too many qubits. */
     FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, double p_fail, double p_erase = 0,
                   double p_flip = 0, const std::vector<double> &transmission = {},
                   const std::string &method = "greedy", const std::vector<std::string> &bases = {},
-                  const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs = {}, double flip_weight = 0);
+                  const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs = {}, double flip_weight = 0,
+                  int boost = 0, std::optional<double> ancilla_transmission = std::nullopt);
 
     const GraphCode &code_a() const;
     const GraphCode &code_b() const;
@@ -255,6 +267,8 @@ class FusionDecoder {
     double p_erase() const;
     double p_flip() const;
     double flip_weight() const;
+    int boost() const;
+    std::optional<double> ancilla_transmission() const;
     const std::string &method() const;
     const std::vector<double> &transmission() const;
     //! The allowed bases, by name.

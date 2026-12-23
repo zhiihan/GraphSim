@@ -2,6 +2,8 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
+#include <cmath>
+
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
 #include <pybind11/pybind11.h>
@@ -105,8 +107,8 @@ void bind_fusion(py::module_ &m) {
         - succeed: both parities P_a P_b and Q_a Q_b are read;
         - fail (p_fail): the failure basis, chosen before the attempt, is read on each
           qubit: P_a and P_b (failure 'P') or Q_a and Q_b ('Q');
-        - be erased (p_erase), or lose a photon on either side (1 - eta_a eta_b): both
-          qubits are gone;
+        - be erased (p_erase, or an ancilla photon of a boosted fusion lost), or lose a photon
+          on either side (1 - eta_a eta_b): both qubits are gone;
         - flip (p_flip): both parities are read but the one the failure basis does not
           read is wrong (failure in Z leaves only XX exposed).
 
@@ -278,10 +280,11 @@ void bind_fusion(py::module_ &m) {
     };
 
     decoder
-        .def(py::init([](const GraphCode &a, const std::optional<GraphCode> &b, double p_fail, double p_erase,
+        .def(py::init([](const GraphCode &a, const std::optional<GraphCode> &b, std::optional<double> p_fail, double p_erase,
                          double p_flip, const py::object &t, const std::string &method,
                          const std::optional<std::vector<std::string>> &bases,
-                         const std::optional<std::vector<std::pair<VertexIndex, VertexIndex>>> &pairs, double flip_weight) {
+                         const std::optional<std::vector<std::pair<VertexIndex, VertexIndex>>> &pairs, double flip_weight,
+                         int boost, std::optional<double> ancilla) {
                  const GraphCode &cb = b ? *b : a;
                  std::vector<double> tr;
                  if (!t.is_none()) {
@@ -291,19 +294,29 @@ void bind_fusion(py::module_ &m) {
                          tr = t.cast<std::vector<double>>();
                      }
                  }
-                 return FusionDecoder(a, cb, p_fail, p_erase, p_flip, tr, method, bases ? *bases : std::vector<std::string>{},
-                                      pairs ? *pairs : std::vector<std::pair<VertexIndex, VertexIndex>>{}, flip_weight);
+                 // An impossible boost level is refused by the constructor.
+                 const double fail = p_fail ? *p_fail : std::ldexp(1.0, -1 - std::max(boost, 0));
+                 return FusionDecoder(a, cb, fail, p_erase, p_flip, tr, method, bases ? *bases : std::vector<std::string>{},
+                                      pairs ? *pairs : std::vector<std::pair<VertexIndex, VertexIndex>>{}, flip_weight,
+                                      boost, ancilla);
              }),
-             py::arg("code_a"), py::arg("code_b") = py::none(), py::kw_only(), py::arg("p_fail") = 0.5,
+             py::arg("code_a"), py::arg("code_b") = py::none(), py::kw_only(), py::arg("p_fail") = py::none(),
              py::arg("p_erase") = 0.0, py::arg("p_flip") = 0.0, py::arg("transmission") = py::none(),
              py::arg("method") = "greedy", py::arg("bases") = py::none(), py::arg("pairs") = py::none(),
-             py::arg("flip_weight") = 0.0,
+             py::arg("flip_weight") = 0.0, py::arg("boost") = 0, py::arg("ancilla_transmission") = py::none(),
              R"doc(
             A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
 
             p_fail, p_erase and p_flip are the probabilities that an attempt whose photons
-            both arrive fails, is erased or flips. ``transmission`` is what the decoder plans
+            all arrive fails, is erased or flips. ``transmission`` is what the decoder plans
             for (greedy ranks by it; transversal and optimal are optimized at it; default 1).
+
+            ``boost`` is the boost level k of every fusion. At k > 0 a fusion takes 2^(k+1) - 2
+            ancilla photons, and is erased if any of them is lost. ``p_fail`` defaults to the ideal
+            2^-(k+1): 0.5 without boosting, 0.25 at level 1 (two ancillas), 0.125 at level 2 (six).
+            ``ancilla_transmission`` is the transmission of each ancilla photon. By default it
+            follows the two photons being fused (their geometric mean), at whatever transmission a
+            method is called with.
 
             ``method``:
 
@@ -337,6 +350,9 @@ void bind_fusion(py::module_ &m) {
         .def_property_readonly("p_erase", &FusionDecoder::p_erase)
         .def_property_readonly("p_flip", &FusionDecoder::p_flip)
         .def_property_readonly("flip_weight", &FusionDecoder::flip_weight)
+        .def_property_readonly("boost", &FusionDecoder::boost, "The boost level of every fusion.")
+        .def_property_readonly("ancilla_transmission", &FusionDecoder::ancilla_transmission,
+                               "The transmission of each ancilla photon, or None if it follows the fused photons.")
         .def_property_readonly("method", &FusionDecoder::method)
         .def_property_readonly("bases", &FusionDecoder::bases, "The allowed fusion bases, by name.")
         .def_property_readonly("pairs", &FusionDecoder::pairs,
@@ -356,8 +372,8 @@ void bind_fusion(py::module_ &m) {
             What can come of ``action`` from ``state``: a list of (probability, State).
 
             The probabilities sum to 1; an outcome of probability 0 is left out. A fusion
-            succeeds, flips, fails, is erased or loses a photon, at the decoder's p_fail, p_erase
-            and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
+            succeeds, flips, fails, is erased (also by a lost ancilla) or loses a photon, at the
+            decoder's p_fail, p_erase and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
             per code qubit, A's then B's (default: the decoder's own, or 1).
         )doc")
         .def("sample", [transmissions](const FusionDecoder &d, const py::object &t, uint64_t seed) {
@@ -402,6 +418,7 @@ void bind_fusion(py::module_ &m) {
         .def("__repr__", [](const FusionDecoder &d) {
             return "graphsim.FusionDecoder(method='" + d.method() + "', p_fail=" + py::repr(py::float_(d.p_fail())).cast<std::string>() +
                    ", p_erase=" + py::repr(py::float_(d.p_erase())).cast<std::string>() +
-                   ", p_flip=" + py::repr(py::float_(d.p_flip())).cast<std::string>() + ")";
+                   ", p_flip=" + py::repr(py::float_(d.p_flip())).cast<std::string>() +
+                   (d.boost() ? ", boost=" + std::to_string(d.boost()) : "") + ")";
         });
 }
