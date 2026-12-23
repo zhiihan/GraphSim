@@ -7,9 +7,9 @@ Draws the chart in docs/states/simulation.md. Two kinds of circuit on n qubits:
 - random: 3n CZs between random pairs, which makes the graph dense.
 
 Both end by measuring every fourth qubit. GraphSim runs ``Circuit.simulate_shot``
-(which also returns the final register), Stim runs
-``TableauSimulator.do_circuit``; each is timed three times and the best kept.
-The times depend on the machine.
+(which also returns the final register), with the default CZ and with fast CZ
+(``set_default_fast_cphase``), and Stim runs ``TableauSimulator.do_circuit``;
+each is timed three times and the best kept. The times depend on the machine.
 
     uv run --with matplotlib python benchmarks/stim_comparison.py [OUT_DIR]
 
@@ -27,8 +27,12 @@ import stim
 import graphsim
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/images/states")
-BLUE, ORANGE, GREY = "#257de0", "#f47230", "#8a8a8a"
-SIZES = (100, 200, 400, 800, 1600, 3200)
+BLUE, ORANGE, GREEN = "#257de0", "#f47230", "#12936a"
+SIZES = {
+    "local": (100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600),
+    # GraphSim's time grows up to eightfold per doubling here, so stop earlier.
+    "random": (100, 200, 400, 800, 1600, 3200),
+}
 
 
 def circuit_text(n, kind, seed=0):
@@ -58,27 +62,45 @@ def best(f, reps=3):
     return min(times)
 
 
+def best_graphsim(circuit, fast):
+    graphsim.set_default_fast_cphase(fast)
+    try:
+        return best(lambda: circuit.simulate_shot(seed=1))
+    finally:
+        graphsim.set_default_fast_cphase(False)
+
+
 def main():
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharex=True, sharey=True)
     titles = {
         "local": "local circuits (small degree)",
         "random": "random pairs (dense graph)",
     }
     for ax, kind in zip(axes, ("local", "random"), strict=True):
-        ours, theirs = [], []
-        for n in SIZES:
+        ours, fast, theirs = [], [], []
+        for n in SIZES[kind]:
             text = circuit_text(n, kind)
             g, s = graphsim.Circuit(text), stim.Circuit(text)
-            ours.append(best(lambda g=g: g.simulate_shot(seed=1)))
+            ours.append(best_graphsim(g, fast=False))
+            fast.append(best_graphsim(g, fast=True))
             theirs.append(best(lambda s=s: stim.TableauSimulator().do_circuit(s)))
             print(
                 kind,
                 n,
-                f"graphsim {ours[-1] * 1e3:.2f} ms, stim {theirs[-1] * 1e3:.2f} ms",
+                f"graphsim {ours[-1] * 1e3:.2f} ms, fast CZ {fast[-1] * 1e3:.2f} ms, "
+                f"stim {theirs[-1] * 1e3:.2f} ms",
             )
-        ax.plot(SIZES, [1e3 * t for t in ours], "o-", color=BLUE, label="GraphSim")
+        sizes = SIZES[kind]
+        ax.plot(sizes, [1e3 * t for t in ours], "o-", color=BLUE, label="GraphSim")
         ax.plot(
-            SIZES, [1e3 * t for t in theirs], "s--", color=ORANGE, label="Stim tableau"
+            sizes,
+            [1e3 * t for t in fast],
+            "^-",
+            color=GREEN,
+            label="GraphSim, fast CZ",
+        )
+        ax.plot(
+            sizes, [1e3 * t for t in theirs], "s--", color=ORANGE, label="Stim tableau"
         )
         ax.set_xscale("log")
         ax.set_yscale("log")
