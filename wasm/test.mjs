@@ -552,8 +552,8 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   for (const r of [a, c, d, line]) r.delete();
 }
 
-// The square-root gates are these products of H and S, applied left to right.
-for (const [gate, word] of [["SQRT_X", "HSH"], ["SQRT_X_DAG", "SHS"], ["SQRT_Y", "SSH"], ["SQRT_Y_DAG", "HSS"]]) {
+// These gates are products of H and S, applied left to right.
+for (const [gate, word] of [["Y", "XZ"], ["S_DAG", "SSS"], ["SQRT_X", "HSH"], ["SQRT_X_DAG", "SHS"], ["SQRT_Y", "SSH"], ["SQRT_Y_DAG", "HSS"]]) {
   const a = new gs.GraphRegister(1), b = new gs.GraphRegister(1);
   a[gate](0);
   for (const g of word) b[g](0);

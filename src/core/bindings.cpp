@@ -248,7 +248,9 @@ PYBIND11_MODULE(_core, m) {
         // Quantum gates
         .def("H", &GraphRegister::hadamard, "Apply Hadamard gate to a vertex.")
         .def("S", &GraphRegister::phaserot, "Apply Phase rotation (S gate) to a vertex.")
+        .def("S_DAG", &GraphRegister::phaserot_dag, "Apply the inverse of S to a vertex.")
         .def("X", &GraphRegister::bitflip, "Apply Bit flip (X gate) to a vertex.")
+        .def("Y", &GraphRegister::pauli_y, "Apply a Pauli Y to a vertex.")
         .def("Z", &GraphRegister::phaseflip, "Apply Phase flip (Z gate) to a vertex.")
         .def("SQRT_X", &GraphRegister::sqrt_x, "Apply a square root of X to a vertex, as Stim's SQRT_X.")
         .def("SQRT_X_DAG", &GraphRegister::sqrt_x_dag, "Apply the inverse of SQRT_X to a vertex.")
