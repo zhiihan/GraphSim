@@ -1030,7 +1030,7 @@ GraphRegister SplitDecomposition::recompose() const {
     GraphRegister gr = plus_states(n);
     // Two qubits are joined when a path links them that takes one edge inside
     // each node it visits.
-    for (size_t s = 0; s < n; s++) {
+    for (VertexIndex s = 0; s < n; s++) {
         std::vector<VertexIndex> todo = {s};
         while (!todo.empty()) {
             const VertexIndex v = todo.back();

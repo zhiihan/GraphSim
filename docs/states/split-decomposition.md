@@ -8,10 +8,12 @@ the *strong* splits, the ones that no other split crosses, makes this tree uniqu
 (Cunningham).
 
 For a graph state, the two sides of a split share one ebit at most, and local
-complementation keeps the splits ([LC classes](/states/lc-classes.md)). So the tree describes how
-the entanglement of the whole class is laid out. [Connolly, Nishio, Browne, Munro and
-Nemoto](https://arxiv.org/abs/2603.23892) use it to prepare graph states from small pieces, and [Connolly, Nishio and
-Nemoto](https://arxiv.org/abs/2602.23825) to count LC classes. Their code is at
+complementation keeps the splits ([LC classes](/states/lc-classes.md)). So the
+tree describes how the entanglement of the whole class is laid out.
+{cite:t}`connolly2026efficient` use it to prepare graph states from small pieces
+([arXiv:2603.23892](https://arxiv.org/abs/2603.23892)), and
+{cite:t}`connolly2026local` to count LC classes
+([arXiv:2602.23825](https://arxiv.org/abs/2602.23825)). Their code is at
 [Optimizing_complete_multipartite_and_clique_star_graphs](https://github.com/Nicholas-Connolly/Optimizing_complete_multipartite_and_clique_star_graphs).
 GraphSim's is written separately.
 
@@ -128,9 +130,8 @@ True
 There are two algorithms, which share only the final numbering. `method` picks
 one, and the result is the same.
 
-**`"incremental"`**, the default, is the algorithm of [Gioan, Paul, Tedder and
-Corneil](https://arxiv.org/abs/1104.3283). It
-inserts the qubits one at a time into the tree, in lexicographic breadth-first
+**`"incremental"`**, the default, is the algorithm of {cite:t}`gioan2012`
+([arXiv:1104.3283](https://arxiv.org/abs/1104.3283)). It inserts the qubits one at a time into the tree, in lexicographic breadth-first
 order. For each one it visits only the smallest part of the tree that spans its
 neighbors. The new qubit joins a node, goes on an edge of the tree, or merges the
 visited nodes into one prime node. The paper proves a bound of
