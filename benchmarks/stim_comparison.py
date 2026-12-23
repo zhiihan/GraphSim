@@ -162,18 +162,18 @@ def main():
     draw(
         circuit_runs,
         "stim-comparison.png",
-        "time per circuit (ms)",
+        "time for one circuit (ms)",
         ("GraphSim", "GraphSim, fast CZ", "Stim tableau"),
     )
     draw(
         api_runs,
         "stim-comparison-api.png",
-        "time for one circuit,\ngate by gate (ms)",
+        "time for one circuit (ms)",
         (
-            "GraphSim GraphRegister",
-            "GraphSim GraphRegister, fast CZ",
-            "Stim TableauSimulator, measuring all at once",
-            "Stim TableauSimulator, measuring one by one",
+            "GraphRegister",
+            "GraphRegister, fast CZ",
+            "TableauSimulator",
+            "TableauSimulator, measuring one by one",
         ),
     )
 

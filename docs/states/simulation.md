@@ -176,8 +176,8 @@ the degrees just before the measurements, with the default CZ:
 
 This chart times both simulators on one machine. In local circuits, Stim is
 faster on small registers and GraphSim on large ones. With the default CZ, GraphSim takes the lead between 1,600 and 3,200 qubits, and with [fast
-CZ](/reference/settings.md) between 800 and 1,600. At 25,600 qubits it is about 30
-times faster than Stim in this run, and with fast CZ about 70 times; the exact numbers
+CZ](/reference/settings.md) between 800 and 1,600. At 25,600 qubits it is about 25
+times faster than Stim in this run, and with fast CZ about 60 times; the exact numbers
 change from run to run and between machines. With random pairs, Stim stays far ahead:
 
 ![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
@@ -186,7 +186,7 @@ The chart above runs a whole circuit in one call. When you call one method per g
 from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
 `TableauSimulator`, the calls themselves take time too. This chart times the same
 kinds of circuit that way: both simulators get the same list of calls, such as
-`reg.CZ(0, 1)` and `sim.cz(0, 1)`, and each point is the total time for all of them.
+`reg.CZ(0, 1)` and `sim.cz(0, 1)`, and the time for one circuit is the total for making the simulator and all of its calls.
 The only single-qubit gates are $S$ and $H$.
 
 ![Time to simulate random circuits with one method call per gate, with GraphRegister and with Stim's TableauSimulator, against the number of qubits](/images/states/stim-comparison-api.png)
@@ -194,7 +194,7 @@ The only single-qubit gates are $S$ and $H$.
 `GraphRegister` is faster for local circuits at every size here, 20 to 30 times at
 25,600 qubits. For random pairs, Stim is ahead at every size, or from 800 qubits on
 with fast CZ. That is with Stim measuring all the qubits in one `measure_many` call. With
-one `measure` call per qubit, as when later gates depend on each result, Stim reworks
+one `measure` call per qubit (the dotted line), as when later gates depend on each result, Stim reworks
 its whole tableau every time, and `GraphRegister` is faster on local circuits by about
 90 times at 1,600 qubits.
 
