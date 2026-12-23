@@ -121,6 +121,10 @@ class GraphRegister {
     void phaserot(VertexIndex v);
     void bitflip(VertexIndex v);
     void phaseflip(VertexIndex v);
+    void sqrt_x(VertexIndex v);
+    void sqrt_x_dag(VertexIndex v);
+    void sqrt_y(VertexIndex v);
+    void sqrt_y_dag(VertexIndex v);
     void cphase(VertexIndex v1, VertexIndex v2);
     bool cphase_fast(VertexIndex v1, VertexIndex v2);
     void cnot(VertexIndex vc, VertexIndex vt);
@@ -206,6 +210,20 @@ inline void GraphRegister::bitflip(VertexIndex v) { local_op(v, lco_X); }
 
 /*! Apply a phaseflip gate (i.e. a Pauli Z) on vertex v */
 inline void GraphRegister::phaseflip(VertexIndex v) { local_op(v, lco_Z); }
+
+/*! Apply a square root of X on vertex v: exp(-i pi/4 X) up to phase, which is
+HSH and Stim's SQRT_X. */
+inline void GraphRegister::sqrt_x(VertexIndex v) { local_op(v, lco_smiX); }
+
+/*! Apply the inverse of sqrt_x on vertex v */
+inline void GraphRegister::sqrt_x_dag(VertexIndex v) { local_op(v, lco_spiX); }
+
+/*! Apply a square root of Y on vertex v: exp(-i pi/4 Y) up to phase, which is
+Stim's SQRT_Y. */
+inline void GraphRegister::sqrt_y(VertexIndex v) { local_op(v, lco_smiY); }
+
+/*! Apply the inverse of sqrt_y on vertex v */
+inline void GraphRegister::sqrt_y_dag(VertexIndex v) { local_op(v, lco_spiY); }
 
 /*! Apply an identity gate on vertex v */
 inline void GraphRegister::identity(VertexIndex v) { local_op(v, lco_Id); }
