@@ -36,8 +36,8 @@ gr.fast_cphase = false;
 (VOP). When one operand's VOP maps $Z$ to $\pm Z$, the rules only toggle edges
 at that operand, in $O(d)$ for $d$ the operands' degree. The original algorithm
 needs local complementations there, each $O(d^2)$. When both VOPs map $Z$ to
-$X$ or $Y$, every method that toggles edges needs $O(d^2)$ (Theorem IV.2 of the
-paper), so
+$X$ or $Y$, any method that toggles edges needs $\Omega(d^2)$ toggles in the
+worst case (Theorem IV.2 of the paper), so
 {py:obj}`CZ <graphsim.GraphRegister.CZ>` uses the original algorithm.
 
 **What changes.** The state is the same either way, but the graph and VOPs
