@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
 #include <algorithm>
+#include <atomic>
 #include <optional>
 #include <sstream>
 
@@ -24,6 +25,30 @@ void require_pauli(const LocCliffOp &op, const char *what) {
     if (op.op > lco_Z.op) {
         throw py::value_error(std::string(what) + " must be a Pauli (I, X, Y or Z), got " + op.get_name() + ".");
     }
+}
+
+//! Whether repr(GraphRegister) shows the stabilizer graph instead of the VOPs.
+std::atomic<bool> repr_stabilizer(false);
+
+//! A register's graph and vertex operators, as they were when it was made.
+struct VopGraph {
+    GraphRegister reg;
+};
+
+std::string vop_text(const GraphRegister &gr) {
+    std::ostringstream oss;
+    oss << "<GraphRegister>" << std::endl;
+    oss << "Adjacency List: " << std::endl;
+    gr.print_adj_list(oss);
+    return oss.str();
+}
+
+std::string stabilizer_text(const StabilizerGraph &g) {
+    std::ostringstream oss;
+    oss << "<GraphRegister>" << std::endl;
+    oss << "Stabilizer Graph: " << std::endl;
+    g.print(oss);
+    return oss.str();
 }
 
 } // namespace
@@ -180,6 +205,54 @@ PYBIND11_MODULE(_core, m) {
           )doc");
     m.def("default_fast_cphase", &GraphRegister::default_fast_cphase,
           "Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.");
+
+    m.def("set_repr_mode", [](const std::string &mode) {
+              if (mode != "vop" && mode != "stabilizer") {
+                  throw py::value_error("mode must be 'vop' or 'stabilizer', not '" + mode + "'.");
+              }
+              repr_stabilizer = mode == "stabilizer";
+          }, py::arg("mode"),
+          R"doc(
+          Set what ``repr`` shows for every GraphRegister, existing ones included.
+
+          ``"vop"`` (the default) shows the stored graph and vertex operators, as
+          GraphRegister.vop_graph() does. ``"stabilizer"`` shows the stabilizer
+          graph, as GraphRegister.stabilizer_graph() does. Only the text changes,
+          not the registers.
+          )doc");
+    m.def("repr_mode", [] { return repr_stabilizer ? "stabilizer" : "vop"; },
+          "What ``repr`` shows for a GraphRegister: ``\"vop\"`` or ``\"stabilizer\"``. See set_repr_mode.");
+
+    py::class_<VopGraph>(m, "VopGraph", R"doc(
+        The graph and vertex operators of a register, from GraphRegister.vop_graph().
+
+        Its ``repr`` lists each vertex's operator and neighbors. It does not
+        follow later changes to the register.
+        )doc")
+        .def_property_readonly("vops", [](const VopGraph &g) { return g.reg.vop_list(); },
+             "The name of each vertex operator, as in GraphRegister.vop_list().")
+        .def_property_readonly("adjacency", [](const VopGraph &g) { return g.reg.adjacency_list(); },
+             "The set of neighbors of each vertex.")
+        .def("__repr__", [](const VopGraph &g) { return vop_text(g.reg); });
+
+    py::class_<StabilizerGraph>(m, "StabilizerGraph", R"doc(
+        A state as a stabilizer graph, from GraphRegister.stabilizer_graph().
+
+        The graph of Elliott, Eastin and Caves (quant-ph/0703278). It stands for
+        :math:`|+\rangle` on every qubit, CZ on every edge, then on each qubit Z
+        (a minus sign), S (a loop) and H (a hollow node), in that order. Its
+        ``repr`` lists each vertex's markings and neighbors. It does not follow
+        later changes to the register.
+        )doc")
+        .def_readonly("hollow", &StabilizerGraph::hollow, "Whether each node is hollow (H) instead of solid.")
+        .def_readonly("loop", &StabilizerGraph::loop, "Whether each node has a loop (S).")
+        .def_readonly("negative", &StabilizerGraph::negative, "Whether each node has a minus sign (Z).")
+        .def_property_readonly("adjacency", [](const StabilizerGraph &g) {
+             std::vector<std::unordered_set<unsigned long>> out;
+             for (const auto &nbs : g.neighbors) out.emplace_back(nbs.begin(), nbs.end());
+             return out;
+         }, "The set of neighbors of each vertex.")
+        .def("__repr__", &stabilizer_text);
 
     py::class_<GraphRegister>(m, "GraphRegister", "A quantum register representing a graph state and local Clifford operators.")
         .def(py::init([](VertexIndex num_qubits, std::optional<uint64_t> seed) {
@@ -416,6 +489,22 @@ PYBIND11_MODULE(_core, m) {
 
         .def("vop_list", &GraphRegister::vop_list, "Get the list of local Clifford operators.")
 
+        .def("vop_graph", [](const GraphRegister &gr) { return VopGraph{gr}; }, R"doc(
+            The stored graph and vertex operators, whatever ``repr_mode()`` is.
+
+            Shows the same text as the register's own ``repr`` in ``"vop"`` mode.
+            )doc")
+
+        .def("stabilizer_graph", &GraphRegister::stabilizer_graph, R"doc(
+            The state as a stabilizer graph, whatever ``repr_mode()`` is.
+
+            Shows the same text as the register's own ``repr`` in ``"stabilizer"``
+            mode, and is the graph that ``graphsim.draw(reg, mode="stabilizer")``
+            draws. A vertex operator that cannot be written as a loop, a sign and
+            a hollow node is removed by local complementations on a copy, so the
+            edges can differ from adjacency_list(). The register does not change.
+            )doc")
+
         // Debug
         .def("print_adjacency_list",
              [](const GraphRegister &gr) {
@@ -425,12 +514,8 @@ PYBIND11_MODULE(_core, m) {
              }, "Return the adjacency list as a string.")
         
         .def("__repr__", [](const GraphRegister &gr) {
-            std::ostringstream oss;
-            oss << "<GraphRegister>" << std::endl;
-            oss << "Adjacency List: " << std::endl;
-            gr.print_adj_list(oss);
-            return oss.str();
-        });
+            return repr_stabilizer ? stabilizer_text(gr.stabilizer_graph()) : vop_text(gr);
+        }, "The state as text, in the form chosen with graphsim.set_repr_mode.");
 
     bind_circuit(m);
     bind_graphcode(m);

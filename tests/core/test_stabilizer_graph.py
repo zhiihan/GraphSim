@@ -185,3 +185,34 @@ def test_random_circuit_drawing_is_the_same_state(case):
     gr = graphsim.GraphRegister(n)
     apply(gr, ops)
     assert_drawing_is_state(gr)
+
+
+def test_register_method_gives_the_checked_graph():
+    """The drawings above are GraphRegister.stabilizer_graph()'s, for every VOP."""
+    for i in range(24):
+        gr = graphsim.GraphRegister(3)
+        for v in range(3):
+            gr.H(v)
+        gr.CZ(0, 1)
+        gr.CZ(1, 2)
+        gr.VOP(1, graphsim.LocCliffOp(i))
+        assert_method_matches(gr)
+
+
+@settings(max_examples=300, deadline=None)
+@given(circuits())
+def test_register_method_gives_the_checked_graph_on_random_circuits(case):
+    n, ops = case
+    gr = graphsim.GraphRegister(n)
+    apply(gr, ops)
+    assert_method_matches(gr)
+
+
+def assert_method_matches(gr):
+    before = (gr.vop_list(), gr.adjacency_list())
+    g = gr.stabilizer_graph()
+    nodes, edges = stabilizer_graph(gr)
+    assert list(zip(g.hollow, g.loop, g.negative, strict=True)) == nodes
+    pairs = [(u, v) for u, nbrs in enumerate(g.adjacency) for v in nbrs if u < v]
+    assert sorted(pairs) == sorted(edges)
+    assert (gr.vop_list(), gr.adjacency_list()) == before
