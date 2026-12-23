@@ -10,36 +10,20 @@
 #include <iterator>
 
 //! Lowest-numbered neighbor of a vertex, skipping 'avoid' if any other
-//! neighbor exists. Picking by index (instead of hash-set iteration order)
+//! neighbor exists. Picking by index (instead of storage order)
 //! makes the resulting graph the same on every platform and standard library.
 static VertexIndex lowest_neighbor(const NeighborSet &nbs, VertexIndex avoid) {
-    if (nbs.is_dense()) {
-        // A bitset iterates in ascending order.
-        for (VertexIndex n : nbs) {
-            if (n != avoid) return n;
-        }
-        return avoid;
+    for (VertexIndex n : nbs) { // in ascending order
+        if (n != avoid) return n;
     }
-    VertexIndex best = 0;
-    bool found = false;
-    for (VertexIndex n : nbs) {
-        if (n != avoid && (!found || n < best)) {
-            best = n;
-            found = true;
-        }
-    }
-    return found ? best : avoid;
-}
-
-//! The elements of a neighbor set, in no particular order.
-static vector<VertexIndex> to_vector(const NeighborSet &nbs) {
-    return vector<VertexIndex>(nbs.begin(), nbs.end());
+    return avoid;
 }
 
 //! The elements of a neighbor set, in ascending order.
-static vector<VertexIndex> sorted_vector(const NeighborSet &nbs) {
-    vector<VertexIndex> v(nbs.begin(), nbs.end());
-    if (!nbs.is_dense()) std::sort(v.begin(), v.end());
+static vector<VertexIndex> to_vector(const NeighborSet &nbs) {
+    vector<VertexIndex> v;
+    v.reserve(nbs.size());
+    for (VertexIndex n : nbs) v.push_back(n);
     return v;
 }
 
@@ -401,7 +385,8 @@ void GraphRegister::cnot(VertexIndex vc, VertexIndex vt) {
 // row u gets the set of u's partners toggled. A row stored as a bitset does
 // this with one XOR of the partners' bitset (see neighborset.h), so a local
 // complementation about a vertex of degree d costs d row XORs instead of
-// d(d-1)/2 edge toggles. Rows stored as hash sets toggle one by one, as before.
+// d(d-1)/2 edge toggles. Rows stored as sorted lists are merged with the
+// partners, which must be in ascending order.
 
 //! Words a mask needs to cover the given rows, or 0 if none is a bitset
 //! (then no mask is needed).
@@ -428,30 +413,32 @@ static vector<uint64_t> make_mask(const vector<VertexIndex> &vs, size_t words) {
     return m;
 }
 
-//! Toggle u's row with the vertices in 'partners' (as a list and, if the
+//! Toggle u's row with the vertices in 'partners' (as a sorted list and, if the
 //! row is a bitset, as a mask), leaving out u itself.
 static void toggle_row(NeighborSet &row, VertexIndex u,
                        const vector<VertexIndex> &partners,
-                       const vector<uint64_t> &mask) {
+                       const vector<uint64_t> &mask,
+                       vector<uint32_t> &scratch) {
     if (row.is_dense()) {
         row.make_dense(mask.size());
         row.xor_bits(mask);
         row.erase(u); // the mask may contain u: no self-loops
     } else {
-        for (VertexIndex w : partners) {
-            if (w != u) row.toggle(w);
-        }
+        row.xor_sorted(partners, u, scratch);
     }
 }
 
 //! Toggle every edge between two distinct vertices of vs (complement the
-//! subgraph induced by vs). vs must not repeat a vertex.
+//! subgraph induced by vs). vs must be in ascending order, without repeats.
 void GraphRegister::toggle_clique(const vector<VertexIndex> &vs) {
     if (vs.size() < 2) return;
     size_t words = mask_words(vertices, vs);
     vector<uint64_t> mask;
     if (words) mask = make_mask(vs, words);
-    for (VertexIndex u : vs) toggle_row(vertices[u].neighbors, u, vs, mask);
+    vector<uint32_t> scratch;
+    for (VertexIndex u : vs) {
+        toggle_row(vertices[u].neighbors, u, vs, mask, scratch);
+    }
     for (VertexIndex u : vs) vertices[u].neighbors.rebalance(vertices.size());
 }
 
@@ -477,16 +464,17 @@ void GraphRegister::toggle_edges(vector<VertexIndex> vs1,
         m2 = make_mask(vs2, words);
         m12 = make_mask(both, words);
     }
+    vector<uint32_t> scratch;
     for (VertexIndex u : both) {
         bool in1 = std::binary_search(vs1.begin(), vs1.end(), u);
         bool in2 = std::binary_search(vs2.begin(), vs2.end(), u);
         NeighborSet &row = vertices[u].neighbors;
         if (in1 && in2) {
-            toggle_row(row, u, both, m12);
+            toggle_row(row, u, both, m12, scratch);
         } else if (in1) {
-            toggle_row(row, u, vs2, m2);
+            toggle_row(row, u, vs2, m2, scratch);
         } else {
-            toggle_row(row, u, vs1, m1);
+            toggle_row(row, u, vs1, m1, scratch);
         }
     }
     for (VertexIndex u : both) vertices[u].neighbors.rebalance(vertices.size());
@@ -531,7 +519,7 @@ int GraphRegister::graph_Y_measure(VertexIndex v, int force) {
             vertices[*i].byprod = vertices[*i].byprod * lco_smiZ;
         }
     }
-    vnbg.push_back(v); // Now, vnbg is the set of v and its neighbours.
+    vnbg.insert(std::lower_bound(vnbg.begin(), vnbg.end(), v), v); // Now, vnbg is the set of v and its neighbours.
     toggle_clique(vnbg);
     if (!res) {
         // Messergebnis: +|0y>
@@ -565,8 +553,8 @@ int GraphRegister::graph_X_measure(VertexIndex v, bool *determined, int force) {
     VertexIndex vb = lowest_neighbor(vertices[v].neighbors, v);
     // D cerr << "vb = " << vb << endl;
     //  preparation step: store the neighborhood of v and vb
-    const vector<VertexIndex> vn = sorted_vector(vertices[v].neighbors);
-    const vector<VertexIndex> vbn = sorted_vector(vertices[vb].neighbors);
+    const vector<VertexIndex> vn = to_vector(vertices[v].neighbors);
+    const vector<VertexIndex> vbn = to_vector(vertices[vb].neighbors);
     // First, put the byproduct ops:
     if (!res) {
         // measured a |+>:
@@ -721,7 +709,7 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
 //
 // The rewrites only use lc_rewrite, which keeps the state, so the
 // state is the same before and after. Which vertex is rewritten is always
-// decided by index, so the result does not depend on hash-set order.
+// decided by index, so the result does not depend on storage order.
 // ---------------------------------------------------------------------------
 
 namespace {

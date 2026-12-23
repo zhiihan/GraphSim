@@ -1,7 +1,7 @@
-"""Graphs large enough that some adjacency rows are bitsets and others hash sets.
+"""Graphs large enough that some adjacency rows are bitsets and others lists.
 
 A vertex's neighbor set is stored as a bitset once its degree reaches n/256
-for n qubits, and as a hash set again below n/1024 (src/core/neighborset.h). In the
+for n qubits, and as a sorted list again below n/1024 (src/core/neighborset.h). In the
 other tests n is small, so almost every row is a bitset. Here a few hubs are
 dense and most vertices are sparse, and local complementations and
 measurements move rows between the two forms.
@@ -59,7 +59,7 @@ def test_local_complement_matches_reference(seed):
             gr.toggle_edge(a, b)
             toggle(a, b)
         else:
-            # Strip a vertex, so its row shrinks back to a hash set.
+            # Strip a vertex, so its row shrinks back to a list.
             v = rng.randrange(n)
             for w in list(adj[v]):
                 gr.del_edge(v, w)

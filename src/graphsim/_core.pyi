@@ -548,7 +548,7 @@ class CompiledMeasurementSampler:
     """
     Samples measurement records from a circuit.
     """
-    def sample(self, shots: typing.SupportsInt | typing.SupportsIndex, *, bit_packed: bool = False) -> typing.Any:
+    def sample(self, shots: typing.SupportsInt | typing.SupportsIndex, *, bit_packed: bool = False) -> numpy.ndarray:
         """
         Return a bool array of shape (shots, num_measurements). With bit_packed, a uint8 array of shape (shots, ceil(num_measurements / 8)) instead, 8 results per byte, first in the lowest bit, as in Stim.
         """

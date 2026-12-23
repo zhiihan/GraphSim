@@ -51,6 +51,7 @@ released under GPL.
 #include <atomic>
 #include <optional>
 #include <random>
+#include <unordered_set>
 #include <vector>
 
 #include "core/loccliff.h"
@@ -69,7 +70,7 @@ struct QubitVertex {
     stems from the term 'byproduct operator' used for the similar concept in
     the one-way quantum computer.*/
     LocCliffOp byprod;
-    /*! neigbors is the adjacency list for this vertex: a hash set, or a
+    /*! neigbors is the adjacency list for this vertex: a sorted list, or a
     bitset once the vertex has many neighbors (see neighborset.h). */
     NeighborSet neighbors;
     /*! Upon construction, a qubit vertex is initialised with the Hadamard

@@ -168,8 +168,8 @@ returning the final register.) So GraphSim is not a faster Stim. It is the
 simulator that keeps the graph, which is what makes drawing a state,
 [comparing states exactly](/states/canonical.md) and testing [LC
 equivalence](/states/lc-classes.md) <!-- hidden: and [loss-tolerant decoding](/loss-decoding/idea.md) -->possible. For sampling a circuit many times, GraphSim's [frame
-samplers](/circuits/frame-samplers.md) work the way Stim's do and run at about
-the same speed.
+samplers](/circuits/frame-samplers.md) work the way Stim's do and are
+[faster on one core](/reference/sampler-validation.md#speed).
 
 Every circuit GraphSim accepts is also a valid `stim.Circuit`, and the tests run
 random circuits in both and compare the results, so you can use the two side by

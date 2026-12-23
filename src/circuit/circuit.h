@@ -198,6 +198,10 @@ class MeasurementSampler {
     MeasurementSampler(const Circuit &circuit, uint64_t seed);
     //! Row-major shots x num_measurements.
     std::vector<uint8_t> sample(uint64_t shots);
+    /*! Write the same samples to out: shots rows of num_measurements bytes,
+    or with bit_packed of ceil(num_measurements / 8) bytes, 8 results per
+    byte, first in the lowest bit. */
+    void sample_into(uint64_t shots, bool bit_packed, uint8_t *out);
     uint64_t num_measurements() const;
 
   private:
@@ -214,6 +218,12 @@ class DetectorSampler {
     //! Row-major shots x num_detectors, and shots x num_observables.
     void sample(uint64_t shots, std::vector<uint8_t> &detectors,
                 std::vector<uint8_t> &observables);
+    /*! Write the same samples to out, in rows of bytes or bits as in
+    MeasurementSampler::sample_into. With append_observables, each row of
+    detectors goes on with the observables. Otherwise the observables go to
+    observables, if it is not null. */
+    void sample_into(uint64_t shots, bool bit_packed, bool append_observables, uint8_t *out,
+                     uint8_t *observables);
     uint64_t num_detectors() const;
     uint64_t num_observables() const;
 
