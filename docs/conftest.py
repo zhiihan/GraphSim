@@ -12,8 +12,9 @@ collect_ignore = ["_build"]
 
 
 def _reset_settings(namespace):
-    # settings.md turns fast CZ on for the whole library; put it back.
+    # settings.md changes the settings of the whole library; put them back.
     graphsim.set_default_fast_cphase(False)
+    graphsim.set_repr_mode("vop")
 
 
 pytest_collect_file = Sybil(
