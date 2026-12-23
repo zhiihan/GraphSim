@@ -130,6 +130,43 @@ def test_rejects_invalid_text(text):
         graphsim.Circuit(text)
 
 
+# Targets are packed into 32 bits. Stim's own limit is 2**24 - 1, so every
+# circuit it can hold still fits.
+MAX_TARGET = 2**26 - 1
+
+
+@pytest.mark.parametrize("text", ["{}", "!{}", "X{}", "!Y{}", "Z{}"])
+def test_largest_qubit_index(text):
+    target = graphsim.GateTarget(text.format(MAX_TARGET))
+    assert target.value == MAX_TARGET
+    assert str(target) == text.format(MAX_TARGET)
+    for q in (MAX_TARGET + 1, 2**32, 2**64 - 1):
+        with pytest.raises(ValueError, match=f"Qubit index {q} is too large"):
+            graphsim.GateTarget(text.format(q))
+
+
+def test_qubit_index_limit_in_circuits():
+    assert graphsim.Circuit(f"H {MAX_TARGET}").num_qubits == MAX_TARGET + 1
+    for make in (
+        lambda q: graphsim.Circuit(f"H {q}"),
+        lambda q: graphsim.Circuit(f"MPP X0*Z{q}"),
+        lambda q: graphsim.Circuit().append("H", [q]),
+        lambda q: graphsim.target_x(q),
+    ):
+        with pytest.raises(ValueError, match="is too large"):
+            make(MAX_TARGET + 1)
+
+
+def test_furthest_lookback():
+    assert graphsim.target_rec(-MAX_TARGET).value == -MAX_TARGET
+    assert str(graphsim.GateTarget(f"rec[-{MAX_TARGET}]")) == f"rec[-{MAX_TARGET}]"
+    with pytest.raises(ValueError, match="goes back too far"):
+        graphsim.target_rec(-MAX_TARGET - 1)
+    for back in (MAX_TARGET + 1, 2**63 + 1, 2**64 - 1):
+        with pytest.raises(ValueError, match="goes back too far"):
+            graphsim.Circuit(f"M 0\nDETECTOR rec[-{back}]")
+
+
 def test_lookback_past_start_raises():
     c = graphsim.Circuit("M 0\nDETECTOR rec[-2]")
     with pytest.raises(IndexError):

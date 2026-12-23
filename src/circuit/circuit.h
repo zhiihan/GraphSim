@@ -21,6 +21,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/graphsim.h"
@@ -33,10 +34,18 @@ measurement record lookback such as rec[-1], or the '*' that joins Paulis in a
 product. */
 struct GateTarget {
     enum Kind : uint8_t { QUBIT, PAULI, REC, COMBINER };
-    Kind kind = QUBIT;
-    char pauli = 0;       //!< 'X', 'Y' or 'Z' when kind == PAULI
-    bool inverted = false;  //!< '!' prefix: flips the recorded result
-    int64_t value = 0;      //!< qubit index, or the (negative) lookback for REC
+    //! The largest qubit index, and the furthest record lookback.
+    static constexpr int32_t MAX_VALUE = (1 << 26) - 1;
+
+    // Packed into 4 bytes, because a large circuit is mostly targets.
+    uint32_t kind : 2;        //!< a Kind
+    uint32_t inverted : 1;    //!< '!' prefix: flips the recorded result
+    uint32_t pauli_code : 2;  //!< 1, 2, 3 for X, Y, Z when kind == PAULI, else 0
+    int32_t value : 27;       //!< qubit index, or the (negative) lookback for REC
+
+    GateTarget() : kind(QUBIT), inverted(0), pauli_code(0), value(0) {}
+    //! 'X', 'Y' or 'Z' when kind == PAULI, else 0.
+    char pauli() const { return "\0XYZ"[pauli_code]; }
 
     static GateTarget qubit(uint64_t q, bool inverted = false);
     static GateTarget pauli_target(char p, uint64_t q, bool inverted = false);
@@ -52,6 +61,7 @@ struct GateTarget {
     bool operator==(const GateTarget &o) const;
     bool operator!=(const GateTarget &o) const { return !(*this == o); }
 };
+static_assert(sizeof(GateTarget) == 4, "GateTarget should pack into 4 bytes");
 
 class Circuit;
 
@@ -124,10 +134,10 @@ class Circuit {
     std::vector<Instruction> instructions;
 
     Circuit() = default;
-    explicit Circuit(const std::string &text);
+    explicit Circuit(std::string_view text);
 
     //! Parse Stim program text and append its instructions.
-    void append_from_text(const std::string &text);
+    void append_from_text(std::string_view text);
     //! Append one instruction, validating it. Fuses with the previous
     //! instruction when Stim would.
     void append(const std::string &name, const std::vector<GateTarget> &targets,
@@ -166,7 +176,7 @@ class Circuit {
     ShotResult run(std::mt19937_64 &rng, bool noiseless) const;
 
   private:
-    void append_text_into(const std::string &text, size_t &pos, int depth);
+    void append_text_into(std::string_view text, size_t &pos, int depth);
 };
 
 namespace detail {

@@ -139,7 +139,6 @@ class GraphRegister {
     void add_edge(VertexIndex v1, VertexIndex v2);
     void del_edge(VertexIndex v1, VertexIndex v2);
     void toggle_edge(VertexIndex v1, VertexIndex v2);
-    vector<vector<unsigned long>> adjacency_matrix() const;
     vector<unordered_set<unsigned long>> adjacency_list() const;
     vector<string> vop_list() const;
     vector<string> stabilizer_list() const;
