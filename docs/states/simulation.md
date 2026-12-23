@@ -150,13 +150,16 @@ make different trade-offs:
 | What you can read off | the graph, the VOPs, canonical forms, LC equivalence | stabilizers and the tableau |
 | Circuits | the same text format | the same text format |
 
-On speed, Stim is the faster tableau simulator, and not by a little. This chart
-times random Clifford circuits on both, on one machine. In *local* circuits, where
-every qubit stays joined to a few neighbors, GraphSim catches up as the register
-grows. In circuits with random pairs, the graph becomes dense and Stim stays far
-ahead:
+Which one is faster depends on the circuit. This chart times random Clifford
+circuits on both, on one machine. In *local* circuits, where every qubit stays joined
+to a few neighbors, Stim is faster on small registers and GraphSim on large ones. With
+the default CZ, GraphSim takes the lead between 3,200 and 6,400 qubits, and with [fast
+CZ](/reference/settings.md) between 1,600 and 3,200. At 25,600 qubits it is about 10
+times faster than Stim in this run, and with fast CZ about 20 times; the exact numbers
+change from run to run and between machines. In circuits with random pairs, the graph
+becomes dense and Stim stays far ahead:
 
-![Time to simulate random circuits with GraphSim and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
+![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
 
 The reason is the degree $d$ from the sections above: the graph way pays off when
 qubits keep few neighbors. {cite:t}`anders2006` expect this for quantum error
@@ -164,8 +167,8 @@ correction and entanglement purification, where circuits avoid acting on one qub
 too often so that errors don't spread.
 
 (The picture is drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
-returning the final register.) So GraphSim is not a faster Stim. It is the
-simulator that keeps the graph, which is what makes drawing a state,
+returning the final register.) So GraphSim is a good fit for large, sparse states, and
+Stim for small or dense ones. GraphSim is also the simulator that keeps the graph, which is what makes drawing a state,
 [comparing states exactly](/states/canonical.md) and testing [LC
 equivalence](/states/lc-classes.md) <!-- hidden: and [loss-tolerant decoding](/loss-decoding/idea.md) -->possible. For sampling a circuit many times, GraphSim's [frame
 samplers](/circuits/frame-samplers.md) work the way Stim's do and run at about
