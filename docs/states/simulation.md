@@ -16,8 +16,9 @@ algorithm of {cite:t}`anders2006`. In short:
    qubits.
 4. A measurement cuts the qubit out of the graph.
 
-The rest of this page goes through these steps, then compares the cost with a
-tableau simulator.
+The rest of this page goes through these steps. [Comparing with
+Stim](/states/comparing-with-stim.md) compares the speed and memory with a tableau
+simulator.
 
 ## A graph and one operator per qubit
 
@@ -135,50 +136,8 @@ If the outcome is random, GraphSim draws it from the register's own seeded
 generator, so a seed gives the same outcomes on every machine. If the state fixes
 the outcome, that is what comes back.
 
-## Comparing with Stim
-
-[Stim](https://github.com/quantumlib/Stim) {cite:p}`gidney2021` simulates the same
-circuits with a tableau: $2n$ Pauli strings of length $n$, stored as bits. The two
-make different trade-offs:
-
-| | GraphSim | Stim's tableau simulator |
-| --- | --- | --- |
-| What is stored | a graph and a VOP per qubit | a $2n \times 2n$ bit table |
-| Memory | grows with the number of edges | grows as $n^2$ |
-| Single-qubit gate | one table lookup | updates a column of the table |
-| Two-qubit gate or measurement | rewrites the graph near the qubits, $O(d^2)$ | updates the whole table, $O(n)$ to $O(n^2)$ |
-| What you can read off | the graph, the VOPs, canonical forms, LC equivalence | stabilizers and the tableau |
-| Circuits | the same text format | the same text format |
-
-Which one is faster depends on the circuit. This chart times random Clifford
-circuits on both, on one machine. In *local* circuits, where every qubit stays joined
-to a few neighbors, Stim is faster on small registers and GraphSim on large ones. With
-the default CZ, GraphSim takes the lead between 3,200 and 6,400 qubits, and with [fast
-CZ](/reference/settings.md) between 1,600 and 3,200. At 25,600 qubits it is about 10
-times faster than Stim in this run, and with fast CZ about 20 times; the exact numbers
-change from run to run and between machines. In circuits with random pairs, the graph
-becomes dense and Stim stays far ahead:
-
-![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
-
-The reason is the degree $d$ from the sections above: the graph way pays off when
-qubits keep few neighbors. {cite:t}`anders2006` expect this for quantum error
-correction and entanglement purification, where circuits avoid acting on one qubit
-too often so that errors don't spread.
-
-(The picture is drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
-returning the final register.) So GraphSim is a good fit for large, sparse states, and
-Stim for small or dense ones. GraphSim is also the simulator that keeps the graph, which is what makes drawing a state,
-[comparing states exactly](/states/canonical.md) and testing [LC
-equivalence](/states/lc-classes.md) <!-- hidden: and [loss-tolerant decoding](/loss-decoding/idea.md) -->possible. For sampling a circuit many times, GraphSim's [frame
-samplers](/circuits/frame-samplers.md) work the way Stim's do and are
-[faster on one core](/reference/sampler-validation.md#speed).
-
-Every circuit GraphSim accepts is also a valid `stim.Circuit`, and the tests run
-random circuits in both and compare the results, so you can use the two side by
-side.
-
 ## Where next
 
+- [Comparing with Stim](/states/comparing-with-stim.md) shows when the graph is faster than a tableau, and when it is not.
 - [Comparing states with canonical forms](/states/canonical.md) shows the exact state behind the graph.
 - [Background and references](/reference/background.md) lists the C++ core and the papers.
