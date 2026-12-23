@@ -119,8 +119,10 @@ class GraphRegister {
     void identity(VertexIndex v);
     void hadamard(VertexIndex v);
     void phaserot(VertexIndex v);
+    void phaserot_dag(VertexIndex v);
     void bitflip(VertexIndex v);
     void phaseflip(VertexIndex v);
+    void pauli_y(VertexIndex v);
     void sqrt_x(VertexIndex v);
     void sqrt_x_dag(VertexIndex v);
     void sqrt_y(VertexIndex v);
@@ -210,6 +212,12 @@ inline void GraphRegister::bitflip(VertexIndex v) { local_op(v, lco_X); }
 
 /*! Apply a phaseflip gate (i.e. a Pauli Z) on vertex v */
 inline void GraphRegister::phaseflip(VertexIndex v) { local_op(v, lco_Z); }
+
+/*! Apply a Pauli Y on vertex v */
+inline void GraphRegister::pauli_y(VertexIndex v) { local_op(v, lco_Y); }
+
+/*! Apply the inverse of phaserot on vertex v */
+inline void GraphRegister::phaserot_dag(VertexIndex v) { local_op(v, lco_Sh); }
 
 /*! Apply a square root of X on vertex v: exp(-i pi/4 X) up to phase, which is
 HSH and Stim's SQRT_X. */

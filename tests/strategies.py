@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 import graphsim
 
 SINGLE_GATES = [
-    *("H", "S", "X", "Z"),
+    *("H", "S", "S_DAG", "X", "Y", "Z"),
     *("SQRT_X", "SQRT_X_DAG", "SQRT_Y", "SQRT_Y_DAG"),
 ]
 PAIR_GATES = ["CZ", "CX"]

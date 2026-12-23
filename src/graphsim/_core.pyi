@@ -118,6 +118,10 @@ class GraphRegister:
         """
         Apply the inverse of SQRT_Y to a vertex.
         """
+    def S_DAG(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply the inverse of S to a vertex.
+        """
     def VOP(self, arg0: typing.SupportsInt | typing.SupportsIndex, arg1: LocCliffOp) -> None:
         """
         Apply a local Clifford operation to a vertex.
@@ -125,6 +129,10 @@ class GraphRegister:
     def X(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
         """
         Apply Bit flip (X gate) to a vertex.
+        """
+    def Y(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply a Pauli Y to a vertex.
         """
     def Z(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
         """
