@@ -193,9 +193,9 @@ between machines.
 The chart above runs a whole circuit in one call. When you call one method per gate
 from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
 `TableauSimulator`, the calls themselves take time too. This chart times the same
-kinds of circuit that way: both simulators get the same list of calls, such as
+circuits that way: both simulators get the same list of calls, such as
 `reg.CZ(0, 1)` and `sim.cz(0, 1)`, and the time for one circuit is the total for making
-the simulator and all of its calls. The only single-qubit gates are $S$ and $H$.
+the simulator and all of its calls.
 
 ![Time to simulate random circuits with one method call per gate, with GraphRegister and with Stim's TableauSimulator, against the number of qubits](/images/states/stim-comparison-api.png)
 
@@ -203,10 +203,10 @@ Stim has two lines, because it can measure all the qubits in one `measure_many()
 or one at a time with `measure()`, as when later gates depend on each result. Each
 `measure()` call reworks the whole tableau. Against `measure_many()`:
 
-- In local circuits, `GraphRegister` is faster at every size, about 40 times at 25,600
+- In local circuits, `GraphRegister` is faster at every size, about 35 times at 25,600
   qubits.
-- With random pairs, Stim is ahead from 400 qubits on, or from 1,600 with fast CZ.
-- With all pairs, `GraphRegister` is about 4 times faster.
+- With random pairs, Stim is ahead from 200 qubits on, or from 400 with fast CZ.
+- With all pairs, `GraphRegister` is about 3 times faster.
 
 Many edges alone don't make GraphSim slow. In the complete graph every CZ meets a VOP
 that commutes with it, so it only toggles one edge. The slow case is a dense graph whose

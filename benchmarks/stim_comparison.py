@@ -15,8 +15,7 @@ the machine.
 - stim-comparison.png times whole circuits: ``Circuit.simulate_shot`` (which also
   returns the final register) against ``TableauSimulator.do_circuit``.
 - stim-comparison-api.png times one Python method call per gate or measurement:
-  ``GraphRegister`` against ``TableauSimulator``, including making the simulator. It
-  uses only H and S as single-qubit gates, because GraphRegister has no SQRT_X method.
+  ``GraphRegister`` against ``TableauSimulator``, including making the simulator.
   Stim is timed twice: measuring with one ``measure_many`` call, and with one
   ``measure`` call per qubit, which reworks the whole tableau every time.
 
@@ -56,8 +55,9 @@ SIZES = {
 }
 
 
-def circuit_text(n, kind, seed=0, gates=("S", "H", "SQRT_X")):
+def circuit_text(n, kind, seed=0):
     rng = random.Random(seed)
+    gates = ["S", "H", "SQRT_X"]
     lines = ["H " + " ".join(map(str, range(n)))]
     if kind == "local":
         for layer in range(6):
@@ -107,7 +107,7 @@ def circuit_runs(n, kind):
 def api_runs(n, kind):
     """Make the same method calls, one per gate or measurement, on each simulator."""
     calls = []
-    for line in circuit_text(n, kind, gates=("S", "H")).splitlines():
+    for line in circuit_text(n, kind).splitlines():
         name, *targets = line.split()
         targets = [int(t) for t in targets]
         step = 2 if name == "CZ" else 1
@@ -115,14 +115,26 @@ def api_runs(n, kind):
 
     def run_graphsim():
         reg = graphsim.GraphRegister(n, seed=1)
-        methods = {"H": reg.H, "S": reg.S, "CZ": reg.CZ, "M": reg.measure}
+        methods = {
+            "H": reg.H,
+            "S": reg.S,
+            "SQRT_X": reg.SQRT_X,
+            "CZ": reg.CZ,
+            "M": reg.measure,
+        }
         for name, targets in calls:
             methods[name](*targets)
 
     def run_stim(many):
         sim = stim.TableauSimulator(seed=1)
         sim.set_num_qubits(n)
-        methods = {"H": sim.h, "S": sim.s, "CZ": sim.cz, "M": sim.measure}
+        methods = {
+            "H": sim.h,
+            "S": sim.s,
+            "SQRT_X": sim.sqrt_x,
+            "CZ": sim.cz,
+            "M": sim.measure,
+        }
         for name, targets in calls:
             if many and name == "M":
                 break
