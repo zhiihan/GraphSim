@@ -165,6 +165,7 @@ class GraphRegister {
     int graph_X_measure(VertexIndex v, bool *determined = NULL, int force = -1);
     void toggle_edges(vector<VertexIndex> vs1, vector<VertexIndex> vs2);
     void toggle_clique(const vector<VertexIndex> &vs);
+    void lc_rewrite_repeated(VertexIndex v, unsigned times);
     bool remove_byprod_op(VertexIndex v, VertexIndex use_not);
     void cphase_with_table(VertexIndex v1, VertexIndex v2);
     ConnectionInfo getConnectionInfo(VertexIndex v1, VertexIndex v2);
