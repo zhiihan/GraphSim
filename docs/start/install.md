@@ -1,6 +1,6 @@
 # Install
 
-GraphStateSim needs Python 3.12 or later. Install it from PyPI:
+GraphSim needs Python 3.12 or later. Install it from PyPI:
 
 ```bash
 pip install graphstatesim

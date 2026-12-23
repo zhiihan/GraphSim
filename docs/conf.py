@@ -81,7 +81,7 @@ autodoc_member_order = "bysource"
 html_copy_source = False
 
 html_theme = "furo"
-html_title = "GraphStateSim"
+html_title = "GraphSim"
 html_static_path = ["_static"]
 html_favicon = "_static/favicon.svg"
 
