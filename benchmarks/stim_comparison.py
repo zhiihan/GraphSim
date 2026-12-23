@@ -71,7 +71,7 @@ def best_graphsim(circuit, fast):
 
 
 def main():
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharex=True, sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
     titles = {
         "local": "local circuits (small degree)",
         "random": "random pairs (dense graph)",
