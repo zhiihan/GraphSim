@@ -161,6 +161,31 @@ becomes dense and Stim stays far ahead:
 
 ![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
 
+The two kinds of circuit differ in the degree, the number of neighbors of a qubit in
+the graph. Both start with an $H$ on every qubit and end by measuring every fourth one:
+
+- *Local* circuits put the qubits on a line and apply six alternating layers of CZs
+  between neighbors. After each layer, every qubit gets a random $S$, $H$ or
+  $\sqrt{X}$ with probability 0.3. Just before the measurements the average degree is
+  about 3 at any size (3.2 at 25,600 qubits, and at most 19).
+- *Random pairs* applies $3n$ CZs, each between two random qubits and followed by a
+  random $S$, $H$ or $\sqrt{X}$ on a random qubit. The average degree grows with the
+  register, to about a quarter of the other qubits (859 at 3,200 qubits).
+
+The chart above runs a whole circuit in one call. When you call one method per gate
+from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
+`TableauSimulator`, the calls themselves take time too. This chart times the same
+kinds of circuit that way, with only $S$ and $H$ as single-qubit gates:
+
+![Time to simulate random circuits with one method call per gate, with GraphRegister and with Stim's TableauSimulator, against the number of qubits](/images/states/stim-comparison-api.png)
+
+`GraphRegister` is faster for local circuits at every size here, 20 to 30 times at
+25,600 qubits. For random pairs, Stim is ahead at every size, or from 800 qubits on
+with fast CZ. That is with Stim measuring all the qubits in one `measure_many` call. With
+one `measure` call per qubit, as when later gates depend on each result, Stim reworks
+its whole tableau every time, and `GraphRegister` is faster on local circuits by about
+90 times at 1,600 qubits.
+
 The reason is the degree $d$ from the sections above: the graph way pays off when
 qubits keep few neighbors. {cite:t}`anders2006` expect this for quantum error
 correction and entanglement purification, where circuits avoid acting on one qubit
