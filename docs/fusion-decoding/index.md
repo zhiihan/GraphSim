@@ -61,6 +61,33 @@ $\frac14\eta^4$, $\eta^2 - \eta^4$ and $1 - \eta^2$. `p_fail`, `p_erase` and
 don't change with the loss. The ancillas are as lossy as the two photons being
 fused, unless `ancilla_transmission` sets their own transmission.
 
+With a list of levels the decoder chooses one for each fusion, and every fusion
+in `actions()` comes once per level:
+
+```python
+>>> choose = graphsim.FusionDecoder(pentagon, boost=[0, 1], method="optimal", transmission=0.9, bases=["XX/ZZ", "YY/XX"])
+>>> s = choose.initial_state()
+>>> choose.next_action(s)
+fuse(1, 1, XX/ZZ, failure XX, boost 1)
+>>> choose.next_action(s.apply(choose.next_action(s), "lost"))
+fuse(2, 2, XX/ZZ, failure XX)
+```
+
+How often the pentagon's logical fusion succeeds under `"optimal"`:
+
+| Loss | No boosting | All boosted | Chosen per fusion |
+| --- | --- | --- | --- |
+| 0.05 | 0.826 | 0.873 | 0.874 |
+| 0.07 | 0.776 | 0.804 | 0.811 |
+| 0.09 | 0.725 | 0.731 | 0.745 |
+| 0.12 | 0.649 | 0.622 | 0.656 |
+| 0.15 | 0.573 | 0.517 | 0.577 |
+
+`"greedy"` picks the level after which its best plan is most likely to work. It
+can do worse than the better fixed level, mostly when it plans for flips.
+`p_flip` can be a list too, one per level: with one number, a flip is as likely
+per attempt at every level, so less likely per success when boosted.
+
 ## When the logical fusion has succeeded
 
 The logical parity $X_a X_b$ (or $Z_a Z_b$) is known once the parity times some

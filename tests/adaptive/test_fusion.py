@@ -483,7 +483,7 @@ def test_a_lost_ancilla_erases_a_boosted_fusion(boost):
 
 def test_ancilla_transmission():
     code = pentagon()
-    s = graphsim.FusionDecoder(code).initial_state()
+    s = graphsim.FusionDecoder(code, boost=1).initial_state()
     fusion = next(a for a in s.actions() if a.is_fusion)
 
     def success(eta, **kwargs):
@@ -536,4 +536,96 @@ def test_boost_arguments():
     assert "boost=2" in repr(graphsim.FusionDecoder(code, boost=2))
     for bad in [{"boost": -1}, {"boost": 11}, {"ancilla_transmission": 1.5}]:
         with pytest.raises(ValueError, match=next(iter(bad))):
+            graphsim.FusionDecoder(code, **bad)
+
+
+def test_choosing_the_boost_level_of_each_fusion():
+    d = graphsim.FusionDecoder(pentagon(), boost=[1, 0], transmission=0.9)
+    assert (d.boost, d.p_fail, d.p_flip) == ((0, 1), (0.5, 0.25), (0, 0))
+    s = d.initial_state()
+    fusions = [a for a in s.actions() if a.is_fusion]
+    # Per pair of qubits: 6 pairings, 3 failure bases and 2 levels.
+    assert len(fusions) == len(set(fusions)) == 16 * 6 * 3 * 2
+    plain, boosted = (next(a for a in fusions if a.boost == k) for k in (0, 1))
+    assert plain != boosted
+    assert "boost" not in repr(plain) and repr(boosted).endswith(", boost 1)")
+    for fusion, p in [(plain, 0.5 * 0.9**2), (boosted, 0.75 * 0.9**4)]:
+        assert d.branches(s, fusion)[0][0] == pytest.approx(p)
+        assert s.apply(fusion, "success").history[-1][0] == fusion
+    # Without flips the level of a fusion that succeeded makes no difference.
+    assert s.apply(plain, "success").key() == s.apply(boosted, "success").key()
+    assert s.fuse(1, 1).history[-1][0].boost == 0
+    assert s.fuse(1, 1, boost=1).history[-1][0].boost == 1
+    with pytest.raises(ValueError, match="no fusions at boost level 2"):
+        s.fuse(1, 1, boost=2)
+
+    flips = graphsim.FusionDecoder(pentagon(), boost=[0, 1], p_flip=[0.1, 0.01])
+    s = flips.initial_state()
+    assert s.fuse(1, 1).key() != s.fuse(1, 1, boost=1).key()
+
+
+@pytest.mark.parametrize("method", ["greedy", "transversal", "optimal"])
+@pytest.mark.parametrize("flip_weight", [0, 20])
+def test_choice_of_level_matches_branches(method, flip_weight):
+    """probabilities() and the sampler agree with a walk over branches when levels are mixed."""
+    code = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 0)], 0)
+    d = graphsim.FusionDecoder(
+        code,
+        boost=[0, 1],
+        p_flip=[0.05, 0.02],
+        flip_weight=flip_weight,
+        transmission=0.92,
+        method=method,
+        bases=["XX/ZZ", "YY/XX"],
+    )
+    memo = {}
+
+    def value(state):
+        action = d.next_action(state)
+        if action is None:
+            right = state.success and state.accepted and not state.logical_error
+            return np.array([state.success, right], float)
+        key = state.key()
+        if key not in memo:
+            memo[key] = sum(p * value(s) for p, s in d.branches(state, action))
+        return memo[key]
+
+    exact = d.probabilities()
+    assert value(d.initial_state()) == pytest.approx(
+        [exact["success"], exact["correct"]]
+    )
+    shots = d.sample_shots(0.92, 20_000, seed=2)
+    p = exact["success"]
+    assert abs((shots > 0).mean() - p) <= 5 * np.sqrt(p * (1 - p) / len(shots))
+
+
+@pytest.mark.parametrize("flip_weight", [0, 20])
+def test_optimal_choice_of_level_is_at_least_the_best_fixed_one(flip_weight):
+    def score(boost, p_flip, eta):
+        d = graphsim.FusionDecoder(
+            pentagon(),
+            boost=boost,
+            p_flip=p_flip,
+            flip_weight=flip_weight,
+            transmission=eta,
+            method="optimal",
+            bases=["XX/ZZ", "YY/XX"],
+        )
+        p = d.probabilities()
+        return p["correct"] - flip_weight * p["wrong"]
+
+    mixed = score([0, 1], [0.01, 0.015], 0.93)
+    fixed = max(score(0, 0.01, 0.93), score(1, 0.015, 0.93))
+    assert mixed > fixed + 1e-3
+
+
+def test_boost_level_arguments():
+    code = pentagon()
+    for bad, match in [
+        ({"boost": []}, "at least one level"),
+        ({"boost": [0, 0]}, "twice"),
+        ({"boost": [0, 1], "p_fail": 0.5}, "one value per level"),
+        ({"boost": [0, 1], "p_flip": [0.1]}, "one value per boost level"),
+    ]:
+        with pytest.raises(ValueError, match=match):
             graphsim.FusionDecoder(code, **bad)
