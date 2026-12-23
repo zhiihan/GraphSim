@@ -153,9 +153,9 @@ make different trade-offs:
 Which one is faster depends on the circuit. This chart times random Clifford
 circuits on both, on one machine. In *local* circuits, where every qubit stays joined
 to a few neighbors, Stim is faster on small registers and GraphSim on large ones. With
-the default CZ, GraphSim takes the lead between 3,200 and 6,400 qubits, and with [fast
-CZ](/reference/settings.md) between 1,600 and 3,200. At 25,600 qubits it is about 10
-times faster than Stim in this run, and with fast CZ about 20 times; the exact numbers
+the default CZ, GraphSim takes the lead between 1,600 and 3,200 qubits, and with [fast
+CZ](/reference/settings.md) between 800 and 1,600. At 25,600 qubits it is about 30
+times faster than Stim in this run, and with fast CZ about 70 times; the exact numbers
 change from run to run and between machines. In circuits with random pairs, the graph
 becomes dense and Stim stays far ahead:
 
