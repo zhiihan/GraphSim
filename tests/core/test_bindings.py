@@ -53,6 +53,25 @@ def test_local_clifford_rotations():
     assert gr.stabilizer_list() == ["-X"]
 
 
+@pytest.mark.parametrize(
+    "gate, images",
+    [
+        # The images of X, Y and Z.
+        ("SQRT_X", ["+X", "+Z", "-Y"]),
+        ("SQRT_X_DAG", ["+X", "-Z", "+Y"]),
+        ("SQRT_Y", ["-Z", "+Y", "+X"]),
+        ("SQRT_Y_DAG", ["+Z", "+Y", "-X"]),
+    ],
+)
+def test_square_root_gates(gate, images):
+    for prepare, image in zip(["H", "HS", ""], images, strict=True):
+        gr = graphsim.GraphRegister(1)
+        for g in prepare:
+            getattr(gr, g)(0)
+        getattr(gr, gate)(0)
+        assert gr.stabilizer_list() == [image]
+
+
 def test_disconnected_qubits():
     """Test qubits that have no edges between them"""
     gr = graphsim.GraphRegister(2)

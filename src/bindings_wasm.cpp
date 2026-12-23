@@ -103,6 +103,10 @@ struct Register {
     void S(unsigned v) { gr.phaserot(v); }
     void X(unsigned v) { gr.bitflip(v); }
     void Z(unsigned v) { gr.phaseflip(v); }
+    void SQRT_X(unsigned v) { gr.sqrt_x(v); }
+    void SQRT_X_DAG(unsigned v) { gr.sqrt_x_dag(v); }
+    void SQRT_Y(unsigned v) { gr.sqrt_y(v); }
+    void SQRT_Y_DAG(unsigned v) { gr.sqrt_y_dag(v); }
     void I(unsigned v) { gr.identity(v); }
 
     void CZ(unsigned a, unsigned b) {
@@ -628,6 +632,10 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("S", &Register::S)
         .function("X", &Register::X)
         .function("Z", &Register::Z)
+        .function("SQRT_X", &Register::SQRT_X)
+        .function("SQRT_X_DAG", &Register::SQRT_X_DAG)
+        .function("SQRT_Y", &Register::SQRT_Y)
+        .function("SQRT_Y_DAG", &Register::SQRT_Y_DAG)
         .function("I", &Register::I)
         .function("CZ", &Register::CZ)
         .function("CX", &Register::CX)

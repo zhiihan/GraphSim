@@ -58,6 +58,7 @@ every vertex operator, since $H|+\rangle = |0\rangle$.
 | Method | Gate |
 | --- | --- |
 | {py:obj}`H(v) <graphsim.GraphRegister.H>`, {py:obj}`S(v) <graphsim.GraphRegister.S>`, {py:obj}`X(v) <graphsim.GraphRegister.X>`, {py:obj}`Z(v) <graphsim.GraphRegister.Z>` | Hadamard $H$, $S = \mathrm{diag}(1, i)$, Pauli $X$, Pauli $Z$ |
+| {py:obj}`SQRT_X(v) <graphsim.GraphRegister.SQRT_X>`, {py:obj}`SQRT_X_DAG(v) <graphsim.GraphRegister.SQRT_X_DAG>`, {py:obj}`SQRT_Y(v) <graphsim.GraphRegister.SQRT_Y>`, {py:obj}`SQRT_Y_DAG(v) <graphsim.GraphRegister.SQRT_Y_DAG>` | $\sqrt{X}$, $\sqrt{Y}$ and their inverses, with the same signs as Stim |
 | {py:obj}`I(v) <graphsim.GraphRegister.I>` (also {py:obj}`Id <graphsim.GraphRegister.Id>`, {py:obj}`identity <graphsim.GraphRegister.identity>`) | nothing, but grows the register to include `v` |
 | {py:obj}`VOP(v, op) <graphsim.GraphRegister.VOP>` | any of the 24 local Cliffords, as a {class}`~graphsim.LocCliffOp` (below) |
 | {py:obj}`CZ(a, b) <graphsim.GraphRegister.CZ>` | controlled-Z |

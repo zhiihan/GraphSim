@@ -250,6 +250,10 @@ PYBIND11_MODULE(_core, m) {
         .def("S", &GraphRegister::phaserot, "Apply Phase rotation (S gate) to a vertex.")
         .def("X", &GraphRegister::bitflip, "Apply Bit flip (X gate) to a vertex.")
         .def("Z", &GraphRegister::phaseflip, "Apply Phase flip (Z gate) to a vertex.")
+        .def("SQRT_X", &GraphRegister::sqrt_x, "Apply a square root of X to a vertex, as Stim's SQRT_X.")
+        .def("SQRT_X_DAG", &GraphRegister::sqrt_x_dag, "Apply the inverse of SQRT_X to a vertex.")
+        .def("SQRT_Y", &GraphRegister::sqrt_y, "Apply a square root of Y to a vertex, as Stim's SQRT_Y.")
+        .def("SQRT_Y_DAG", &GraphRegister::sqrt_y_dag, "Apply the inverse of SQRT_Y to a vertex.")
         .def("CZ", [](GraphRegister &gr, VertexIndex a, VertexIndex b) {
             if (a == b) throw py::value_error("CZ needs two different qubits.");
             gr.cphase(a, b);
