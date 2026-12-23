@@ -643,16 +643,29 @@ int GraphRegister::measure(VertexIndex v, LocCliffOp basis, bool *determined,
 //! Do a neighborhood inversion (i.e. local complementation) about vertex v.
 /* This changes the state's graph representation but not the state itself, as
 the necessary correction to the VOps are applied. */
-void GraphRegister::lc_rewrite(VertexIndex v) {
-// Invert the neighborhood:
+void GraphRegister::lc_rewrite(VertexIndex v) { lc_rewrite_repeated(v, 1); }
+
+//! The same as calling lc_rewrite(v) the given number of times.
+/*! Complementing the neighborhood twice restores it, so the edges change only
+if times is odd. The VOps are multiplied each time, and four times is the
+identity. An even number therefore costs O(d) instead of O(d^2). */
+void GraphRegister::lc_rewrite_repeated(VertexIndex v, unsigned times) {
+    times %= 4;
+    if (times == 0) return;
+    // Invert the neighborhood:
     const vector<VertexIndex> vn = to_vector(vertices[v].neighbors);
-    toggle_clique(vn);
-    // and adjust the local Cliffords:
-    for (VertexIndex i : vn) {
-        vertices[i].byprod = vertices[i].byprod * lco_spiZ.herm_adjoint();
+    if (times % 2) toggle_clique(vn);
+    // and adjust the local Cliffords, of the neighbors and of v:
+    LocCliffOp on_neighbors = lco_Id;
+    LocCliffOp on_v = lco_Id;
+    for (unsigned k = 0; k < times; k++) {
+        on_neighbors = on_neighbors * lco_spiZ.herm_adjoint();
+        on_v = on_v * lco_smiX.herm_adjoint();
     }
-    // finally, adjust the local Clifford of v:
-    vertices[v].byprod = vertices[v].byprod * lco_smiX.herm_adjoint();
+    for (VertexIndex i : vn) {
+        vertices[i].byprod = vertices[i].byprod * on_neighbors;
+    }
+    vertices[v].byprod = vertices[v].byprod * on_v;
 }
 
 //! Do local complementation about vertex v, only changing the edges (not local Cliffords).
@@ -681,15 +694,16 @@ bool GraphRegister::remove_byprod_op(VertexIndex v, VertexIndex avoid) {
     // than 'avoid', or 'avoid' itself if it is the only neighbor.
     VertexIndex vb = lowest_neighbor(vertices[v].neighbors, avoid);
     const char *comp = comp_tbl[vertices[v].byprod.op];
-    for (int pos = strlen(comp) - 1; pos >= 0; pos--) {
-        if (comp[pos] == 'U') {
-            // A U will vanish if we do an inversion on v
-            lc_rewrite(v);
-        } else {
-            assert(comp[pos] == 'V');
-            // For this we need to invert on a neighbor of v
-            lc_rewrite(vb);
-        }
+    for (int pos = strlen(comp) - 1; pos >= 0;) {
+        // Take a run of the same generator together: UUUU, for a VOp that is
+        // already the identity, then costs nothing.
+        const char generator = comp[pos];
+        unsigned times = 0;
+        for (; pos >= 0 && comp[pos] == generator; pos--) times++;
+        assert(generator == 'U' || generator == 'V');
+        // A U will vanish if we do an inversion on v. For a V we need to
+        // invert on a neighbor of v.
+        lc_rewrite_repeated(generator == 'U' ? v : vb, times);
     }
     // Now, we should have lco_Id left
     assert(vertices[v].byprod == lco_Id);
