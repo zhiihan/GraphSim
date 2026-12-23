@@ -310,9 +310,9 @@ where CZ_{x,x} means Z_x. A sign on P multiplies the result by Q_2, and a
 sign on Q multiplies it by P_1. The local operators on the left are absorbed
 into the VOps.
 
-Returns false, changing nothing, if neither P nor Q is +-Z: then every
-update needs O(d^2) edge toggles (Theorem IV.2 there), and cphase uses the
-original algorithm. Requires v1 != v2, both in range. */
+Returns false, changing nothing, if neither P nor Q is +-Z: then, in the
+worst case, any update needs Omega(d^2) edge toggles (Theorem IV.2 there), and
+cphase uses the original algorithm. Requires v1 != v2, both in range. */
 bool GraphRegister::cphase_fast(VertexIndex v1, VertexIndex v2) {
     assert(v1 != v2 && v1 < vertices.size() && v2 < vertices.size());
     LocCliffOp p = lco_Z;
