@@ -3,7 +3,7 @@ graphsim package
 
 .. automodule:: graphsim
    :members:
-   :exclude-members: ConcatenatedCode, ConcatenatedDecoder, FusionBasis, FusionDecoder, FusionTask, LossDecoder, LossTask, fusion_decoders, loss_circuit, loss_decoders
+   :exclude-members: ConcatenatedCode, ConcatenatedDecoder, FusionBasis, FusionDecoder, FusionTask, LossDecoder, LossTask, SplitDecomposition, SplitNode, fusion_decoders, loss_circuit, loss_decoders, split_decomposition
    :show-inheritance:
    :undoc-members:
 
