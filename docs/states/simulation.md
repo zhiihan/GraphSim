@@ -175,7 +175,9 @@ the graph. Both start with an $H$ on every qubit and end by measuring every four
 The chart above runs a whole circuit in one call. When you call one method per gate
 from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
 `TableauSimulator`, the calls themselves take time too. This chart times the same
-kinds of circuit that way, with only $S$ and $H$ as single-qubit gates:
+kinds of circuit that way: both simulators get the same list of calls, such as
+`reg.CZ(0, 1)` and `sim.cz(0, 1)`, and each point is the total time for all of them.
+The only single-qubit gates are $S$ and $H$.
 
 ![Time to simulate random circuits with one method call per gate, with GraphRegister and with Stim's TableauSimulator, against the number of qubits](/images/states/stim-comparison-api.png)
 

@@ -168,12 +168,12 @@ def main():
     draw(
         api_runs,
         "stim-comparison-api.png",
-        "time for all calls (ms)",
+        "time for one circuit,\ngate by gate (ms)",
         (
-            "GraphRegister",
-            "GraphRegister, fast CZ",
-            "TableauSimulator, measure_many",
-            "TableauSimulator, measure",
+            "GraphSim GraphRegister",
+            "GraphSim GraphRegister, fast CZ",
+            "Stim TableauSimulator, measuring all at once",
+            "Stim TableauSimulator, measuring one by one",
         ),
     )
 
