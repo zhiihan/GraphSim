@@ -1,6 +1,6 @@
 """Time GraphSim against Stim on Clifford circuits, and measure their memory.
 
-Draws the charts in docs/states/simulation.md. Three kinds of circuit on n qubits:
+Draws the charts in docs/states/comparing-with-stim.md. Three kinds of circuit on n qubits:
 
 - local: six layers of nearest-neighbor CZs on a line with a few single-qubit
   gates, so every qubit keeps a small degree;

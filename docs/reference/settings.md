@@ -54,5 +54,5 @@ can see a different result. That is why it is off by default.
 - Copies, merged registers ({py:obj}`merge <graphsim.GraphRegister.merge>`, `+`) and registers grown by a gate past
   their end keep the setting of the register they came from.
 
-**Speed.** In the [comparison with Stim](/states/simulation.md#comparing-with-stim),
+**Speed.** In the [comparison with Stim](/states/comparing-with-stim.md),
 it made circuits up to 3.5 times faster, with the largest gains on large, dense graphs.
