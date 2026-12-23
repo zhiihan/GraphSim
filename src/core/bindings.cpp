@@ -8,6 +8,7 @@
 
 #include "core/graphsim.h"
 #include "core/loccliff.h"
+#include "core/split_decomposition.h"
 #include "core/stabilizer.h"
 
 namespace py = pybind11;
@@ -25,6 +26,22 @@ void require_pauli(const LocCliffOp &op, const char *what) {
     if (op.op > lco_Z.op) {
         throw py::value_error(std::string(what) + " must be a Pauli (I, X, Y or Z), got " + op.get_name() + ".");
     }
+}
+
+const char *kind_name(SplitKind kind) {
+    switch (kind) {
+        case SplitKind::single: return "single";
+        case SplitKind::clique: return "clique";
+        case SplitKind::star: return "star";
+        case SplitKind::prime: break;
+    }
+    return "prime";
+}
+
+SplitMethod split_method(const std::string &name) {
+    if (name == "incremental") return SplitMethod::incremental;
+    if (name == "edge_tests") return SplitMethod::edge_tests;
+    throw py::value_error("method must be 'incremental' or 'edge_tests', got '" + name + "'.");
 }
 
 //! What repr(GraphRegister) shows.
@@ -234,6 +251,22 @@ PYBIND11_MODULE(_core, m) {
           )doc");
     m.def("default_fast_cphase", &GraphRegister::default_fast_cphase,
           "Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.");
+
+    // Declared before GraphRegister, whose split_decomposition returns one, and
+    // defined after it.
+    py::class_<SplitNode> split_node(m, "SplitNode", R"doc(
+        One node of a SplitDecomposition: a clique, a star or a prime graph.
+
+        Its vertices are qubits and markers. For an n-qubit register, a number
+        below n is a qubit and one from n up is a marker, which stands for the
+        rest of the graph beyond one edge of the tree.
+        )doc");
+    py::class_<SplitDecomposition> split_decomposition_class(m, "SplitDecomposition", R"doc(
+        The split decomposition of a register's graph, from GraphRegister.split_decomposition().
+
+        A tree (one per connected component) whose nodes are small graphs. It is
+        unique, and it is numbered in a way that depends only on the graph.
+        )doc");
 
     m.def("set_repr_mode", [](const std::string &mode) {
               if (mode == "vop") repr_mode = ReprMode::vop;
@@ -496,6 +529,22 @@ PYBIND11_MODULE(_core, m) {
             most 2n local complementations (short, but not always the shortest),
             found in O(n^4).
             )doc")
+        .def("split_decomposition", [](const GraphRegister &gr, const std::string &method) {
+            return split_decomposition(gr, split_method(method));
+        }, py::arg("method") = "incremental", R"doc(
+            The split decomposition of the graph: its unique tree of cliques, stars and prime graphs.
+
+            A split is a cut with at least two qubits on each side whose edges join
+            every qubit of some subset of one side to every qubit of some subset of
+            the other. VOPs are ignored, and the register does not change. Each
+            connected component gets its own tree.
+
+            ``method`` picks the algorithm, not the result. ``"incremental"``
+            inserts the qubits one by one (Gioan, Paul, Tedder and Corneil,
+            arXiv:1104.3283) and is almost linear in qubits plus edges.
+            ``"edge_tests"`` looks for a split across one edge at a time, in
+            O(n^3/64), and is there to check the other.
+            )doc")
         .def("is_reduced", &GraphRegister::is_reduced, "Whether the register is in reduced form.")
         .def("is_canonical", &GraphRegister::is_canonical, "Whether the register is in canonical form.")
         .def("canonical_key", [](const GraphRegister &gr) {
@@ -583,6 +632,52 @@ PYBIND11_MODULE(_core, m) {
                 default: return vop_text(gr);
             }
         }, "The state as text, in the form chosen with graphsim.set_repr_mode.");
+
+    split_node
+        .def_property_readonly("kind", [](const SplitNode &s) { return kind_name(s.kind); },
+             "``\"clique\"``, ``\"star\"``, ``\"prime\"``, or ``\"single\"`` for an isolated qubit. Two joined qubits are a clique.")
+        .def_readonly("vertices", &SplitNode::vertices, "The qubits and markers of the node, ascending.")
+        .def_readonly("center", &SplitNode::center, "The center of a star, otherwise None.")
+        .def_property_readonly("edges", &SplitNode::edges, "The edges between the node's vertices, as (a, b) with a < b.")
+        .def("register", &SplitNode::graph_register,
+             "The node's own graph state, with identity VOPs. Qubit i of it stands for ``vertices[i]``.")
+        .def("__repr__", [](const SplitNode &s) {
+            std::ostringstream oss;
+            oss << "<SplitNode " << kind_name(s.kind) << " [";
+            for (size_t i = 0; i < s.vertices.size(); i++) oss << (i ? ", " : "") << s.vertices[i];
+            oss << "]";
+            if (s.center) oss << " center " << *s.center;
+            oss << ">";
+            return oss.str();
+        });
+    split_decomposition_class
+        .def_readonly("num_qubits", &SplitDecomposition::num_qubits, "The number of qubits of the register.")
+        .def_readonly("nodes", &SplitDecomposition::nodes, "The nodes of the tree.")
+        .def_readonly("marker_pairs", &SplitDecomposition::marker_pairs,
+             "The edges of the tree, as pairs of markers: pair k is (num_qubits + 2k, num_qubits + 2k + 1).")
+        .def("splits", &SplitDecomposition::splits, R"doc(
+            The strong splits, those that no other split crosses, one per marker pair.
+
+            Each is given by its smaller side within its connected component (the
+            side with the smallest qubit when they are equal). Local
+            complementation does not change them.
+            )doc")
+        .def_property_readonly("is_distance_hereditary", &SplitDecomposition::is_distance_hereditary,
+             "Whether no node is prime: each component can be built by adding leaves and twins.")
+        .def_property_readonly("is_prime", &SplitDecomposition::is_prime,
+             "Whether the graph is prime: connected, with 5 or more qubits and no split.")
+        .def("recompose", &SplitDecomposition::recompose, "A register with the original graph and identity VOPs.")
+        .def("__repr__", [](const SplitDecomposition &d) {
+            size_t count[4] = {0, 0, 0, 0};
+            for (const SplitNode &s : d.nodes) count[(int)s.kind]++;
+            std::ostringstream oss;
+            oss << "<SplitDecomposition of " << d.num_qubits << " qubits: ";
+            const char *names[4] = {"single", "clique", "star", "prime"};
+            for (int k = 1; k < 4; k++) oss << (k > 1 ? ", " : "") << count[k] << " " << names[k];
+            if (count[0]) oss << ", " << count[0] << " single";
+            oss << ">";
+            return oss.str();
+        });
 
     bind_circuit(m);
     bind_graphcode(m);

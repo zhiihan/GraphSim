@@ -6,7 +6,7 @@ import collections.abc
 import numpy
 import numpy.typing
 import typing
-__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'StabilizerGraph', 'VopGraph', 'ZxGraph', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'repr_mode', 'set_default_fast_cphase', 'set_repr_mode', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'SplitDecomposition', 'SplitNode', 'StabilizerGraph', 'VopGraph', 'ZxGraph', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'repr_mode', 'set_default_fast_cphase', 'set_repr_mode', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
 class LocCliffOp:
     """
     Class representing a Local Clifford Operator.
@@ -74,6 +74,88 @@ class LocCliffOp:
     @op.setter
     def op(self, arg1: typing.SupportsInt | typing.SupportsIndex) -> None:
         ...
+class SplitNode:
+    """
+            One node of a SplitDecomposition: a clique, a star or a prime graph.
+    
+            Its vertices are qubits and markers. For an n-qubit register, a number
+            below n is a qubit and one from n up is a marker, which stands for the
+            rest of the graph beyond one edge of the tree.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    def register(self) -> GraphRegister:
+        """
+        The node's own graph state, with identity VOPs. Qubit i of it stands for ``vertices[i]``.
+        """
+    @property
+    def center(self) -> int | None:
+        """
+        The center of a star, otherwise None.
+        """
+    @property
+    def edges(self) -> list[tuple[int, int]]:
+        """
+        The edges between the node's vertices, as (a, b) with a < b.
+        """
+    @property
+    def kind(self) -> str:
+        """
+        ``"clique"``, ``"star"``, ``"prime"``, or ``"single"`` for an isolated qubit. Two joined qubits are a clique.
+        """
+    @property
+    def vertices(self) -> list[int]:
+        """
+        The qubits and markers of the node, ascending.
+        """
+class SplitDecomposition:
+    """
+            The split decomposition of a register's graph, from GraphRegister.split_decomposition().
+    
+            A tree (one per connected component) whose nodes are small graphs. It is
+            unique, and it is numbered in a way that depends only on the graph.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    def recompose(self) -> GraphRegister:
+        """
+        A register with the original graph and identity VOPs.
+        """
+    def splits(self) -> list[set[int]]:
+        """
+                    The strong splits, those that no other split crosses, one per marker pair.
+        
+                    Each is given by its smaller side within its connected component (the
+                    side with the smallest qubit when they are equal). Local
+                    complementation does not change them.
+        """
+    @property
+    def is_distance_hereditary(self) -> bool:
+        """
+        Whether no node is prime: each component can be built by adding leaves and twins.
+        """
+    @property
+    def is_prime(self) -> bool:
+        """
+        Whether the graph is prime: connected, with 5 or more qubits and no split.
+        """
+    @property
+    def marker_pairs(self) -> list[tuple[int, int]]:
+        """
+        The edges of the tree, as pairs of markers: pair k is (num_qubits + 2k, num_qubits + 2k + 1).
+        """
+    @property
+    def nodes(self) -> list[SplitNode]:
+        """
+        The nodes of the tree.
+        """
+    @property
+    def num_qubits(self) -> int:
+        """
+        The number of qubits of the register.
+        """
 class VopGraph:
     """
             The graph and vertex operators of a register, from GraphRegister.vop_graph().
@@ -379,6 +461,21 @@ class GraphRegister:
                     and :math:`z \\in \\{I, Z\\}` (:math:`z` applied first), and no edge joins
                     two qubits whose :math:`c` is :math:`H`
                     (Definition III.1 of arXiv:2109.10210). A state has many reduced forms.
+        """
+    def split_decomposition(self, method: str = 'incremental') -> SplitDecomposition:
+        """
+                    The split decomposition of the graph: its unique tree of cliques, stars and prime graphs.
+        
+                    A split is a cut with at least two qubits on each side whose edges join
+                    every qubit of some subset of one side to every qubit of some subset of
+                    the other. VOPs are ignored, and the register does not change. Each
+                    connected component gets its own tree.
+        
+                    ``method`` picks the algorithm, not the result. ``"incremental"``
+                    inserts the qubits one by one (Gioan, Paul, Tedder and Corneil,
+                    arXiv:1104.3283) and is almost linear in qubits plus edges.
+                    ``"edge_tests"`` looks for a split across one edge at a time, in
+                    O(n^3/64), and is there to check the other.
         """
     def stabilizer_graph(self) -> StabilizerGraph:
         """

@@ -18,7 +18,7 @@ cd "$OUT"
 em++ -O3 -std=c++17 -DNDEBUG -fexceptions -msimd128 \
   -I "$SRC" \
   "$SRC/bindings_wasm.cpp" \
-  "$SRC/core/graphsim.cpp" "$SRC/core/lc_equivalence.cpp" "$SRC/core/loccliff.cpp" "$SRC/core/stabilizer.cpp" \
+  "$SRC/core/graphsim.cpp" "$SRC/core/lc_equivalence.cpp" "$SRC/core/loccliff.cpp" "$SRC/core/split_decomposition.cpp" "$SRC/core/stabilizer.cpp" \
   "$SRC/circuit/circuit.cpp" \
   "$SRC/adaptive/graphcode.cpp" "$SRC/adaptive/loss_decoder.cpp" "$SRC/adaptive/loss_flips.cpp" "$SRC/adaptive/loss_linear.cpp" "$SRC/adaptive/loss_state.cpp" \
   -lembind \

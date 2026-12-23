@@ -16,6 +16,11 @@ class](/states/graphregister.md), with a few differences:
 - `lc_equivalent(other)` is the same, and `lc_operation(other)` returns one VOP
   name per qubit (apply it with `VOP(v, name)`) or `null`. `lc_sequence(other)`
   returns an array of vertices or `null`.
+- `split_decomposition(method)` returns a
+  [`SplitDecomposition`](/states/split-decomposition.md) to free with
+  `delete()`. Its attributes are methods here (`nodes()`, `marker_pairs()`), and
+  each node is a plain object with `kind`, `vertices`, `center` (`null` unless
+  it is a star) and `edges`.
 
 ```js
 const gr = new gs.GraphRegister(3, 42);   // seeded

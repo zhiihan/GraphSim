@@ -213,7 +213,7 @@ https://graphsim.readthedocs.io/en/latest/
 Core:
 
 1. **Start here** (`docs/start/`): install and a five-minute quickstart.
-2. **States** (`docs/states/`): `graphsim.GraphRegister`, `graphsim.draw`, how GraphSim simulates, canonical forms and LC classes.
+2. **States** (`docs/states/`): `graphsim.GraphRegister`, `graphsim.draw`, how GraphSim simulates, canonical forms, LC classes and split decomposition.
 
 Graph codes (top level of `graphsim`):
 

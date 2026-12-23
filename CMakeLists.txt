@@ -17,6 +17,7 @@ set(SOURCES
     src/core/graphsim.cpp
     src/core/lc_equivalence.cpp
     src/core/loccliff.cpp
+    src/core/split_decomposition.cpp
     src/core/stabilizer.cpp
     # circuit: Stim-style circuits and frame samplers (never depends on adaptive)
     src/circuit/bindings_circuit.cpp
