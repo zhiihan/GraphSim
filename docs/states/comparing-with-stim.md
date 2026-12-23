@@ -132,17 +132,19 @@ At 12,800 qubits, in MB:
 
 | | Local | Random pairs | All pairs |
 | --- | --- | --- | --- |
-| Circuit simulation, GraphSim | 6.4 | 42 | 5,564 |
+| Circuit simulation, GraphSim | 4.8 | 41 | 1,191 |
 | Circuit simulation, Stim | 96 | 103 | 2,143 |
 | API simulation, `GraphRegister` | 1.2 | 16 | 21 |
 | API simulation, `TableauSimulator` | 95 | 95 | 95 |
-| Frame sampling, GraphSim | 12 | 64 | 5,690 |
+| Frame sampling, GraphSim | 10 | 61 | 1,434 |
 | Frame sampling, Stim | 81 | 93 | 6,144 |
 
 - Stim's tableau has the same size for every circuit. The graph is smaller, even when
   it is complete, because each pair of qubits needs about two bits.
 - With all pairs, the 82 million CZs of the parsed circuit take most of the memory.
-  GraphSim stores a gate less compactly than Stim does.
+  GraphSim stores each qubit of a gate in 4 bytes.
+- In small circuits of random pairs, up to 1,600 qubits, GraphSim needs more memory than
+  Stim's tableau simulator.
 - Fast CZ needs about the same memory as the default CZ.
 
 ## Which one to use
