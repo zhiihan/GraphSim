@@ -552,6 +552,32 @@ const PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
   for (const r of [a, c, d, line]) r.delete();
 }
 
+// Split decomposition: a ring of five with a leaf is a star and a prime ring.
+{
+  const a = new gs.GraphRegister(6);
+  for (const [x, y] of [...PENTAGON, [0, 5]]) a.add_edge(x, y);
+  for (const method of [undefined, "incremental", "edge_tests"]) {
+    const d = method ? a.split_decomposition(method) : a.split_decomposition();
+    const nodes = d.nodes();
+    check(d.num_qubits() === 6 && JSON.stringify(nodes.map((x) => [x.kind, x.vertices, x.center])) ===
+          '[["star",[0,5,6],0],["prime",[1,2,3,4,7],null]]', `split nodes ${JSON.stringify(nodes)}`);
+    check(JSON.stringify(nodes[0].edges) === "[[0,5],[0,6]]" && nodes[1].edges.length === 5, "split edges");
+    check(JSON.stringify([d.marker_pairs(), d.splits()]) === "[[[6,7]],[[0,5]]]", "marker pairs and splits");
+    check(!d.is_prime() && !d.is_distance_hereditary(), "neither prime nor distance-hereditary");
+    const b = d.recompose();
+    check(JSON.stringify(a.adjacency_list()) === JSON.stringify(b.adjacency_list()), "recompose gives the graph");
+    b.delete();
+    d.delete();
+  }
+  try {
+    a.split_decomposition("other").delete();
+    check(false, "expected an error");
+  } catch (e) {
+    check(e instanceof Error, `expected an Error, got ${e}`);
+  }
+  a.delete();
+}
+
 // These gates are products of H and S, applied left to right.
 for (const [gate, word] of [["Y", "XZ"], ["S_DAG", "SSS"], ["SQRT_X", "HSH"], ["SQRT_X_DAG", "SHS"], ["SQRT_Y", "SSH"], ["SQRT_Y_DAG", "HSS"]]) {
   const a = new gs.GraphRegister(1), b = new gs.GraphRegister(1);
@@ -566,4 +592,4 @@ if (failures) {
   console.error(`${failures} check(s) failed`);
   process.exit(1);
 }
-console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit, GraphCode, LossDecoder and LC checks passed`);
+console.log(`WebAssembly build: graph independent of insertion order in all ${CASES} random cases; Circuit, GraphCode, LossDecoder, LC and split decomposition checks passed`);

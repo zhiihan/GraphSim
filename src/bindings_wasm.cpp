@@ -25,6 +25,12 @@
 // qubit, to apply with VOP(v, name), or null. lc_sequence(other) returns the
 // vertices of local complementations that turn this graph into other's, or null.
 //
+// SplitDecomposition mirrors graphsim.SplitDecomposition, from
+// GraphRegister.split_decomposition(method), the method optional; delete() it.
+// num_qubits, nodes, marker_pairs, splits, is_prime and is_distance_hereditary
+// are methods, and recompose() returns a new register. A node is a plain object
+// {kind, vertices, center, edges}, with center null unless it is a star.
+//
 // LossDecoder mirrors graphsim.LossDecoder with method "greedy" only (the
 // tree-walking methods and calls, enumerate, optimal, success_probability,
 // success_polynomial, outcome_counts and break_even_loss, are left out: their
@@ -51,6 +57,7 @@
 #include "adaptive/graphcode.h"
 #include "core/graphsim.h"
 #include "core/loccliff.h"
+#include "core/split_decomposition.h"
 #include "adaptive/loss_decoder.h"
 #include "core/stabilizer.h"
 
@@ -82,6 +89,20 @@ template <typename T> val to_js_array(const std::vector<T> &v) {
     for (size_t i = 0; i < v.size(); i++) arr.set(i, v[i]);
     return arr;
 }
+
+// Pairs of vertices, as [[a, b], ...].
+val pairs_to_js(const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs) {
+    val arr = val::array();
+    for (size_t i = 0; i < pairs.size(); i++) {
+        val pair = val::array();
+        pair.set(0, unsigned(pairs[i].first));
+        pair.set(1, unsigned(pairs[i].second));
+        arr.set(i, pair);
+    }
+    return arr;
+}
+
+struct SplitDecompositionJS;
 
 struct Register {
     GraphRegister gr;
@@ -207,7 +228,59 @@ struct Register {
         for (size_t i = 0; i < seq->size(); i++) out.set(i, unsigned((*seq)[i]));
         return out;
     }
+
+    SplitDecompositionJS *split_decomposition() const { return split_decomposition_by("incremental"); }
+    SplitDecompositionJS *split_decomposition_by(const std::string &method) const;
 };
+
+const char *kind_name(SplitKind kind) {
+    switch (kind) {
+        case SplitKind::single: return "single";
+        case SplitKind::clique: return "clique";
+        case SplitKind::star: return "star";
+        case SplitKind::prime: break;
+    }
+    return "prime";
+}
+
+struct SplitDecompositionJS {
+    SplitDecomposition d;
+
+    unsigned num_qubits() const { return d.num_qubits; }
+    val nodes() const {
+        val out = val::array();
+        for (size_t i = 0; i < d.nodes.size(); i++) {
+            const SplitNode &node = d.nodes[i];
+            val o = val::object();
+            o.set("kind", std::string(kind_name(node.kind)));
+            o.set("vertices", to_js_array(std::vector<double>(node.vertices.begin(), node.vertices.end())));
+            o.set("center", node.center ? val(unsigned(*node.center)) : val::null());
+            o.set("edges", pairs_to_js(node.edges()));
+            out.set(i, o);
+        }
+        return out;
+    }
+    val marker_pairs() const { return pairs_to_js(d.marker_pairs); }
+    val splits() const {
+        const auto splits = d.splits();
+        val out = val::array();
+        for (size_t i = 0; i < splits.size(); i++) {
+            out.set(i, to_js_array(std::vector<double>(splits[i].begin(), splits[i].end())));
+        }
+        return out;
+    }
+    bool is_prime() const { return d.is_prime(); }
+    bool is_distance_hereditary() const { return d.is_distance_hereditary(); }
+    Register *recompose() const { return new Register(d.recompose()); }
+};
+
+SplitDecompositionJS *Register::split_decomposition_by(const std::string &method) const {
+    if (method != "incremental" && method != "edge_tests") {
+        throw_js("method must be 'incremental' or 'edge_tests'");
+    }
+    return new SplitDecompositionJS{
+        ::split_decomposition(gr, method == "incremental" ? SplitMethod::incremental : SplitMethod::edge_tests)};
+}
 
 
 // C++ exceptions from the circuit code become JavaScript Errors.
@@ -662,7 +735,18 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("canonical_form", &Register::canonical_form, emscripten::allow_raw_pointers())
         .function("lc_equivalent", &Register::lc_equivalent)
         .function("lc_operation", &Register::lc_operation)
-        .function("lc_sequence", &Register::lc_sequence);
+        .function("lc_sequence", &Register::lc_sequence)
+        .function("split_decomposition", &Register::split_decomposition, emscripten::allow_raw_pointers())
+        .function("split_decomposition", &Register::split_decomposition_by, emscripten::allow_raw_pointers());
+
+    emscripten::class_<SplitDecompositionJS>("SplitDecomposition")
+        .function("num_qubits", &SplitDecompositionJS::num_qubits)
+        .function("nodes", &SplitDecompositionJS::nodes)
+        .function("marker_pairs", &SplitDecompositionJS::marker_pairs)
+        .function("splits", &SplitDecompositionJS::splits)
+        .function("is_prime", &SplitDecompositionJS::is_prime)
+        .function("is_distance_hereditary", &SplitDecompositionJS::is_distance_hereditary)
+        .function("recompose", &SplitDecompositionJS::recompose, emscripten::allow_raw_pointers());
 
     emscripten::function("supported_gates", &supported_gates_js);
     emscripten::function("set_default_fast_cphase", &GraphRegister::set_default_fast_cphase);
