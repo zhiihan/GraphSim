@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -49,6 +49,11 @@ def _fusion_circuit(
     return circuit
 
 
+def _plain(value: Any) -> Any:
+    """A number, or a list where the decoder has one per boost level, as JSON gives it back."""
+    return list(value) if isinstance(value, tuple) else value
+
+
 class FusionTask(sinter.Task):
     """A sinter task for the logical fusion of two graph codes.
 
@@ -71,8 +76,10 @@ class FusionTask(sinter.Task):
         p_flip: Probability that a fusion reads one parity wrong.
         loss: Photon loss, one probability for every code qubit, or one per
             code qubit, ``code_a.qubits`` then ``code_b.qubits``.
-        boost: The boost level of every fusion, as in
-            :class:`graphsim.FusionDecoder`. A lost ancilla photon erases the
+        boost: The boost level of every fusion, or a list of levels from which
+            the decoder chooses for each fusion, as in
+            :class:`graphsim.FusionDecoder`. With a list, ``p_fail`` and
+            ``p_flip`` can be lists too. A lost ancilla photon erases the
             fusion. Recorded in the metadata when it isn't 0.
         ancilla_loss: Loss of each ancilla photon. Defaults to that of the
             photons being fused. Recorded when given.
@@ -84,11 +91,11 @@ class FusionTask(sinter.Task):
         code_a: graphsim.GraphCode,
         code_b: graphsim.GraphCode | None = None,
         *,
-        p_fail: float | None = None,
+        p_fail: float | Sequence[float] | None = None,
         p_erase: float = 0.0,
-        p_flip: float = 0.0,
+        p_flip: float | Sequence[float] = 0.0,
         loss: float | Iterable[float] = 0.0,
-        boost: int = 0,
+        boost: int | Sequence[int] = 0,
         ancilla_loss: float | None = None,
         json_metadata: Mapping[str, Any] | None = None,
     ):
@@ -119,15 +126,15 @@ class FusionTask(sinter.Task):
             "input_b": int(code_b.inputs[0]),
             "n": code_a.n,
             "n_b": code_b.n,
-            "p_fail": decoder.p_fail,
+            "p_fail": _plain(decoder.p_fail),
             "p_erase": float(p_erase),
-            "p_flip": float(p_flip),
+            "p_flip": _plain(decoder.p_flip),
         }
         if uniform:
             metadata["loss"] = float(loss)
         # Left out by default, so that unboosted tasks keep their sinter ids.
-        if boost:
-            metadata["boost"] = int(boost)
+        if decoder.boost:
+            metadata["boost"] = _plain(decoder.boost)
         if ancilla_loss is not None:
             metadata["ancilla_loss"] = float(ancilla_loss)
         extra = dict(json_metadata or {})

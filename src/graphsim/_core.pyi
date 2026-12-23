@@ -1373,7 +1373,7 @@ class FusionDecoder:
         A fusion of two code qubits, or a single-qubit measurement.
         """
         @staticmethod
-        def fuse(a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P') -> FusionDecoder.Action:
+        def fuse(a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P', boost: typing.SupportsInt | typing.SupportsIndex = 0) -> FusionDecoder.Action:
             ...
         @staticmethod
         def measure(block: typing.Any, qubit: typing.SupportsInt | typing.SupportsIndex, pauli: str) -> FusionDecoder.Action:
@@ -1403,6 +1403,11 @@ class FusionDecoder:
         def block(self) -> typing.Any:
             """
             Measurement: 'A' or 'B'.
+            """
+        @property
+        def boost(self) -> typing.Any:
+            """
+            Fusion: the boost level, 0 for no ancilla photons.
             """
         @property
         def failure(self) -> typing.Any:
@@ -1441,7 +1446,7 @@ class FusionDecoder:
             """
                         Every action allowed here: each untouched qubit in X, Y and Z, and each pair of
                         untouched qubits (a in A, b in B) in each of the decoder's bases and failure bases
-                        (one per distinct pairing and failure). Empty once terminal.
+                        (one per distinct pairing and failure), at each of its boost levels. Empty once terminal.
             """
         def apply(self, action: FusionDecoder.Action, outcome: typing.Any, *, flipped: bool = False) -> FusionDecoder.State:
             """
@@ -1471,20 +1476,22 @@ class FusionDecoder:
                         The checks' values come from ``results``, the result bits of circuit()'s
                         measurements, or without them from the flips marked in this state.
             """
-        def fuse(self, a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P', *, outcome: str = 'success', flipped: bool = False) -> FusionDecoder.State:
+        def fuse(self, a: typing.SupportsInt | typing.SupportsIndex, b: typing.SupportsInt | typing.SupportsIndex, basis: typing.Any = 'XX/ZZ', failure: str = 'P', *, outcome: str = 'success', flipped: bool = False, boost: typing.SupportsInt | typing.SupportsIndex | None = None) -> FusionDecoder.State:
             """
                         The state after fusing vertex a of code A with vertex b of code B.
             
                         ``failure`` is 'P' or 'Q', or the Paulis it reads ('ZZ', or 'Z' when both are Z); ``outcome`` is
                         'success', 'fail', 'erased' or 'lost'; ``flipped`` marks a successful fusion
-                        whose flippable parity was read wrong.
+                        whose flippable parity was read wrong; ``boost`` is one of the decoder's boost
+                        levels (default: its lowest).
             """
         def key(self) -> tuple[int, int, int, tuple]:
             """
                         The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
                         the X and Z parts of the single-qubit measurements), then the fused pairs, each with
                         the pairing of its basis, the Pauli a failure would have read on a (0, 1, 2 for X, Y,
-                        Z) and whether it flipped. Equal keys mean equal states, whatever the order of the actions. For memo tables.
+                        Z), whether it flipped, and its boost level (0 if fusions never flip, as the level then
+                        makes no difference). Equal keys mean equal states, whatever the order of the actions. For memo tables.
             """
         def logical_operators(self) -> tuple[str, str]:
             """
@@ -1556,7 +1563,7 @@ class FusionDecoder:
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         ...
-    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex | None = None, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None, flip_weight: typing.SupportsFloat | typing.SupportsIndex = 0.0, boost: typing.SupportsInt | typing.SupportsIndex = 0, ancilla_transmission: typing.SupportsFloat | typing.SupportsIndex | None = None) -> None:
+    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex | collections.abc.Sequence[typing.SupportsFloat | typing.SupportsIndex] | None = None, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex | collections.abc.Sequence[typing.SupportsFloat | typing.SupportsIndex] = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None, flip_weight: typing.SupportsFloat | typing.SupportsIndex = 0.0, boost: typing.SupportsInt | typing.SupportsIndex | collections.abc.Sequence[typing.SupportsInt | typing.SupportsIndex] = 0, ancilla_transmission: typing.SupportsFloat | typing.SupportsIndex | None = None) -> None:
         """
                     A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
         
@@ -1564,8 +1571,10 @@ class FusionDecoder:
                     all arrive fails, is erased or flips. ``transmission`` is what the decoder plans
                     for (greedy ranks by it; transversal and optimal are optimized at it; default 1).
         
-                    ``boost`` is the boost level k of every fusion. At k > 0 a fusion takes 2^(k+1) - 2
-                    ancilla photons, and is erased if any of them is lost. ``p_fail`` defaults to the ideal
+                    ``boost`` is the boost level k of every fusion, or a list of levels, such as [0, 1], from
+                    which the policy chooses for each fusion. With a list, ``p_fail`` and ``p_flip`` can be
+                    lists too, one per level. At k > 0 a fusion takes 2^(k+1) - 2 ancilla photons, and is
+                    erased if any of them is lost. ``p_fail`` defaults to the ideal
                     2^-(k+1): 0.5 without boosting, 0.25 at level 1 (two ancillas), 0.125 at level 2 (six).
                     ``ancilla_transmission`` is the transmission of each ancilla photon. By default it
                     follows the two photons being fused (their geometric mean), at whatever transmission a
@@ -1656,9 +1665,9 @@ class FusionDecoder:
         The allowed fusion bases, by name.
         """
     @property
-    def boost(self) -> int:
+    def boost(self) -> typing.Any:
         """
-        The boost level of every fusion.
+        The boost level of every fusion, or a tuple of the levels the policy chooses from.
         """
     @property
     def code_a(self) -> GraphCode:
@@ -1676,11 +1685,15 @@ class FusionDecoder:
     def p_erase(self) -> float:
         ...
     @property
-    def p_fail(self) -> float:
-        ...
+    def p_fail(self) -> typing.Any:
+        """
+        A float, or with several boost levels a tuple with one per level.
+        """
     @property
-    def p_flip(self) -> float:
-        ...
+    def p_flip(self) -> typing.Any:
+        """
+        A float, or with several boost levels a tuple with one per level.
+        """
     @property
     def pairs(self) -> list[tuple[int, int]]:
         """

@@ -2,7 +2,12 @@
 //
 // GPL-2.0-or-later, like the rest of GraphSim.
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
 
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
@@ -65,6 +70,48 @@ char to_pauli(const std::string &p) {
     return p[0];
 }
 
+// A number, or one per boost level.
+template <class T>
+using PerLevel = std::variant<T, std::vector<T>>;
+
+std::vector<FusionLevel> to_levels(const PerLevel<int> &boost, const std::optional<PerLevel<double>> &p_fail,
+                                   const PerLevel<double> &p_flip) {
+    const std::vector<int> ks =
+        std::holds_alternative<int>(boost) ? std::vector<int>{std::get<int>(boost)} : std::get<std::vector<int>>(boost);
+    auto rates = [&](const PerLevel<double> &p, const char *name) {
+        if (std::holds_alternative<double>(p)) return std::vector<double>(ks.size(), std::get<double>(p));
+        const std::vector<double> &v = std::get<std::vector<double>>(p);
+        if (v.size() != ks.size()) {
+            throw py::value_error(std::string(name) + " needs one value per boost level (" + std::to_string(ks.size()) +
+                                  "), got " + std::to_string(v.size()) + ".");
+        }
+        return v;
+    };
+    if (p_fail && std::holds_alternative<double>(*p_fail) && ks.size() > 1) {
+        throw py::value_error("With several boost levels, p_fail needs one value per level.");
+    }
+    std::vector<double> fail;
+    if (p_fail) {
+        fail = rates(*p_fail, "p_fail");
+    } else {
+        // An impossible level is refused by the constructor.
+        for (int k : ks) fail.push_back(std::ldexp(1.0, -1 - std::max(k, 0)));
+    }
+    const std::vector<double> flip = rates(p_flip, "p_flip");
+    std::vector<FusionLevel> out;
+    for (size_t i = 0; i < ks.size(); i++) out.push_back({ks[i], fail[i], flip[i]});
+    return out;
+}
+
+template <class T>
+py::object per_level(const FusionDecoder &d, T FusionLevel::*field) {
+    const std::vector<FusionLevel> &ls = d.levels();
+    if (ls.size() == 1) return py::cast(ls[0].*field);
+    py::tuple out(ls.size());
+    for (size_t i = 0; i < ls.size(); i++) out[i] = ls[i].*field;
+    return out;
+}
+
 } // namespace
 
 void bind_fusion(py::module_ &m) {
@@ -125,10 +172,11 @@ void bind_fusion(py::module_ &m) {
     )doc");
 
     py::class_<FusionAction>(decoder, "Action", "A fusion of two code qubits, or a single-qubit measurement.")
-        .def_static("fuse", [](VertexIndex a, VertexIndex b, const py::object &basis, const std::string &failure) {
+        .def_static("fuse", [](VertexIndex a, VertexIndex b, const py::object &basis, const std::string &failure,
+                              int boost) {
             const FusionBasis fb = to_basis(basis);
-            return FusionAction::fuse(a, b, fb, to_failure(fb, failure));
-        }, py::arg("a"), py::arg("b"), py::arg("basis") = "XX/ZZ", py::arg("failure") = "P")
+            return FusionAction::fuse(a, b, fb, to_failure(fb, failure), boost);
+        }, py::arg("a"), py::arg("b"), py::arg("basis") = "XX/ZZ", py::arg("failure") = "P", py::arg("boost") = 0)
         .def_static("measure", [](const py::object &block, VertexIndex qubit, const std::string &pauli) {
             return FusionAction::measure(to_block(block), qubit, to_pauli(pauli));
         }, py::arg("block"), py::arg("qubit"), py::arg("pauli"))
@@ -145,6 +193,9 @@ void bind_fusion(py::module_ &m) {
         .def_property_readonly("failure", [](const FusionAction &x) -> py::object {
             return x.is_fusion ? py::cast(x.failure_paulis()) : py::none();
         }, "Fusion: the Paulis a failure reads on a and b, e.g. 'ZZ'.")
+        .def_property_readonly("boost", [](const FusionAction &x) -> py::object {
+            return x.is_fusion ? py::cast(x.boost) : py::none();
+        }, "Fusion: the boost level, 0 for no ancilla photons.")
         .def_property_readonly("flippable", [](const FusionAction &x) -> py::object {
             return x.is_fusion ? py::cast(x.flippable_parity()) : py::none();
         }, "Fusion: the parity a flip makes wrong (the one a failure does not read), e.g. 'XX'.")
@@ -179,26 +230,29 @@ void bind_fusion(py::module_ &m) {
             py::tuple pairs(k.pairs.size());
             for (size_t i = 0; i < k.pairs.size(); i++) {
                 const auto &p = k.pairs[i];
-                pairs[i] = py::make_tuple(p[0], p[1], p[2], p[3], bool(p[4]));
+                pairs[i] = py::make_tuple(p[0], p[1], p[2], p[3], bool(p[4]), p[5]);
             }
             return py::make_tuple(k.lost, k.x, k.z, pairs);
         }, R"doc(
             The state as a hashable tuple: bit masks over the code qubits of A then B (lost, and
             the X and Z parts of the single-qubit measurements), then the fused pairs, each with
             the pairing of its basis, the Pauli a failure would have read on a (0, 1, 2 for X, Y,
-            Z) and whether it flipped. Equal keys mean equal states, whatever the order of the actions. For memo tables.
+            Z), whether it flipped, and its boost level (0 if fusions never flip, as the level then
+            makes no difference). Equal keys mean equal states, whatever the order of the actions. For memo tables.
         )doc")
         .def("fuse", [](const FusionState &s, VertexIndex a, VertexIndex b, const py::object &basis,
-                        const std::string &failure, const std::string &outcome, bool flipped) {
+                        const std::string &failure, const std::string &outcome, bool flipped,
+                        std::optional<int> boost) {
             const FusionBasis fb = to_basis(basis);
-            return s.fuse(a, b, fb, to_failure(fb, failure), parse_outcome(outcome), flipped);
+            return s.fuse(a, b, fb, to_failure(fb, failure), parse_outcome(outcome), flipped, boost);
         }, py::arg("a"), py::arg("b"), py::arg("basis") = "XX/ZZ", py::arg("failure") = "P", py::kw_only(),
-             py::arg("outcome") = "success", py::arg("flipped") = false, R"doc(
+             py::arg("outcome") = "success", py::arg("flipped") = false, py::arg("boost") = py::none(), R"doc(
             The state after fusing vertex a of code A with vertex b of code B.
 
             ``failure`` is 'P' or 'Q', or the Paulis it reads ('ZZ', or 'Z' when both are Z); ``outcome`` is
             'success', 'fail', 'erased' or 'lost'; ``flipped`` marks a successful fusion
-            whose flippable parity was read wrong.
+            whose flippable parity was read wrong; ``boost`` is one of the decoder's boost
+            levels (default: its lowest).
         )doc")
         .def("measure", [](const FusionState &s, const py::object &block, VertexIndex qubit,
                            const std::string &pauli, bool arrived) {
@@ -219,7 +273,7 @@ void bind_fusion(py::module_ &m) {
         .def("actions", &FusionState::actions, R"doc(
             Every action allowed here: each untouched qubit in X, Y and Z, and each pair of
             untouched qubits (a in A, b in B) in each of the decoder's bases and failure bases
-            (one per distinct pairing and failure). Empty once terminal.
+            (one per distinct pairing and failure), at each of its boost levels. Empty once terminal.
         )doc")
         .def_property_readonly("history", [](const FusionState &s) {
             py::list out;
@@ -280,11 +334,11 @@ void bind_fusion(py::module_ &m) {
     };
 
     decoder
-        .def(py::init([](const GraphCode &a, const std::optional<GraphCode> &b, std::optional<double> p_fail, double p_erase,
-                         double p_flip, const py::object &t, const std::string &method,
+        .def(py::init([](const GraphCode &a, const std::optional<GraphCode> &b, const std::optional<PerLevel<double>> &p_fail, double p_erase,
+                         const PerLevel<double> &p_flip, const py::object &t, const std::string &method,
                          const std::optional<std::vector<std::string>> &bases,
                          const std::optional<std::vector<std::pair<VertexIndex, VertexIndex>>> &pairs, double flip_weight,
-                         int boost, std::optional<double> ancilla) {
+                         const PerLevel<int> &boost, std::optional<double> ancilla) {
                  const GraphCode &cb = b ? *b : a;
                  std::vector<double> tr;
                  if (!t.is_none()) {
@@ -294,11 +348,9 @@ void bind_fusion(py::module_ &m) {
                          tr = t.cast<std::vector<double>>();
                      }
                  }
-                 // An impossible boost level is refused by the constructor.
-                 const double fail = p_fail ? *p_fail : std::ldexp(1.0, -1 - std::max(boost, 0));
-                 return FusionDecoder(a, cb, fail, p_erase, p_flip, tr, method, bases ? *bases : std::vector<std::string>{},
+                 return FusionDecoder(a, cb, to_levels(boost, p_fail, p_flip), p_erase, tr, method, bases ? *bases : std::vector<std::string>{},
                                       pairs ? *pairs : std::vector<std::pair<VertexIndex, VertexIndex>>{}, flip_weight,
-                                      boost, ancilla);
+                                      ancilla);
              }),
              py::arg("code_a"), py::arg("code_b") = py::none(), py::kw_only(), py::arg("p_fail") = py::none(),
              py::arg("p_erase") = 0.0, py::arg("p_flip") = 0.0, py::arg("transmission") = py::none(),
@@ -311,8 +363,10 @@ void bind_fusion(py::module_ &m) {
             all arrive fails, is erased or flips. ``transmission`` is what the decoder plans
             for (greedy ranks by it; transversal and optimal are optimized at it; default 1).
 
-            ``boost`` is the boost level k of every fusion. At k > 0 a fusion takes 2^(k+1) - 2
-            ancilla photons, and is erased if any of them is lost. ``p_fail`` defaults to the ideal
+            ``boost`` is the boost level k of every fusion, or a list of levels, such as [0, 1], from
+            which the policy chooses for each fusion. With a list, ``p_fail`` and ``p_flip`` can be
+            lists too, one per level. At k > 0 a fusion takes 2^(k+1) - 2 ancilla photons, and is
+            erased if any of them is lost. ``p_fail`` defaults to the ideal
             2^-(k+1): 0.5 without boosting, 0.25 at level 1 (two ancillas), 0.125 at level 2 (six).
             ``ancilla_transmission`` is the transmission of each ancilla photon. By default it
             follows the two photons being fused (their geometric mean), at whatever transmission a
@@ -346,11 +400,14 @@ void bind_fusion(py::module_ &m) {
         )doc")
         .def_property_readonly("code_a", &FusionDecoder::code_a)
         .def_property_readonly("code_b", &FusionDecoder::code_b)
-        .def_property_readonly("p_fail", &FusionDecoder::p_fail)
+        .def_property_readonly("p_fail", [](const FusionDecoder &d) { return per_level(d, &FusionLevel::p_fail); },
+                               "A float, or with several boost levels a tuple with one per level.")
         .def_property_readonly("p_erase", &FusionDecoder::p_erase)
-        .def_property_readonly("p_flip", &FusionDecoder::p_flip)
+        .def_property_readonly("p_flip", [](const FusionDecoder &d) { return per_level(d, &FusionLevel::p_flip); },
+                               "A float, or with several boost levels a tuple with one per level.")
         .def_property_readonly("flip_weight", &FusionDecoder::flip_weight)
-        .def_property_readonly("boost", &FusionDecoder::boost, "The boost level of every fusion.")
+        .def_property_readonly("boost", [](const FusionDecoder &d) { return per_level(d, &FusionLevel::boost); },
+                               "The boost level of every fusion, or a tuple of the levels the policy chooses from.")
         .def_property_readonly("ancilla_transmission", &FusionDecoder::ancilla_transmission,
                                "The transmission of each ancilla photon, or None if it follows the fused photons.")
         .def_property_readonly("method", &FusionDecoder::method)
@@ -416,9 +473,11 @@ void bind_fusion(py::module_ &m) {
                  return d.probabilities(transmissions(d, t)).success;
              }, py::arg("transmission") = py::none(), "probabilities(transmission)['success'].")
         .def("__repr__", [](const FusionDecoder &d) {
-            return "graphsim.FusionDecoder(method='" + d.method() + "', p_fail=" + py::repr(py::float_(d.p_fail())).cast<std::string>() +
-                   ", p_erase=" + py::repr(py::float_(d.p_erase())).cast<std::string>() +
-                   ", p_flip=" + py::repr(py::float_(d.p_flip())).cast<std::string>() +
-                   (d.boost() ? ", boost=" + std::to_string(d.boost()) : "") + ")";
+            auto show = [](const py::object &x) { return py::repr(x).cast<std::string>(); };
+            return "graphsim.FusionDecoder(method='" + d.method() + "', p_fail=" + show(per_level(d, &FusionLevel::p_fail)) +
+                   ", p_erase=" + show(py::float_(d.p_erase())) +
+                   ", p_flip=" + show(per_level(d, &FusionLevel::p_flip)) +
+                   (d.levels().size() > 1 || d.levels()[0].boost ? ", boost=" + show(per_level(d, &FusionLevel::boost))
+                                                                 : "") + ")";
         });
 }

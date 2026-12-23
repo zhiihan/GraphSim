@@ -26,7 +26,7 @@
 // A boosted fusion fails less often but takes ancilla photons: 2^(k+1) - 2 of
 // them at level k, for p_fail = 2^-(k+1). The four rates are for an attempt
 // whose photons all arrive, ancillas included. An ancilla lost erases the
-// fusion.
+// fusion. Given several levels, the policies choose one for each fusion.
 //
 // Deciding whether a logical parity has been measured is the same GF(2)
 // question as in LossDecoder (pauli_coset.h). The parity L is known when
@@ -111,6 +111,13 @@ struct FusionBasis {
 //! What became of an attempt. A measurement either succeeds or its qubit is lost.
 enum class FusionOutcome { Success, Fail, Erased, Lost };
 
+//! What a fusion does at one boost level, when all its photons arrive.
+struct FusionLevel {
+    int boost = 0;        //!< 2^(boost + 1) - 2 ancilla photons
+    double p_fail = 0.5;  //!< 2^-(boost + 1) for ideal boosting
+    double p_flip = 0;
+};
+
 //! One step of a fusion decoding: a fusion of two code qubits, or a single-qubit measurement.
 struct FusionAction {
     bool is_fusion = true;
@@ -118,12 +125,13 @@ struct FusionAction {
     VertexIndex a = 0, b = 0;
     FusionBasis basis;
     char failure = 'P';  //!< 'P': a failure reads P_a and P_b; 'Q': Q_a and Q_b
+    int boost = 0;       //!< the boost level, one of the decoder's
     // Measurement: vertex `qubit` of block `block` (0 for A, 1 for B) in `pauli`.
     int block = 0;
     VertexIndex qubit = 0;
     char pauli = 'Z';
 
-    static FusionAction fuse(VertexIndex a, VertexIndex b, const FusionBasis &basis, char failure);
+    static FusionAction fuse(VertexIndex a, VertexIndex b, const FusionBasis &basis, char failure, int boost = 0);
     static FusionAction measure(int block, VertexIndex qubit, char pauli);
     //! Fusion: the Paulis a failure reads on a and on b, e.g. "ZZ".
     std::string failure_paulis() const;
@@ -162,23 +170,24 @@ class FusionState {
     /*! The state as numbers: the lost code qubits and the X and Z parts of the
     single-qubit measurements, as masks over the code qubits of A then B, and each
     fused pair, sorted, as (position of a, position of b, pairing of the basis,
-    Pauli a failure would have read on a, whether it flipped). Equal keys mean equal
+    Pauli a failure would have read on a, whether it flipped, boost level; the
+    level is 0 if fusions never flip, as it then makes no difference). Equal keys mean equal
     states, whatever the order of the actions: the same parities are known, the same
     ones can flip, and the same ones are wrong. */
     struct Key {
         uint64_t lost, x, z;
-        std::vector<std::array<int, 5>> pairs;
+        std::vector<std::array<int, 6>> pairs;
     };
     Key key() const;
 
     FusionState fuse(VertexIndex a, VertexIndex b, const FusionBasis &basis, char failure, FusionOutcome outcome,
-                     bool flipped = false) const;
+                     bool flipped = false, std::optional<int> boost = std::nullopt) const;
     FusionState measure(int block, VertexIndex qubit, char pauli, bool arrived) const;
     FusionState apply(const FusionAction &action, FusionOutcome outcome, bool flipped = false) const;
 
     /*! Every action allowed here: each untouched qubit in X, Y and Z, and
     each pair of untouched qubits (a in A, b in B) in each of the decoder's
-    bases and failure bases. Nothing once terminal(). */
+    bases, failure bases and boost levels. Nothing once terminal(). */
     std::vector<FusionAction> actions() const;
     const std::vector<FusionEvent> &history() const { return history_; }
     //! Code qubits found lost (or erased), as (block, vertex).
@@ -222,6 +231,7 @@ class FusionState {
         FusionBasis basis;
         char failure;
         bool flipped;
+        uint8_t boost;
     };
     uint64_t lost_ = 0, single_ = 0, sx_ = 0, sz_ = 0, fused_ = 0;
     std::vector<Pair> pairs_;  //!< successful fusions, in order
@@ -240,9 +250,10 @@ class FusionDecoder {
     static constexpr size_t kMaxOptimalPositions = 8;
 
     /*! A decoder for the logical fusion of the single logical qubit of
-    code_a with that of code_b. p_fail, p_erase and p_flip are the
-    probabilities that an attempt whose photons all arrive fails, is erased
-    or flips. `transmission` (one per code qubit, A then B; empty for 1) is
+    code_a with that of code_b. `levels` are the boost levels a fusion can be
+    made at, one or more; with several, the policy chooses for each fusion. An
+    attempt whose photons all arrive fails or flips at its level's p_fail and
+    p_flip, and is erased with probability p_erase. `transmission` (one per code qubit, A then B; empty for 1) is
     what the decoder plans for: greedy ranks by it, transversal and optimal
     are optimized at it. `bases` restricts the fusion bases (names; empty: all
     36 for greedy and optimal, {XX/ZZ, YY/XX} for bell_fixed_pair and
@@ -250,24 +261,22 @@ class FusionDecoder {
     vertex of B) are the pairs bell_fixed_pair and transversal fuse (default:
     the i-th code qubit of A with the i-th of B). `flip_weight` is how many
     correct logical fusions one wrong one costs (see the top of this file); 0
-    plans for losses alone. `boost` is the boost level k: each fusion takes
-    2^(k+1) - 2 ancilla photons and is erased if one is lost. It does not set
-    p_fail, which is 2^-(k+1) for ideal boosting. `ancilla_transmission` is
+    plans for losses alone. A fusion at boost level k takes 2^(k+1) - 2
+    ancilla photons and is erased if one is lost. `ancilla_transmission` is
     per ancilla photon (nothing: the geometric mean of the two fused
     photons', at whatever transmission is asked about). Throws std::invalid_argument for a bad parameter, a code with k != 1, or too many qubits. */
-    FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, double p_fail, double p_erase = 0,
-                  double p_flip = 0, const std::vector<double> &transmission = {},
+    FusionDecoder(const GraphCode &code_a, const GraphCode &code_b, std::vector<FusionLevel> levels, double p_erase = 0,
+                  const std::vector<double> &transmission = {},
                   const std::string &method = "greedy", const std::vector<std::string> &bases = {},
                   const std::vector<std::pair<VertexIndex, VertexIndex>> &pairs = {}, double flip_weight = 0,
-                  int boost = 0, std::optional<double> ancilla_transmission = std::nullopt);
+                  std::optional<double> ancilla_transmission = std::nullopt);
 
     const GraphCode &code_a() const;
     const GraphCode &code_b() const;
-    double p_fail() const;
+    //! By increasing boost.
+    const std::vector<FusionLevel> &levels() const;
     double p_erase() const;
-    double p_flip() const;
     double flip_weight() const;
-    int boost() const;
     std::optional<double> ancilla_transmission() const;
     const std::string &method() const;
     const std::vector<double> &transmission() const;

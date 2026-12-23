@@ -1,5 +1,6 @@
 """FusionTask and fusion_decoders: logical fusion as sinter tasks."""
 
+import json
 import math
 
 import pytest
@@ -98,6 +99,22 @@ def test_boosted_task(ancilla_loss):
     assert abs(errors / shots - p) <= 5 * math.sqrt(p * (1 - p) / shots)
     with pytest.raises(ValueError, match="ancilla_loss"):
         gs.FusionTask(code(PENTAGON), boost=1, ancilla_loss=-0.1)
+
+
+def test_task_with_a_choice_of_levels():
+    task = gs.FusionTask(code(PENTAGON), loss=0.1, boost=[0, 1], p_flip=[0.02, 0.03])
+    assert task.json_metadata["p_fail"] == [0.5, 0.25]
+    assert task.json_metadata["p_flip"] == [0.02, 0.03]
+    assert task.json_metadata["boost"] == [0, 1]
+    # sinter passes tasks on as JSON.
+    task.json_metadata = json.loads(json.dumps(task.json_metadata))
+    decoder = gs.FusionDecoder(
+        code(PENTAGON), transmission=0.9, boost=[0, 1], p_flip=[0.02, 0.03]
+    )
+    p = 1 - decoder.probabilities()["correct"]
+    shots = 20_000
+    errors = compiled(task, seed=3).sample(shots).errors
+    assert abs(errors / shots - p) <= 5 * math.sqrt(p * (1 - p) / shots)
 
 
 def test_other_tasks_are_refused():
