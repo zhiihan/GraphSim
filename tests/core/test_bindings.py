@@ -98,6 +98,20 @@ def test_adjacency_list():
     assert gr.adjacency_list() == [{1, 2}, {0}, {0}, set()]
 
 
+def test_adjacency_matrix_large():
+    """Rows kept as sorted lists and rows kept as bitsets, in one matrix."""
+    n = 600
+    gr = graphsim.GraphRegister(n)
+    edges = [(0, q) for q in range(1, n, 3)] + [(5, 7), (598, 599)]
+    expected = np.zeros((n, n), dtype=np.uint8)
+    for a, b in edges:
+        gr.add_edge(a, b)
+        expected[a, b] = expected[b, a] = 1
+    matrix = gr.adjacency_matrix()
+    assert matrix.dtype == np.uint8
+    assert np.array_equal(matrix, expected)
+
+
 def test_adjacency_matrix():
     gr = graphsim.GraphRegister(4)
 

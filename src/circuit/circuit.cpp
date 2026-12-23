@@ -608,11 +608,11 @@ struct Runner {
             while (i < ts.size()) {
                 std::vector<std::pair<char, VertexIndex>> factors;
                 bool inv = false;
-                factors.push_back({ts[i].pauli, (VertexIndex)ts[i].value});
+                factors.push_back({ts[i].pauli(), (VertexIndex)ts[i].value});
                 inv ^= ts[i].inverted;
                 i++;
                 while (i < ts.size() && ts[i].kind == GateTarget::COMBINER) {
-                    factors.push_back({ts[i + 1].pauli, (VertexIndex)ts[i + 1].value});
+                    factors.push_back({ts[i + 1].pauli(), (VertexIndex)ts[i + 1].value});
                     inv ^= ts[i + 1].inverted;
                     i += 2;
                 }
@@ -678,9 +678,9 @@ struct Runner {
                 std::vector<uint64_t> qubits;
                 std::string paulis;
                 for (const GateTarget &t : ts) {
-                    noise_pauli(t.value, t.pauli);
+                    noise_pauli(t.value, t.pauli());
                     qubits.push_back(t.value);
-                    paulis += t.pauli;
+                    paulis += t.pauli();
                 }
                 event(ins, std::move(qubits), std::move(paulis));
             }
@@ -837,10 +837,18 @@ std::vector<std::string> supported_gate_names() {
 
 // ---- GateTarget ----
 
+static int32_t checked_qubit(uint64_t q) {
+    if (q > (uint64_t)GateTarget::MAX_VALUE) {
+        throw std::invalid_argument("Qubit index " + std::to_string(q) + " is too large: GraphSim circuits allow at most " +
+                                    std::to_string(GateTarget::MAX_VALUE) + ".");
+    }
+    return (int32_t)q;
+}
+
 GateTarget GateTarget::qubit(uint64_t q, bool inverted) {
     GateTarget t;
     t.kind = QUBIT;
-    t.value = (int64_t)q;
+    t.value = checked_qubit(q);
     t.inverted = inverted;
     return t;
 }
@@ -850,17 +858,21 @@ GateTarget GateTarget::pauli_target(char p, uint64_t q, bool inverted) {
     if (p != 'X' && p != 'Y' && p != 'Z') throw std::invalid_argument("Pauli must be X, Y or Z.");
     GateTarget t;
     t.kind = PAULI;
-    t.pauli = p;
-    t.value = (int64_t)q;
+    t.pauli_code = (uint32_t)(p - 'X' + 1);
+    t.value = checked_qubit(q);
     t.inverted = inverted;
     return t;
 }
 
 GateTarget GateTarget::rec(int64_t lookback) {
     if (lookback >= 0) throw std::invalid_argument("Record lookbacks must be negative, e.g. rec[-1].");
+    if (lookback < -(int64_t)MAX_VALUE) {
+        throw std::invalid_argument("Record lookback " + std::to_string(lookback) +
+                                    " goes back too far: GraphSim circuits allow at most " + std::to_string(MAX_VALUE) + ".");
+    }
     GateTarget t;
     t.kind = REC;
-    t.value = lookback;
+    t.value = (int32_t)lookback;
     return t;
 }
 
@@ -876,7 +888,8 @@ GateTarget GateTarget::parse(const std::string &token) {
     if (s.rfind("rec[", 0) == 0 && s.back() == ']') {
         std::string inner = s.substr(4, s.size() - 5);
         if (inner.size() < 2 || inner[0] != '-') throw std::invalid_argument("Bad record target '" + token + "'.");
-        return rec(-(int64_t)parse_uint(inner.substr(1), "a record lookback"));
+        uint64_t back = parse_uint(inner.substr(1), "a record lookback");
+        return rec(-(int64_t)std::min<uint64_t>(back, INT64_MAX));
     }
     if (s.rfind("sweep[", 0) == 0) throw std::invalid_argument("Sweep targets are not supported by GraphSim.");
     bool inv = false;
@@ -902,13 +915,13 @@ std::string GateTarget::str() const {
     switch (kind) {
     case COMBINER: return "*";
     case REC: return "rec[" + std::to_string(value) + "]";
-    case PAULI: return std::string(inverted ? "!" : "") + pauli + std::to_string(value);
+    case PAULI: return std::string(inverted ? "!" : "") + pauli() + std::to_string(value);
     default: return std::string(inverted ? "!" : "") + std::to_string(value);
     }
 }
 
 bool GateTarget::operator==(const GateTarget &o) const {
-    return kind == o.kind && pauli == o.pauli && inverted == o.inverted && value == o.value;
+    return kind == o.kind && pauli_code == o.pauli_code && inverted == o.inverted && value == o.value;
 }
 
 // ---- Instruction ----
@@ -944,7 +957,7 @@ bool Instruction::operator==(const Instruction &o) const {
 
 // ---- Circuit ----
 
-Circuit::Circuit(const std::string &text) { append_from_text(text); }
+Circuit::Circuit(std::string_view text) { append_from_text(text); }
 
 void Circuit::append(const std::string &name, const std::vector<GateTarget> &targets,
                      const std::vector<double> &args, const std::string &tag) {
@@ -987,16 +1000,16 @@ void Circuit::append_circuit(const Circuit &other) {
     }
 }
 
-void Circuit::append_from_text(const std::string &text) {
+void Circuit::append_from_text(std::string_view text) {
     size_t pos = 0;
     append_text_into(text, pos, 0);
 }
 
-void Circuit::append_text_into(const std::string &text, size_t &pos, int depth) {
+void Circuit::append_text_into(std::string_view text, size_t &pos, int depth) {
     while (pos < text.size()) {
         size_t end = text.find('\n', pos);
-        if (end == std::string::npos) end = text.size();
-        std::string line = text.substr(pos, end - pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string line(text.substr(pos, end - pos));
         pos = end + (end < text.size() ? 1 : 0);
 
         size_t hash = line.find('#');
@@ -1633,10 +1646,10 @@ struct FrameBatch {
                     factors = {{op.basis, (uint64_t)ts[i].value}, {op.basis, (uint64_t)ts[i + 1].value}};
                     i += 2;
                 } else {
-                    factors.push_back({ts[i].pauli, (uint64_t)ts[i].value});
+                    factors.push_back({ts[i].pauli(), (uint64_t)ts[i].value});
                     i++;
                     while (i < ts.size() && ts[i].kind == GateTarget::COMBINER) {
-                        factors.push_back({ts[i + 1].pauli, (uint64_t)ts[i + 1].value});
+                        factors.push_back({ts[i + 1].pauli(), (uint64_t)ts[i + 1].value});
                         i += 2;
                     }
                 }
@@ -1688,7 +1701,7 @@ struct FrameBatch {
                     chain[w] |= fired[w];
                 }
             }
-            for (const GateTarget &t : ts) toggle_rows(t.value, t.pauli, fired.data());
+            for (const GateTarget &t : ts) toggle_rows(t.value, t.pauli(), fired.data());
             break;
         }
         case FrameOp::HERALDED_ERASE:

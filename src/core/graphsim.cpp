@@ -149,22 +149,6 @@ void GraphRegister::print_adj_list_line(ostream &os, VertexIndex i) const {
 }
 
 // Pybindings for exporting the data
-vector<vector<unsigned long>> GraphRegister::adjacency_matrix() const {
-    const size_t n = vertices.size();
-
-    vector<vector<unsigned long>> arr(n, vector<unsigned long>(n, 0));
-    for (VertexIndex i = 0; i < vertices.size(); i++) {
-        for (VtxIdxIterConst it = vertices[i].neighbors.begin();
-             it != vertices[i].neighbors.end(); ++it) {
-            VertexIndex j = *it; // dereference iterator
-            arr[i][j] = 1;
-            arr[j][i] = 1;
-        }
-    }
-    return arr;
-}
-
-// Pybindings for exporting the data
 vector<unordered_set<unsigned long>> GraphRegister::adjacency_list() const {
     const size_t n = vertices.size();
 

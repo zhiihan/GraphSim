@@ -1,7 +1,8 @@
 # Supported instructions
 
 {func}`graphsim.supported_gates` lists them. Anything else, including Stim
-instructions GraphSim doesn't support yet, raises `ValueError`.
+instructions GraphSim doesn't support yet, raises `ValueError`. So does a qubit index
+or a `rec[-k]` lookback above 67,108,863 ($2^{26} - 1$); Stim's own limit is $2^{24} - 1$.
 
 | Group | Instructions | Targets |
 | --- | --- | --- |

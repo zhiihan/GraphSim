@@ -87,7 +87,7 @@ std::string target_repr(const GateTarget &t) {
     case GateTarget::COMBINER: return "graphsim.target_combiner()";
     case GateTarget::REC: return "graphsim.target_rec(" + std::to_string(t.value) + ")";
     case GateTarget::PAULI:
-        return std::string("graphsim.target_") + (char)std::tolower(t.pauli) + "(" + std::to_string(t.value) +
+        return std::string("graphsim.target_") + (char)std::tolower(t.pauli()) + "(" + std::to_string(t.value) +
                (t.inverted ? ", invert=True" : "") + ")";
     default:
         return t.inverted ? "graphsim.target_inv(" + std::to_string(t.value) + ")" : "graphsim.GateTarget(" + std::to_string(t.value) + ")";
@@ -139,21 +139,21 @@ void bind_circuit(py::module_ &m) {
                            "a measurement record lookback such as rec[-1], or the '*' combiner.")
         .def(py::init([](const py::object &obj) { return to_target(obj); }), py::arg("value"),
              "Make a target from a qubit index, a GateTarget, or target text such as '!3', 'X2' or 'rec[-1]'.")
-        .def_property_readonly("value", [](const GateTarget &t) { return t.value; },
+        .def_property_readonly("value", [](const GateTarget &t) { return (int64_t)t.value; },
                                "The qubit index, or the (negative) record lookback.")
         .def_property_readonly("qubit_value",
                                [](const GateTarget &t) -> std::optional<int64_t> {
-                                   if (t.kind == GateTarget::QUBIT || t.kind == GateTarget::PAULI) return t.value;
+                                   if (t.kind == GateTarget::QUBIT || t.kind == GateTarget::PAULI) return (int64_t)t.value;
                                    return std::nullopt;
                                })
         .def_property_readonly("is_qubit_target", [](const GateTarget &t) { return t.kind == GateTarget::QUBIT; })
-        .def_property_readonly("is_inverted_result_target", [](const GateTarget &t) { return t.inverted; })
+        .def_property_readonly("is_inverted_result_target", [](const GateTarget &t) { return (bool)t.inverted; })
         .def_property_readonly("is_measurement_record_target", [](const GateTarget &t) { return t.kind == GateTarget::REC; })
         .def_property_readonly("is_combiner", [](const GateTarget &t) { return t.kind == GateTarget::COMBINER; })
-        .def_property_readonly("is_x_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli == 'X'; })
-        .def_property_readonly("is_y_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli == 'Y'; })
-        .def_property_readonly("is_z_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli == 'Z'; })
-        .def_property_readonly("pauli_type", [](const GateTarget &t) { return std::string(1, t.kind == GateTarget::PAULI ? t.pauli : 'I'); })
+        .def_property_readonly("is_x_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli() == 'X'; })
+        .def_property_readonly("is_y_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli() == 'Y'; })
+        .def_property_readonly("is_z_target", [](const GateTarget &t) { return t.kind == GateTarget::PAULI && t.pauli() == 'Z'; })
+        .def_property_readonly("pauli_type", [](const GateTarget &t) { return std::string(1, t.kind == GateTarget::PAULI ? t.pauli() : 'I'); })
         .def("__str__", &GateTarget::str)
         .def("__repr__", &target_repr)
         .def("__eq__", [](const GateTarget &a, const py::object &b) {
@@ -301,7 +301,7 @@ void bind_circuit(py::module_ &m) {
              "in the lowest bit, as in Stim.");
 
     circuit_class
-        .def(py::init([](const std::string &text) { return Circuit(text); }), py::arg("stim_program_text") = "")
+        .def(py::init([](std::string_view text) { return Circuit(text); }), py::arg("stim_program_text") = "")
         .def("append_from_stim_program_text", &Circuit::append_from_text, py::arg("stim_program_text"))
         .def("append", &append_object, py::arg("name"), py::arg("targets") = py::tuple(), py::arg("arg") = py::none(),
              py::kw_only(), py::arg("tag") = "",

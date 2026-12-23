@@ -402,14 +402,12 @@ PYBIND11_MODULE(_core, m) {
             )doc")
 
         .def("adjacency_matrix", [](const GraphRegister &gr) {
-            auto mat = gr.adjacency_matrix();
-            size_t n = mat.size();
+            const size_t n = gr.vertices.size();
             py::array_t<uint8_t> arr({n, n});
-            auto buf = arr.mutable_unchecked<2>();
+            uint8_t *data = arr.mutable_data();
+            std::fill_n(data, n * n, uint8_t(0));
             for (size_t i = 0; i < n; i++) {
-                for (size_t j = 0; j < n; j++) {
-                    buf(i, j) = static_cast<uint8_t>(mat[i][j]);
-                }
+                for (VertexIndex j : gr.vertices[i].neighbors) data[i * n + j] = 1;
             }
             return arr;
         }, "Get the adjacency matrix of the graph as a NumPy array (entries are 0 or 1).")
