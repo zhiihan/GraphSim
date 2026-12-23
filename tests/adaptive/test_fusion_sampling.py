@@ -80,6 +80,26 @@ def test_metadata():
         gs.fusion_decoders(("enumerate",))
 
 
+@pytest.mark.parametrize("ancilla_loss", [None, 0.02])
+def test_boosted_task(ancilla_loss):
+    task = gs.FusionTask(code(PENTAGON), loss=0.1, boost=1, ancilla_loss=ancilla_loss)
+    assert task.json_metadata["p_fail"] == 0.25
+    assert task.json_metadata["boost"] == 1
+    assert task.json_metadata.get("ancilla_loss") == ancilla_loss
+    decoder = gs.FusionDecoder(
+        code(PENTAGON),
+        transmission=0.9,
+        boost=1,
+        ancilla_transmission=None if ancilla_loss is None else 1 - ancilla_loss,
+    )
+    p = 1 - decoder.success_probability()
+    shots = 20_000
+    errors = compiled(task, seed=3).sample(shots).errors
+    assert abs(errors / shots - p) <= 5 * math.sqrt(p * (1 - p) / shots)
+    with pytest.raises(ValueError, match="ancilla_loss"):
+        gs.FusionTask(code(PENTAGON), boost=1, ancilla_loss=-0.1)
+
+
 def test_other_tasks_are_refused():
     with pytest.raises(ValueError, match="FusionTask"):
         compiled(gs.LossTask(code(PENTAGON), loss=0.1))

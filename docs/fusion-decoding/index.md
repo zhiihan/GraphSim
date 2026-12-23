@@ -24,7 +24,7 @@ Paulis, $P, Q \in \{X, Y, Z\}$, so there are $6 \times 6 = 36$ bases, named
 ('Z', 'Y')
 ```
 
-Each attempt whose photons both arrive
+Each attempt whose photons all arrive
 
 - succeeds and reads both parities,
 - fails (probability `p_fail`) and reads, on each qubit separately, the
@@ -37,6 +37,29 @@ Each attempt whose photons both arrive
 
 If either photon is lost, both qubits are gone. A single-qubit measurement
 either succeeds or finds its qubit lost.
+
+### Boosted fusions
+
+Ancilla photons make a fusion fail less often. At boost level $k$ a fusion takes
+$2^{k+1} - 2$ of them and, ideally, fails with probability $2^{-(k+1)}$. Every
+ancilla must arrive too: one lost erases the fusion, and both code qubits are
+gone. `boost=k` applies this to every fusion of a decoder:
+
+```python
+>>> pentagon = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], 0)
+>>> dec = graphsim.FusionDecoder(pentagon, boost=1, method="bell_fixed_pair")
+>>> dec.p_fail
+0.25
+>>> s = dec.initial_state()
+>>> [(t.history[-1][1], round(p, 4)) for p, t in dec.branches(s, dec.next_action(s), 0.9)]
+[('success', 0.4921), ('fail', 0.164), ('erased', 0.1539), ('lost', 0.19)]
+```
+
+With transmission $\eta$ for every photon these are $\frac34\eta^4$,
+$\frac14\eta^4$, $\eta^2 - \eta^4$ and $1 - \eta^2$. `p_fail`, `p_erase` and
+`p_flip` are for attempts whose photons all arrive, ancillas included, so they
+don't change with the loss. The ancillas are as lossy as the two photons being
+fused, unless `ancilla_transmission` sets their own transmission.
 
 ## When the logical fusion has succeeded
 

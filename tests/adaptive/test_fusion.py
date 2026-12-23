@@ -460,3 +460,80 @@ def test_flip_weight_edges():
     assert s.success and not s.terminal and s.actions()
     s = s.fuse(4, 4)
     assert s.terminal and s.actions() == [] and d.next_action(s) is None
+
+
+@pytest.mark.parametrize("boost", [0, 1, 2])
+def test_a_lost_ancilla_erases_a_boosted_fusion(boost):
+    photons, p_fail, eta = 2 ** (boost + 1), 2.0 ** -(boost + 1), 0.9
+    d = graphsim.FusionDecoder(pentagon(), boost=boost)
+    assert (d.boost, d.p_fail, d.ancilla_transmission) == (boost, p_fail, None)
+    s = d.initial_state()
+    fusion = next(a for a in s.actions() if a.is_fusion)
+    got = {t.history[-1][1]: (p, t) for p, t in d.branches(s, fusion, eta)}
+    expected = {
+        "success": (1 - p_fail) * eta**photons,
+        "fail": p_fail * eta**photons,
+        "lost": 1 - eta**2,
+    }
+    if boost:
+        expected["erased"] = eta**2 - eta**photons
+        assert got["erased"][1].lost == [("A", fusion.a), ("B", fusion.b)]
+    assert {k: p for k, (p, _) in got.items()} == pytest.approx(expected)
+
+
+def test_ancilla_transmission():
+    code = pentagon()
+    s = graphsim.FusionDecoder(code).initial_state()
+    fusion = next(a for a in s.actions() if a.is_fusion)
+
+    def success(eta, **kwargs):
+        d = graphsim.FusionDecoder(code, boost=1, **kwargs)
+        branches = d.branches(d.initial_state(), fusion, eta)
+        return next((p for p, t in branches if t.history[-1][1] == "success"), 0)
+
+    # By default the two ancillas are as lossy as the two photons being fused.
+    eta = [1.0] * 8
+    eta[code.qubits.index(fusion.a)] = 0.8
+    eta[4 + code.qubits.index(fusion.b)] = 0.5
+    assert success(eta) == pytest.approx(0.75 * 0.4**2)
+    assert success(eta, ancilla_transmission=0.9) == pytest.approx(0.75 * 0.4 * 0.81)
+    assert success(1.0, ancilla_transmission=0.0) == 0
+    assert success(0.0) == 0
+
+
+@pytest.mark.parametrize(
+    "method", ["bell_fixed_pair", "greedy", "transversal", "optimal"]
+)
+@pytest.mark.parametrize("flip_weight", [0, 20])
+def test_boost_matches_rates_set_by_hand(method, flip_weight):
+    """At one transmission, boosting is the same as rates that already count the ancillas."""
+    code = graphsim.GraphCode.from_edges([(0, 1), (1, 2), (2, 3), (3, 0)], 0)
+    eta, p_flip = 0.93, 0.02
+    ancillas = eta**2
+    common = {"method": method, "transmission": eta, "flip_weight": flip_weight}
+    boosted = graphsim.FusionDecoder(code, boost=1, p_flip=p_flip, **common)
+    by_hand = graphsim.FusionDecoder(
+        code,
+        p_fail=0.25 * ancillas,
+        p_erase=1 - ancillas,
+        p_flip=p_flip * ancillas,
+        **common,
+    )
+    exact = boosted.probabilities(eta)
+    assert exact == pytest.approx(by_hand.probabilities(eta))
+    shots = boosted.sample_shots(eta, 20_000, seed=4)
+    for got, p in [
+        ((shots > 0).mean(), exact["success"]),
+        ((shots == 1).mean(), exact["correct"]),
+    ]:
+        assert abs(got - p) <= 5 * np.sqrt(p * (1 - p) / len(shots))
+
+
+def test_boost_arguments():
+    code = pentagon()
+    assert graphsim.FusionDecoder(code).p_fail == 0.5
+    assert graphsim.FusionDecoder(code, boost=1, p_fail=0.3).p_fail == 0.3
+    assert "boost=2" in repr(graphsim.FusionDecoder(code, boost=2))
+    for bad in [{"boost": -1}, {"boost": 11}, {"ancilla_transmission": 1.5}]:
+        with pytest.raises(ValueError, match=next(iter(bad))):
+            graphsim.FusionDecoder(code, **bad)

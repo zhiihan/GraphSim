@@ -65,11 +65,17 @@ class FusionTask(sinter.Task):
     Args:
         code_a: A code with one input.
         code_b: The other code. Defaults to ``code_a``.
-        p_fail: Probability that a fusion fails.
+        p_fail: Probability that a fusion fails. Defaults to 0.5, or with
+            ``boost`` to the ideal ``2 ** -(boost + 1)``.
         p_erase: Probability that a fusion is erased.
         p_flip: Probability that a fusion reads one parity wrong.
         loss: Photon loss, one probability for every code qubit, or one per
             code qubit, ``code_a.qubits`` then ``code_b.qubits``.
+        boost: The boost level of every fusion, as in
+            :class:`graphsim.FusionDecoder`. A lost ancilla photon erases the
+            fusion. Recorded in the metadata when it isn't 0.
+        ancilla_loss: Loss of each ancilla photon. Defaults to that of the
+            photons being fused. Recorded when given.
         json_metadata: More metadata for the task.
     """
 
@@ -78,16 +84,25 @@ class FusionTask(sinter.Task):
         code_a: graphsim.GraphCode,
         code_b: graphsim.GraphCode | None = None,
         *,
-        p_fail: float,
+        p_fail: float | None = None,
         p_erase: float = 0.0,
         p_flip: float = 0.0,
         loss: float | Iterable[float] = 0.0,
+        boost: int = 0,
+        ancilla_loss: float | None = None,
         json_metadata: Mapping[str, Any] | None = None,
     ):
         code_b = code_a if code_b is None else code_b
         # Refuses bad rates and codes before any worker sees the task.
-        graphsim.FusionDecoder(
-            code_a, code_b, p_fail=p_fail, p_erase=p_erase, p_flip=p_flip
+        if ancilla_loss is not None and not 0 <= ancilla_loss <= 1:
+            raise ValueError(f"ancilla_loss must be in [0, 1], got {ancilla_loss}.")
+        decoder = graphsim.FusionDecoder(
+            code_a,
+            code_b,
+            p_fail=p_fail,
+            p_erase=p_erase,
+            p_flip=p_flip,
+            boost=boost,
         )
         n = code_a.n + code_b.n
         uniform = isinstance(loss, int | float)
@@ -104,12 +119,17 @@ class FusionTask(sinter.Task):
             "input_b": int(code_b.inputs[0]),
             "n": code_a.n,
             "n_b": code_b.n,
-            "p_fail": float(p_fail),
+            "p_fail": decoder.p_fail,
             "p_erase": float(p_erase),
             "p_flip": float(p_flip),
         }
         if uniform:
             metadata["loss"] = float(loss)
+        # Left out by default, so that unboosted tasks keep their sinter ids.
+        if boost:
+            metadata["boost"] = int(boost)
+        if ancilla_loss is not None:
+            metadata["ancilla_loss"] = float(ancilla_loss)
         extra = dict(json_metadata or {})
         # The sampler reads these back, so an override would decode something else.
         if taken := sorted(metadata.keys() & extra.keys()):
@@ -222,6 +242,7 @@ class _CompiledFusionSampler(sinter.CompiledSampler):
         )
         qubits = [*code_a.qubits, *(offset + q for q in code_b.qubits)]
         self.transmission = [1 - loss.get(q, 0.0) for q in qubits]
+        ancilla_loss = metadata.get("ancilla_loss")
         self.decoder = graphsim.FusionDecoder(
             code_a,
             code_b,
@@ -231,6 +252,8 @@ class _CompiledFusionSampler(sinter.CompiledSampler):
             transmission=self.transmission,
             method=parent.method,
             bases=parent.bases,
+            boost=metadata.get("boost", 0),
+            ancilla_transmission=None if ancilla_loss is None else 1 - ancilla_loss,
         )
         self.seed = parent.seed if parent.seed is not None else secrets.randbits(64)
         self.next_shot = 0

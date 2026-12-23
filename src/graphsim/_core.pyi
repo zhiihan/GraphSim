@@ -1351,8 +1351,8 @@ class FusionDecoder:
             - succeed: both parities P_a P_b and Q_a Q_b are read;
             - fail (p_fail): the failure basis, chosen before the attempt, is read on each
               qubit: P_a and P_b (failure 'P') or Q_a and Q_b ('Q');
-            - be erased (p_erase), or lose a photon on either side (1 - eta_a eta_b): both
-              qubits are gone;
+            - be erased (p_erase, or an ancilla photon of a boosted fusion lost), or lose a photon
+              on either side (1 - eta_a eta_b): both qubits are gone;
             - flip (p_flip): both parities are read but the one the failure basis does not
               read is wrong (failure in Z leaves only XX exposed).
     
@@ -1556,13 +1556,20 @@ class FusionDecoder:
     @staticmethod
     def shot_seed(seed: typing.SupportsInt | typing.SupportsIndex, shot: typing.SupportsInt | typing.SupportsIndex) -> int:
         ...
-    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex = 0.5, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None, flip_weight: typing.SupportsFloat | typing.SupportsIndex = 0.0) -> None:
+    def __init__(self, code_a: GraphCode, code_b: GraphCode | None = None, *, p_fail: typing.SupportsFloat | typing.SupportsIndex | None = None, p_erase: typing.SupportsFloat | typing.SupportsIndex = 0.0, p_flip: typing.SupportsFloat | typing.SupportsIndex = 0.0, transmission: typing.Any = None, method: str = 'greedy', bases: collections.abc.Sequence[str] | None = None, pairs: collections.abc.Sequence[tuple[typing.SupportsInt | typing.SupportsIndex, typing.SupportsInt | typing.SupportsIndex]] | None = None, flip_weight: typing.SupportsFloat | typing.SupportsIndex = 0.0, boost: typing.SupportsInt | typing.SupportsIndex = 0, ancilla_transmission: typing.SupportsFloat | typing.SupportsIndex | None = None) -> None:
         """
                     A decoder for the logical fusion of code_a with code_b (default: a copy of code_a).
         
                     p_fail, p_erase and p_flip are the probabilities that an attempt whose photons
-                    both arrive fails, is erased or flips. ``transmission`` is what the decoder plans
+                    all arrive fails, is erased or flips. ``transmission`` is what the decoder plans
                     for (greedy ranks by it; transversal and optimal are optimized at it; default 1).
+        
+                    ``boost`` is the boost level k of every fusion. At k > 0 a fusion takes 2^(k+1) - 2
+                    ancilla photons, and is erased if any of them is lost. ``p_fail`` defaults to the ideal
+                    2^-(k+1): 0.5 without boosting, 0.25 at level 1 (two ancillas), 0.125 at level 2 (six).
+                    ``ancilla_transmission`` is the transmission of each ancilla photon. By default it
+                    follows the two photons being fused (their geometric mean), at whatever transmission a
+                    method is called with.
         
                     ``method``:
         
@@ -1597,8 +1604,8 @@ class FusionDecoder:
                     What can come of ``action`` from ``state``: a list of (probability, State).
         
                     The probabilities sum to 1; an outcome of probability 0 is left out. A fusion
-                    succeeds, flips, fails, is erased or loses a photon, at the decoder's p_fail, p_erase
-                    and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
+                    succeeds, flips, fails, is erased (also by a lost ancilla) or loses a photon, at the
+                    decoder's p_fail, p_erase and p_flip; a measurement finds its qubit or not. ``transmission`` is a float or one
                     per code qubit, A's then B's (default: the decoder's own, or 1).
         """
     def initial_state(self) -> FusionDecoder.State:
@@ -1639,9 +1646,19 @@ class FusionDecoder:
         Transversal: the fusion of each pair, with the failure basis the search chose.
         """
     @property
+    def ancilla_transmission(self) -> float | None:
+        """
+        The transmission of each ancilla photon, or None if it follows the fused photons.
+        """
+    @property
     def bases(self) -> list[str]:
         """
         The allowed fusion bases, by name.
+        """
+    @property
+    def boost(self) -> int:
+        """
+        The boost level of every fusion.
         """
     @property
     def code_a(self) -> GraphCode:
