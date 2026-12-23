@@ -17,6 +17,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace graphsim {
 
@@ -139,8 +140,14 @@ const GateInfo *find_gate(const std::string &canonical) {
 }
 
 const GateInfo &gate_info(const std::string &name) {
-    const GateInfo *g = find_gate(canonical_gate_name(name));
-    return *g;
+    // Instructions hold canonical names, so this finds nearly every lookup.
+    static const auto by_name = [] {
+        std::unordered_map<std::string, const GateInfo *> m;
+        for (const GateInfo &g : GATES) m.emplace(g.name, &g);
+        return m;
+    }();
+    auto it = by_name.find(name);
+    return it != by_name.end() ? *it->second : *find_gate(canonical_gate_name(name));
 }
 
 std::string upper(std::string s) {
@@ -1119,7 +1126,9 @@ void xor_into(std::vector<uint8_t> &v, const std::vector<uint8_t> &ref) {
 
 ShotResult Circuit::simulate_shot(uint64_t seed) const {
     std::vector<uint8_t> ref_det, ref_obs;
-    reference_parities(ref_det, ref_obs);
+    // The reference shot only matters to detectors and observables.
+    Counts n = counts(*this);
+    if (n.detectors || n.observables) reference_parities(ref_det, ref_obs);
     std::mt19937_64 rng(seed);
     ShotResult shot = run(rng, false);
     xor_into(shot.detectors, ref_det);
@@ -1249,17 +1258,23 @@ struct BlockRng {
             for (unsigned b = 0; b < 64; b++) f(b);
             return;
         }
-        unsigned b = 0;
         if (r.sparse) {
-            if (!(uniform() < r.any)) return;
-            unsigned first = 0;
-            for (unsigned j = 0; j < 6; j++) {
-                if (uniform() < r.digit[j]) first |= 1u << j;
-            }
-            f(first);
-            b = first + 1;
+            if (uniform() < r.any) hits_after_first_draw(r, f);
+            return;
         }
-        for (; b < 64; b++) {
+        for (unsigned b = 0; b < 64; b++) {
+            if (uniform() < r.p) f(b);
+        }
+    }
+    // The rest of hits() for a sparse rate, once a draw below r.any has shown
+    // that the word has a hit.
+    template <class F> void hits_after_first_draw(const Rate &r, F f) {
+        unsigned first = 0;
+        for (unsigned j = 0; j < 6; j++) {
+            if (uniform() < r.digit[j]) first |= 1u << j;
+        }
+        f(first);
+        for (unsigned b = first + 1; b < 64; b++) {
             if (uniform() < r.p) f(b);
         }
     }
@@ -1381,19 +1396,93 @@ std::shared_ptr<const FrameProgram> compile_frame_program(const Circuit &c) {
     return p;
 }
 
+// Most words (blocks of 64 shots) in a batch.
+const size_t MAX_WORDS = 16;
+
+// One BlockRng per word, stored by state word so that all of them step at once
+// in a loop the compiler turns into SIMD. Each block draws exactly the numbers
+// its own BlockRng would.
+struct RngBank {
+    size_t W;
+    std::vector<uint64_t> s;  // s[k * W + w] is state word k of block w
+
+    RngBank(uint64_t seed, uint64_t first_block, size_t words) : W(words), s(4 * words) {
+        for (size_t w = 0; w < W; w++) put(w, BlockRng(seed, first_block + w));
+    }
+    BlockRng get(size_t w) const {
+        BlockRng r(0, 0);
+        for (size_t k = 0; k < 4; k++) r.s[k] = s[k * W + w];
+        return r;
+    }
+    void put(size_t w, const BlockRng &r) {
+        for (size_t k = 0; k < 4; k++) s[k * W + w] = r.s[k];
+    }
+
+    // The next number of every block, as BlockRng::operator() gives it.
+    void next(uint64_t *out) {
+        // A fixed length lets the compiler unroll the usual case fully.
+        if (W == MAX_WORDS) step(out, MAX_WORDS);
+        else step(out, W);
+    }
+
+    // Call f(w, b, rng) for each shot b of each block w that the rate hits.
+    // f may draw from rng. Same draws as BlockRng::hits on each block.
+    template <class F> void hits(const Rate &r, F f) {
+        if (r.p <= 0) return;
+        if (!r.sparse || r.p >= 1) {
+            for (size_t w = 0; w < W; w++) {
+                BlockRng rng = get(w);
+                rng.hits(r, [&](unsigned b) { f(w, b, rng); });
+                put(w, rng);
+            }
+            return;
+        }
+        // Most blocks have no hit, so make the first draw of all of them
+        // together. For an integer k, k * 2^-53 < any exactly when
+        // k < ceil(any * 2^53), and both sides are below 2^63.
+        uint64_t draws[MAX_WORDS];
+        next(draws);
+        const uint64_t limit = (uint64_t)std::ceil(r.any * 0x1.0p53);
+        uint64_t hit = 0;
+        for (size_t w = 0; w < W; w++) hit |= (((draws[w] >> 11) - limit) >> 63) << w;
+        for (; hit; hit &= hit - 1) {
+            size_t w = bits::lowest_bit(hit);
+            BlockRng rng = get(w);
+            rng.hits_after_first_draw(r, [&](unsigned b) { f(w, b, rng); });
+            put(w, rng);
+        }
+    }
+
+  private:
+    inline void step(uint64_t *out, size_t n) {
+        uint64_t *a = &s[0], *b = &s[n], *c = &s[2 * n], *d = &s[3 * n];
+        for (size_t i = 0; i < n; i++) {
+            // Shifts and adds for * 5 and * 9: SSE2 and AVX2 have no 64-bit
+            // multiply.
+            uint64_t x = BlockRng::rotl((b[i] << 2) + b[i], 7), t = b[i] << 17;
+            out[i] = (x << 3) + x;
+            c[i] ^= a[i];
+            d[i] ^= b[i];
+            b[i] ^= c[i];
+            a[i] ^= d[i];
+            c[i] ^= t;
+            d[i] = BlockRng::rotl(d[i], 45);
+        }
+    }
+};
+
 // Runs a frame program on one batch of 64 W shots. Word w holds block
-// first_block + w and draws only from rngs[w].
+// first_block + w and draws only from its own generator in rngs.
 struct FrameBatch {
     const FrameProgram &p;
     size_t W;
-    std::vector<BlockRng> rngs;
+    RngBank rngs;
     std::vector<uint64_t> xs, zs, rec, det, obs, chain, fired;
     uint64_t m = 0, d = 0;  // record entries and detectors written so far
 
     FrameBatch(const FrameProgram &prog, uint64_t seed, uint64_t first_block, size_t words, bool detectors)
-        : p(prog), W(words), xs(prog.num_qubits * words), zs(prog.num_qubits * words),
+        : p(prog), W(words), rngs(seed, first_block, words), xs(prog.num_qubits * words), zs(prog.num_qubits * words),
           rec(prog.num_measurements * words), chain(words), fired(words) {
-        for (size_t w = 0; w < W; w++) rngs.emplace_back(seed, first_block + w);
         if (detectors) {
             det.resize(prog.num_detectors * words);
             obs.resize(prog.num_observables * words);
@@ -1427,7 +1516,7 @@ struct FrameBatch {
     }
     // One random word per block, into fired.
     void random_words() {
-        for (size_t w = 0; w < W; w++) fired[w] = rngs[w]();
+        rngs.next(fired.data());
     }
     // XOR a Pauli into a random half of the frames. After a measurement or a
     // reset the measured Pauli stabilizes the state, so this changes no
@@ -1449,7 +1538,7 @@ struct FrameBatch {
     }
     // Set the bits of row hit by the rate.
     void bernoulli(uint64_t *row, const Rate &r) {
-        for (size_t w = 0; w < W; w++) rngs[w].hits(r, [&](unsigned b) { row[w] ^= (uint64_t)1 << b; });
+        rngs.hits(r, [&](size_t w, unsigned b, BlockRng &) { row[w] ^= (uint64_t)1 << b; });
     }
     const uint64_t *lookup(const GateTarget &t) { return R((uint64_t)((int64_t)m + t.value)); }
 
@@ -1563,34 +1652,28 @@ struct FrameBatch {
         case FrameOp::NOISE1: {
             double px = op.probs[0], pxy = px + op.probs[1];
             for (const GateTarget &t : ts) {
-                for (size_t w = 0; w < W; w++) {
-                    BlockRng &rng = rngs[w];
-                    rng.hits(op.rate, [&](unsigned b) {
-                        double u = rng.uniform() * op.rate.p;
-                        toggle(t.value, u < px ? 'X' : u < pxy ? 'Y' : 'Z', w, b);
-                    });
-                }
+                rngs.hits(op.rate, [&](size_t w, unsigned b, BlockRng &rng) {
+                    double u = rng.uniform() * op.rate.p;
+                    toggle(t.value, u < px ? 'X' : u < pxy ? 'Y' : 'Z', w, b);
+                });
             }
             break;
         }
         case FrameOp::NOISE2:
             for (size_t i = 0; i < ts.size(); i += 2) {
-                for (size_t w = 0; w < W; w++) {
-                    BlockRng &rng = rngs[w];
-                    rng.hits(op.rate, [&](unsigned b) {
-                        double u = rng.uniform() * op.rate.p, acc = 0;
-                        int k = 15;  // the last pair, ZZ, if rounding leaves u past the sum
-                        for (int j = 1; j < 15; j++) {
-                            acc += op.probs[j - 1];
-                            if (u < acc) {
-                                k = j;
-                                break;
-                            }
+                rngs.hits(op.rate, [&](size_t w, unsigned b, BlockRng &rng) {
+                    double u = rng.uniform() * op.rate.p, acc = 0;
+                    int k = 15;  // the last pair, ZZ, if rounding leaves u past the sum
+                    for (int j = 1; j < 15; j++) {
+                        acc += op.probs[j - 1];
+                        if (u < acc) {
+                            k = j;
+                            break;
                         }
-                        toggle(ts[i].value, " XYZ"[k / 4], w, b);
-                        toggle(ts[i + 1].value, " XYZ"[k % 4], w, b);
-                    });
-                }
+                    }
+                    toggle(ts[i].value, " XYZ"[k / 4], w, b);
+                    toggle(ts[i + 1].value, " XYZ"[k % 4], w, b);
+                });
             }
             break;
         case FrameOp::CORRELATED:
@@ -1618,29 +1701,28 @@ struct FrameBatch {
                 uint64_t *x = X(t.value), *z = Z(t.value);
                 for (size_t w = 0; w < W; w++) {
                     if (!row[w]) continue;
-                    x[w] ^= row[w] & rngs[w]();
-                    z[w] ^= row[w] & rngs[w]();
+                    BlockRng rng = rngs.get(w);
+                    x[w] ^= row[w] & rng();
+                    z[w] ^= row[w] & rng();
+                    rngs.put(w, rng);
                 }
             }
             break;
         case FrameOp::HERALDED_PAULI1:
             for (const GateTarget &t : ts) {
                 uint64_t *row = new_entry();
-                for (size_t w = 0; w < W; w++) {
-                    BlockRng &rng = rngs[w];
-                    rng.hits(op.rate, [&](unsigned b) {
-                        row[w] ^= (uint64_t)1 << b;
-                        double u = rng.uniform() * op.rate.p, acc = op.probs[0];
-                        if (u < acc) return;  // heralded, but no Pauli
-                        for (int k = 1; k < 4; k++) {
-                            acc += op.probs[k];
-                            if (u < acc || k == 3) {
-                                toggle(t.value, " XYZ"[k], w, b);
-                                return;
-                            }
+                rngs.hits(op.rate, [&](size_t w, unsigned b, BlockRng &rng) {
+                    row[w] ^= (uint64_t)1 << b;
+                    double u = rng.uniform() * op.rate.p, acc = op.probs[0];
+                    if (u < acc) return;  // heralded, but no Pauli
+                    for (int k = 1; k < 4; k++) {
+                        acc += op.probs[k];
+                        if (u < acc || k == 3) {
+                            toggle(t.value, " XYZ"[k], w, b);
+                            return;
                         }
-                    });
-                }
+                    }
+                });
             }
             break;
         case FrameOp::DETECTOR: {
@@ -1687,24 +1769,55 @@ void transpose64(uint64_t a[64]) {
     }
 }
 
-// Write rows x shots bit rows (W words each) as shots x rows bytes, XORed
-// with ref (if given), into out starting at shot `first`.
+// Byte k of the result is bit k of the lowest byte of v.
+uint64_t spread_bits(uint64_t v) {
+    // Copy the byte 8 times and keep bit k of copy k. Adding 0x7F then sets
+    // the top bit of each byte that isn't 0, without carrying into the next.
+    uint64_t x = ((v & 0xFF) * 0x0101010101010101ULL) & 0x8040201008040201ULL;
+    return ((x + 0x7F7F7F7F7F7F7F7FULL) >> 7) & 0x0101010101010101ULL;
+}
+
+// Write v lowest byte first. Compilers turn this into one store.
+void store_bytes(uint64_t v, uint8_t *o) {
+    o[0] = (uint8_t)v;
+    o[1] = (uint8_t)(v >> 8);
+    o[2] = (uint8_t)(v >> 16);
+    o[3] = (uint8_t)(v >> 24);
+    o[4] = (uint8_t)(v >> 32);
+    o[5] = (uint8_t)(v >> 40);
+    o[6] = (uint8_t)(v >> 48);
+    o[7] = (uint8_t)(v >> 56);
+}
+
+// Bytes in one shot's row of the output.
+uint64_t row_bytes(uint64_t bits, bool bit_packed) { return bit_packed ? (bits + 7) / 8 : bits; }
+
+// Write rows x shots bit rows (W words each) as one row per shot, XORed with
+// ref (if given), into out: a byte per bit, or 8 bits per byte.
 void write_shots(const std::vector<uint64_t> &bits, uint64_t rows, size_t W, uint64_t shots,
-                 const std::vector<uint8_t> *ref, uint8_t *out) {
+                 const std::vector<uint8_t> *ref, bool bit_packed, uint8_t *out) {
+    const uint64_t stride = row_bytes(rows, bit_packed);
     uint64_t block[64];
-    for (size_t w = 0; w < W && 64 * w < shots; w++) {
-        uint64_t in_word = std::min<uint64_t>(64, shots - 64 * w);
-        for (uint64_t r0 = 0; r0 < rows; r0 += 64) {
-            uint64_t n = std::min<uint64_t>(64, rows - r0);
+    for (uint64_t r0 = 0; r0 < rows; r0 += 64) {
+        uint64_t n = std::min<uint64_t>(64, rows - r0), ref_word = 0;
+        if (ref) {
+            for (uint64_t i = 0; i < n; i++) ref_word |= (uint64_t)((*ref)[r0 + i] & 1) << i;
+        }
+        for (size_t w = 0; w < W && 64 * w < shots; w++) {
+            uint64_t in_word = std::min<uint64_t>(64, shots - 64 * w);
             for (uint64_t i = 0; i < 64; i++) block[i] = i < n ? bits[(r0 + i) * W + w] : 0;
             transpose64(block);
             for (uint64_t s = 0; s < in_word; s++) {
-                uint8_t *o = out + (64 * w + s) * rows + r0;
-                uint64_t v = block[s];
-                for (uint64_t i = 0; i < n; i++) o[i] = (uint8_t)((v >> i) & 1);
-                if (ref) {
-                    for (uint64_t i = 0; i < n; i++) o[i] ^= (*ref)[r0 + i];
+                uint8_t *o = out + (64 * w + s) * stride + (bit_packed ? r0 / 8 : r0);
+                uint64_t v = block[s] ^ ref_word;
+                if (bit_packed) {
+                    if (n == 64) store_bytes(v, o);
+                    else for (uint64_t i = 0; i < n; i += 8) o[i / 8] = (uint8_t)(v >> i);
+                    continue;
                 }
+                uint64_t i = 0;
+                for (; i + 8 <= n; i += 8) store_bytes(spread_bits(v >> i), o + i);
+                for (; i < n; i++) o[i] = (uint8_t)((v >> i) & 1);
             }
         }
     }
@@ -1714,7 +1827,7 @@ void write_shots(const std::vector<uint64_t> &bits, uint64_t rows, size_t W, uin
 // pass about 64 MB.
 size_t batch_words(const FrameProgram &p, uint64_t shots) {
     uint64_t rows = 2 * p.num_qubits + p.num_measurements + p.num_detectors + p.num_observables;
-    size_t w = std::min<uint64_t>(bits::words_for(shots), 16);
+    size_t w = std::min<uint64_t>(bits::words_for(shots), MAX_WORDS);
     while (w > 1 && rows * w * 8 > (64u << 20)) w /= 2;
     return std::max<size_t>(w, 1);
 }
@@ -1727,9 +1840,15 @@ MeasurementSampler::MeasurementSampler(const Circuit &circuit, uint64_t seed)
 uint64_t MeasurementSampler::num_measurements() const { return program_->num_measurements; }
 
 std::vector<uint8_t> MeasurementSampler::sample(uint64_t shots) {
+    std::vector<uint8_t> out(shots * num_measurements());
+    sample_into(shots, false, out.data());
+    return out;
+}
+
+void MeasurementSampler::sample_into(uint64_t shots, bool bit_packed, uint8_t *out) {
+    if (shots == 0) return;
     const FrameProgram &p = *program_;
-    std::vector<uint8_t> out(shots * p.num_measurements);
-    if (shots == 0) return out;
+    const uint64_t stride = row_bytes(p.num_measurements, bit_packed);
     size_t W = batch_words(p, shots);
     for (uint64_t done = 0; done < shots; done += 64 * W) {
         size_t words = std::min<uint64_t>(W, bits::words_for(shots - done));
@@ -1737,9 +1856,8 @@ std::vector<uint8_t> MeasurementSampler::sample(uint64_t shots) {
         next_block_ += words;
         b.start();
         write_shots(b.rec, p.num_measurements, words, std::min<uint64_t>(64 * W, shots - done), &p.reference,
-                    out.data() + done * p.num_measurements);
+                    bit_packed, out + done * stride);
     }
-    return out;
 }
 
 DetectorSampler::DetectorSampler(const Circuit &circuit, uint64_t seed)
@@ -1749,10 +1867,17 @@ uint64_t DetectorSampler::num_detectors() const { return program_->num_detectors
 uint64_t DetectorSampler::num_observables() const { return program_->num_observables; }
 
 void DetectorSampler::sample(uint64_t shots, std::vector<uint8_t> &detectors, std::vector<uint8_t> &observables) {
-    const FrameProgram &p = *program_;
-    detectors.assign(shots * p.num_detectors, 0);
-    observables.assign(shots * p.num_observables, 0);
+    detectors.resize(shots * num_detectors());
+    observables.resize(shots * num_observables());
+    sample_into(shots, false, false, detectors.data(), observables.data());
+}
+
+void DetectorSampler::sample_into(uint64_t shots, bool bit_packed, bool append_observables, uint8_t *out,
+                                  uint8_t *observables) {
     if (shots == 0) return;
+    const FrameProgram &p = *program_;
+    const uint64_t out_rows = p.num_detectors + (append_observables ? p.num_observables : 0);
+    const uint64_t stride = row_bytes(out_rows, bit_packed), obs_stride = row_bytes(p.num_observables, bit_packed);
     size_t W = batch_words(p, shots);
     for (uint64_t done = 0; done < shots; done += 64 * W) {
         size_t words = std::min<uint64_t>(W, bits::words_for(shots - done));
@@ -1762,8 +1887,11 @@ void DetectorSampler::sample(uint64_t shots, std::vector<uint8_t> &detectors, st
         uint64_t n = std::min<uint64_t>(64 * W, shots - done);
         // Detection events are flips relative to the reference, which is
         // what the frame gives directly.
-        write_shots(b.det, p.num_detectors, words, n, nullptr, detectors.data() + done * p.num_detectors);
-        write_shots(b.obs, p.num_observables, words, n, nullptr, observables.data() + done * p.num_observables);
+        if (append_observables) b.det.insert(b.det.end(), b.obs.begin(), b.obs.end());
+        write_shots(b.det, out_rows, words, n, nullptr, bit_packed, out + done * stride);
+        if (!append_observables && observables) {
+            write_shots(b.obs, p.num_observables, words, n, nullptr, bit_packed, observables + done * obs_stride);
+        }
     }
 }
 

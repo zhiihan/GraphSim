@@ -1,34 +1,34 @@
 // neighborset.h
 
 /*!\file
-The adjacency row of one vertex: a hash set while the vertex has few
+The adjacency row of one vertex: a sorted list while the vertex has few
 neighbors, and a bitset once it has many.
 
 A local complementation about v toggles every edge between two neighbors of v.
-With hash sets that is d(d-1)/2 separate updates for d = |N(v)|. With bitsets,
-neighbor u's row is simply XORed with the bitset of N(v) (then bit u is cleared
-again), so the whole operation is d row XORs. That loop is plain word-wise XOR,
+With sorted lists, neighbor u's row is merged with N(v), keeping the elements in
+just one of the two. That reads and writes consecutive memory. With bitsets, u's
+row is simply XORed with the bitset of N(v) (then bit u is cleared
+again), so the whole operation is d = |N(v)| row XORs. That loop is plain word-wise XOR,
 which compilers turn into SIMD instructions (SSE2/AVX on x86-64, NEON on ARM,
 SIMD128 on WebAssembly built with -msimd128).
 
-A bitset row costs n bits for n qubits, and a hash set roughly 256 bits per
-neighbor, so a row becomes a bitset once its degree reaches n/256 (where the
-bitset is no bigger than the hash set) and goes back once its degree drops
-below n/1024. Large sparse graphs therefore keep their memory use, and only
-the dense parts of a graph switch over.
+A bitset row costs n bits for n qubits, and a list 32 bits per neighbor. A row
+becomes a bitset once its degree reaches n/256, where one XOR over the bitset is
+cheaper than a merge, and goes back once its degree drops below n/1024. Large
+sparse graphs therefore keep their memory use, and only the dense parts of a
+graph switch over.
 
-Both forms hold the same set, and the simulator never depends on iteration
-order (it picks neighbors by index), so the representation does not change
-any result.
+Both forms hold the same set and iterate in ascending order, so the
+representation does not change any result.
 */
 
 #ifndef NEIGHBORSET_H
 #define NEIGHBORSET_H
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <unordered_set>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -85,11 +85,11 @@ inline size_t xor_count(uint64_t *a, const uint64_t *b, size_t n) {
 
 } // namespace bits
 
-//! A set of vertex indices, stored as a hash set or as a bitset.
+//! A set of vertex indices, stored as a sorted list or as a bitset.
 class NeighborSet {
   public:
     /*! A row becomes a bitset when size * dense_ratio >= n, for n the
-    number of qubits, and a hash set again when size * sparse_ratio < n. */
+    number of qubits, and a list again when size * sparse_ratio < n. */
     static const size_t dense_ratio = 256;
     static const size_t sparse_ratio = 1024;
 
@@ -100,7 +100,9 @@ class NeighborSet {
     bool is_dense() const { return dense_; }
 
     bool contains(VertexIndex v) const {
-        if (!dense_) return sparse_.count(v) != 0;
+        if (!dense_) {
+            return std::binary_search(sparse_.begin(), sparse_.end(), (uint32_t)v);
+        }
         size_t w = v / bits::word_bits;
         return w < bits_.size() && ((bits_[w] >> (v % bits::word_bits)) & 1);
     }
@@ -109,9 +111,11 @@ class NeighborSet {
     //! Add v. Returns whether it was new.
     bool insert(VertexIndex v) {
         if (!dense_) {
-            bool added = sparse_.insert(v).second;
-            count_ += added;
-            return added;
+            auto i = std::lower_bound(sparse_.begin(), sparse_.end(), (uint32_t)v);
+            if (i != sparse_.end() && *i == v) return false;
+            sparse_.insert(i, (uint32_t)v);
+            count_++;
+            return true;
         }
         size_t w = v / bits::word_bits;
         if (w >= bits_.size()) bits_.resize(w + 1, 0);
@@ -125,9 +129,11 @@ class NeighborSet {
     //! Remove v. Returns the number of elements removed (0 or 1).
     size_t erase(VertexIndex v) {
         if (!dense_) {
-            size_t removed = sparse_.erase(v);
-            count_ -= removed;
-            return removed;
+            auto i = std::lower_bound(sparse_.begin(), sparse_.end(), (uint32_t)v);
+            if (i == sparse_.end() || *i != v) return 0;
+            sparse_.erase(i);
+            count_--;
+            return 1;
         }
         size_t w = v / bits::word_bits;
         if (w >= bits_.size()) return 0;
@@ -152,7 +158,27 @@ class NeighborSet {
         count_ = c;
     }
 
-    //! Number of words in the bitset (0 for a hash set).
+    //! Toggle every element of a sorted list except u in this row, which must
+    //! be a list. scratch is working space, reused between calls.
+    void xor_sorted(const std::vector<VertexIndex> &vs, VertexIndex u,
+                    std::vector<uint32_t> &scratch) {
+        scratch.clear();
+        auto a = sparse_.begin(), a_end = sparse_.end();
+        for (VertexIndex v : vs) {
+            if (v == u) continue;
+            while (a != a_end && *a < v) scratch.push_back(*a++);
+            if (a != a_end && *a == v) {
+                ++a;
+            } else {
+                scratch.push_back((uint32_t)v);
+            }
+        }
+        scratch.insert(scratch.end(), a, a_end);
+        sparse_.assign(scratch.begin(), scratch.end());
+        count_ = sparse_.size();
+    }
+
+    //! Number of words in the bitset (0 for a list).
     size_t num_words() const { return bits_.size(); }
 
     //! Make this a bitset of at least the given number of words.
@@ -163,19 +189,19 @@ class NeighborSet {
                 bits_[v / bits::word_bits] |= uint64_t(1)
                                               << (v % bits::word_bits);
             }
-            std::unordered_set<VertexIndex>().swap(sparse_);
+            std::vector<uint32_t>().swap(sparse_);
             dense_ = true;
         } else if (bits_.size() < words) {
             bits_.resize(words, 0);
         }
     }
 
-    //! Make this a hash set.
+    //! Make this a sorted list.
     void make_sparse() {
         if (!dense_) return;
-        std::unordered_set<VertexIndex> s;
+        std::vector<uint32_t> s;
         s.reserve(count_);
-        for (VertexIndex v : *this) s.insert(v);
+        for (VertexIndex v : *this) s.push_back((uint32_t)v);
         sparse_.swap(s);
         std::vector<uint64_t>().swap(bits_);
         dense_ = false;
@@ -190,7 +216,7 @@ class NeighborSet {
         }
     }
 
-    //! Iterates in ascending order for a bitset, in hash order otherwise.
+    //! Iterates in ascending order.
     class const_iterator {
       public:
         typedef std::forward_iterator_tag iterator_category;
@@ -229,7 +255,7 @@ class NeighborSet {
       private:
         friend class NeighborSet;
         const NeighborSet *s_;
-        std::unordered_set<VertexIndex>::const_iterator it_;
+        std::vector<uint32_t>::const_iterator it_;
         size_t word_;
         uint64_t cur_;
 
@@ -263,7 +289,7 @@ class NeighborSet {
     }
 
   private:
-    std::unordered_set<VertexIndex> sparse_;
+    std::vector<uint32_t> sparse_; //!< ascending; qubit indices fit 32 bits
     std::vector<uint64_t> bits_;
     size_t count_;
     bool dense_;

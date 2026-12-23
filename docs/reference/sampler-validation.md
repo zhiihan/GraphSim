@@ -66,22 +66,23 @@ These are milliseconds for 100,000 shots, best of 7, from
 `stim.Circuit.generated` at noise $10^{-3}$, run on one x86-64 core with
 AVX-512, against Stim 1.15.
 
-| Circuit | Qubits | Measurements | GraphSim | Stim | Stim, `bit_packed=True` | GraphSim detectors | Stim detectors |
-|---|---|---|---|---|---|---|---|
-| Repetition code, d = 25, 25 rounds | 49 | 625 | 146 | 466 | 151 | 116 | 450 |
-| Rotated surface code, d = 5, 5 rounds | 64 | 145 | 40 | 86 | 39 | 23 | 66 |
-| Rotated surface code, d = 11, 11 rounds | 274 | 1441 | 390 | 1096 | 418 | 308 | 1066 |
-| Colour code, d = 7, 7 rounds | 55 | 163 | 42 | 152 | 52 | 31 | 110 |
+| Circuit | Qubits | Measurements | GraphSim | GraphSim, `bit_packed=True` | Stim | Stim, `bit_packed=True` | GraphSim detectors | Stim detectors |
+|---|---|---|---|---|---|---|---|---|
+| Repetition code, d = 25, 25 rounds | 49 | 625 | 47 | 38 | 619 | 133 | 50 | 650 |
+| Rotated surface code, d = 5, 5 rounds | 64 | 145 | 15 | 13 | 122 | 33 | 14 | 83 |
+| Rotated surface code, d = 11, 11 rounds | 274 | 1441 | 183 | 134 | 1274 | 367 | 165 | 1263 |
+| Colour code, d = 7, 7 rounds | 55 | 163 | 21 | 18 | 139 | 47 | 20 | 87 |
 
-- **Measurement records.** GraphSim returns unpacked bools, and so does Stim
-  by default. Unpacking costs Stim more time than the sampling itself, so the
-  fair comparison is Stim's `bit_packed=True` column, where the two run at
-  about the same speed.
-- **Detector samplers.** GraphSim's is 2 to 4 times faster than Stim's.
-- **Before this change.** One GraphSim shot per sample took between 290 µs
+- **Measurement records.** With `bit_packed=True` on both, GraphSim is about 2.5
+  to 3.5 times faster than Stim. By default both return unpacked bools.
+  Unpacking costs Stim more time than the sampling itself, so the packed columns
+  are the fair comparison.
+- **Detector samplers.** With unpacked output, GraphSim's is 4 to 13 times faster
+  than Stim's. Much of that is again Stim's unpacking.
+- **Before the frame sampler.** One GraphSim shot per sample took between 290 µs
   (repetition code) and 9 ms (d = 11) per shot. That made the d = 11 surface
-  code about 2,400 times slower than it is now.
-- **Compiling.** Compiling costs one GraphSim shot, 10 ms for the d = 11
+  code thousands of times slower than it is now.
+- **Compiling.** Compiling costs one GraphSim shot, 9 ms for the d = 11
   surface code. Stim's tableau reference shot is faster.
 
 To run both scripts:

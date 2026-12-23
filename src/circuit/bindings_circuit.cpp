@@ -67,32 +67,17 @@ py::array_t<bool> bool_array(const std::vector<uint8_t> &v) {
     return arr;
 }
 
-py::array_t<bool> bool_matrix(const std::vector<uint8_t> &v, uint64_t rows, uint64_t cols) {
-    py::array_t<bool> arr({(py::ssize_t)rows, (py::ssize_t)cols});
-    auto buf = arr.mutable_unchecked<2>();
-    for (uint64_t r = 0; r < rows; r++)
-        for (uint64_t c = 0; c < cols; c++) buf((py::ssize_t)r, (py::ssize_t)c) = v[r * cols + c] != 0;
-    return arr;
-}
-
-// Rows of cols bits, packed 8 per byte with the first bit in the lowest bit of
-// the first byte: numpy.packbits(bitorder="little"), Stim's bit_packed format.
-py::array_t<uint8_t> packed_matrix(const std::vector<uint8_t> &v, uint64_t rows, uint64_t cols) {
-    uint64_t bytes = (cols + 7) / 8;
-    py::array_t<uint8_t> arr({(py::ssize_t)rows, (py::ssize_t)bytes});
-    auto buf = arr.mutable_unchecked<2>();
-    for (uint64_t r = 0; r < rows; r++) {
-        for (uint64_t b = 0; b < bytes; b++) buf((py::ssize_t)r, (py::ssize_t)b) = 0;
-        for (uint64_t c = 0; c < cols; c++) {
-            if (v[r * cols + c]) buf((py::ssize_t)r, (py::ssize_t)(c / 8)) |= (uint8_t)(1u << (c % 8));
-        }
+// An array for shots rows of cols bits, and the bytes to write them to. It is a
+// bool array, or with bit_packed a uint8 array with 8 bits per byte, the first
+// in the lowest bit: numpy.packbits(bitorder="little"), Stim's bit_packed format.
+std::pair<py::array, uint8_t *> sample_array(uint64_t shots, uint64_t cols, bool bit_packed) {
+    static_assert(sizeof(bool) == 1, "numpy bools are bytes");
+    if (bit_packed) {
+        py::array_t<uint8_t> a({(py::ssize_t)shots, (py::ssize_t)((cols + 7) / 8)});
+        return {a, a.mutable_data()};
     }
-    return arr;
-}
-
-py::object sample_matrix(const std::vector<uint8_t> &v, uint64_t rows, uint64_t cols, bool bit_packed) {
-    if (bit_packed) return packed_matrix(v, rows, cols);
-    return bool_matrix(v, rows, cols);
+    py::array_t<bool> a({(py::ssize_t)shots, (py::ssize_t)cols});
+    return {a, reinterpret_cast<uint8_t *>(a.mutable_data())};
 }
 
 uint64_t seed_or_random(const std::optional<uint64_t> &seed) { return seed ? *seed : random_seed(); }
@@ -286,7 +271,9 @@ void bind_circuit(py::module_ &m) {
 
     py::class_<MeasurementSampler>(m, "CompiledMeasurementSampler", "Samples measurement records from a circuit.")
         .def("sample", [](MeasurementSampler &s, uint64_t shots, bool bit_packed) {
-                 return sample_matrix(s.sample(shots), shots, s.num_measurements(), bit_packed);
+                 auto out = sample_array(shots, s.num_measurements(), bit_packed);
+                 s.sample_into(shots, bit_packed, out.second);
+                 return out.first;
              }, py::arg("shots"), py::kw_only(), py::arg("bit_packed") = false,
              "Return a bool array of shape (shots, num_measurements). With bit_packed, a uint8 array of "
              "shape (shots, ceil(num_measurements / 8)) instead, 8 results per byte, first in the lowest "
@@ -295,26 +282,18 @@ void bind_circuit(py::module_ &m) {
     py::class_<DetectorSampler>(m, "CompiledDetectorSampler", "Samples detection events and observable flips.")
         .def("sample", [](DetectorSampler &s, uint64_t shots, bool append_observables, bool separate_observables,
                           bool bit_packed) -> py::object {
-                 std::vector<uint8_t> det, obs;
-                 s.sample(shots, det, obs);
-                 uint64_t nd = s.num_detectors(), no = s.num_observables();
                  if (separate_observables && append_observables) {
                      throw py::value_error("Pass at most one of append_observables and separate_observables.");
                  }
-                 if (separate_observables) {
-                     return py::make_tuple(sample_matrix(det, shots, nd, bit_packed),
-                                           sample_matrix(obs, shots, no, bit_packed));
+                 uint64_t nd = s.num_detectors(), no = s.num_observables();
+                 auto det = sample_array(shots, append_observables ? nd + no : nd, bit_packed);
+                 if (!separate_observables) {
+                     s.sample_into(shots, bit_packed, append_observables, det.second, nullptr);
+                     return det.first;
                  }
-                 if (append_observables) {
-                     std::vector<uint8_t> both;
-                     both.reserve(shots * (nd + no));
-                     for (uint64_t r = 0; r < shots; r++) {
-                         both.insert(both.end(), det.begin() + r * nd, det.begin() + (r + 1) * nd);
-                         both.insert(both.end(), obs.begin() + r * no, obs.begin() + (r + 1) * no);
-                     }
-                     return sample_matrix(both, shots, nd + no, bit_packed);
-                 }
-                 return sample_matrix(det, shots, nd, bit_packed);
+                 auto obs = sample_array(shots, no, bit_packed);
+                 s.sample_into(shots, bit_packed, false, det.second, obs.second);
+                 return py::make_tuple(det.first, obs.first);
              }, py::arg("shots"), py::kw_only(), py::arg("append_observables") = false,
              py::arg("separate_observables") = false, py::arg("bit_packed") = false,
              "Return detection events of shape (shots, num_detectors), with observables appended or "

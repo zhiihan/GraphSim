@@ -218,3 +218,45 @@ def test_empty_and_zero_shots():
     assert graphsim.Circuit("H 0").compile_sampler(seed=1).sample(5).shape == (5, 0)
     assert graphsim.Circuit("M 0").compile_sampler(seed=1).sample(0).shape == (0, 1)
     assert graphsim.Circuit("").compile_sampler(seed=1).sample(3).shape == (3, 0)
+
+
+@pytest.mark.parametrize("shots", [1, 64, 1000, 1100])
+def test_bit_packed_matches_unpacked(shots):
+    # More than 64 measurements and detectors, and not a multiple of 8, with
+    # some reference results 1.
+    c = graphsim.Circuit(
+        str(
+            stim.Circuit.generated(
+                "surface_code:rotated_memory_z",
+                distance=3,
+                rounds=9,
+                after_clifford_depolarization=0.02,
+                before_measure_flip_probability=0.2,
+            )
+        )
+        + "\nX 0\nM 0 1 0\nDETECTOR rec[-1] rec[-3]"
+    )
+
+    def pack(rows):
+        return np.packbits(rows, axis=1, bitorder="little")
+
+    rows = c.compile_sampler(seed=5).sample(shots)
+    packed = c.compile_sampler(seed=5).sample(shots, bit_packed=True)
+    assert rows.shape == (shots, c.num_measurements)
+    assert rows[:, -1].all()
+    assert np.array_equal(packed, pack(rows))
+
+    def detectors(**options):
+        return c.compile_detector_sampler(seed=5).sample(shots, **options)
+
+    det, obs = detectors(separate_observables=True)
+    both = np.concatenate([det, obs], axis=1)
+    assert np.array_equal(detectors(), det)
+    assert np.array_equal(detectors(append_observables=True), both)
+    assert np.array_equal(detectors(bit_packed=True), pack(det))
+    assert np.array_equal(
+        detectors(append_observables=True, bit_packed=True), pack(both)
+    )
+    det_packed, obs_packed = detectors(separate_observables=True, bit_packed=True)
+    assert np.array_equal(det_packed, pack(det))
+    assert np.array_equal(obs_packed, pack(obs))

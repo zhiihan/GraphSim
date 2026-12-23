@@ -57,10 +57,10 @@ def best_ms(f, reps=7):
 
 
 print(
-    "| Circuit | Qubits | Measurements | GraphSim | Stim | Stim, `bit_packed=True` "
-    "| GraphSim detectors | Stim detectors | GraphSim compile |"
+    "| Circuit | Qubits | Measurements | GraphSim | GraphSim, `bit_packed=True` | Stim "
+    "| Stim, `bit_packed=True` | GraphSim detectors | Stim detectors | GraphSim compile |"
 )
-print("|---|---|---|---|---|---|---|---|---|")
+print("|---|---|---|---|---|---|---|---|---|---|")
 
 
 def row(name, sc):
@@ -73,6 +73,7 @@ def row(name, sc):
     sd = sc.compile_detector_sampler(seed=1)
     times = [
         best_ms(lambda: gs.sample(SHOTS)),
+        best_ms(lambda: gs.sample(SHOTS, bit_packed=True)),
         best_ms(lambda: ss.sample(SHOTS)),
         best_ms(lambda: ss.sample(SHOTS, bit_packed=True)),
         best_ms(lambda: gd.sample(SHOTS)),
