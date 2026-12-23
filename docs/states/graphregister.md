@@ -167,11 +167,12 @@ former neighbors to each other first (that is a local complementation, see
 | {py:obj}`print_adjacency_list() <graphsim.GraphRegister.print_adjacency_list>` | each vertex's VOP and neighbors, as text |
 | {py:obj}`vop_graph() <graphsim.GraphRegister.vop_graph>` | the stored graph and VOPs, shown as text |
 | {py:obj}`stabilizer_graph() <graphsim.GraphRegister.stabilizer_graph>` | the state as a stabilizer graph, shown as text |
+| {py:obj}`zx_graph() <graphsim.GraphRegister.zx_graph>` | the state as a ZX diagram with its phases, shown as text |
 | {py:obj}`num_qubits() <graphsim.GraphRegister.num_qubits>`, `len(gr)` | the number of qubits |
 
 Printing a register shows its VOP graph.
 {py:func}`graphsim.set_repr_mode("stabilizer") <graphsim.set_repr_mode>` makes it show the
-stabilizer graph instead. See [Settings](/reference/settings.md).
+stabilizer graph instead, and `"zx"` the ZX diagram. See [Settings](/reference/settings.md).
 
 {py:obj}`stabilizer_list() <graphsim.GraphRegister.stabilizer_list>` gives one generator per qubit: $X$ on that qubit and $Z$
 on its neighbors, conjugated by the VOPs. Generators are not unique, so two registers

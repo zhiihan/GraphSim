@@ -6,7 +6,7 @@ import collections.abc
 import numpy
 import numpy.typing
 import typing
-__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'StabilizerGraph', 'VopGraph', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'repr_mode', 'set_default_fast_cphase', 'set_repr_mode', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'StabilizerGraph', 'VopGraph', 'ZxGraph', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'repr_mode', 'set_default_fast_cphase', 'set_repr_mode', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
 class LocCliffOp:
     """
     Class representing a Local Clifford Operator.
@@ -126,6 +126,35 @@ class StabilizerGraph:
     def negative(self) -> list[bool]:
         """
         Whether each node has a minus sign (Z).
+        """
+class ZxGraph:
+    """
+            A state as a ZX diagram, from GraphRegister.zx_graph().
+    
+            The stabilizer graph with each vertex as a spider with one output: a
+            solid node is a green Z spider and a hollow node a red X spider, and the
+            loop and sign become the phase. An edge between two spiders of the same kind is a
+            Hadamard edge, and an edge between a Z and an X spider is a plain wire.
+            Its ``repr`` lists each spider's phase and neighbors. It does not follow
+            later changes to the register.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def adjacency(self) -> list[set[int]]:
+        """
+        The set of neighbors of each vertex.
+        """
+    @property
+    def phases(self) -> list[int]:
+        """
+        The phase of each spider in units of :math:`\\pi/2`: 0, 1, 2 or 3.
+        """
+    @property
+    def spiders(self) -> list[str]:
+        """
+        The kind of each spider, ``"Z"`` or ``"X"``.
         """
 class GraphRegister:
     """
@@ -378,6 +407,14 @@ class GraphRegister:
     def vop_list(self) -> list[str]:
         """
         Get the list of local Clifford operators.
+        """
+    def zx_graph(self) -> ZxGraph:
+        """
+                    The state as a ZX diagram, whatever ``repr_mode()`` is.
+        
+                    The graph of stabilizer_graph() with the loops and signs written as
+                    phases. Shows the same text as the register's own ``repr`` in ``"zx"``
+                    mode, and is what ``graphsim.draw(reg, mode="zx")`` draws.
         """
     @property
     def fast_cphase(self) -> bool:
@@ -1781,7 +1818,7 @@ def default_fast_cphase() -> bool:
     """
 def repr_mode() -> str:
     """
-    What ``repr`` shows for a GraphRegister: ``"vop"`` or ``"stabilizer"``. See set_repr_mode.
+    What ``repr`` shows for a GraphRegister: ``"vop"``, ``"stabilizer"`` or ``"zx"``. See set_repr_mode.
     """
 def set_default_fast_cphase(on: bool) -> None:
     """
@@ -1797,8 +1834,9 @@ def set_repr_mode(mode: str) -> None:
     
               ``"vop"`` (the default) shows the stored graph and vertex operators, as
               GraphRegister.vop_graph() does. ``"stabilizer"`` shows the stabilizer
-              graph, as GraphRegister.stabilizer_graph() does. Only the text changes,
-              not the registers.
+              graph, as GraphRegister.stabilizer_graph() does. ``"zx"`` shows that
+              graph as a ZX diagram, as GraphRegister.zx_graph() does. Only the text
+              changes, not the registers.
     """
 def supported_gates() -> list[str]:
     """
