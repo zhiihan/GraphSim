@@ -102,6 +102,22 @@ class GraphRegister:
         """
         Apply Phase rotation (S gate) to a vertex.
         """
+    def SQRT_X(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply a square root of X to a vertex, as Stim's SQRT_X.
+        """
+    def SQRT_X_DAG(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply the inverse of SQRT_X to a vertex.
+        """
+    def SQRT_Y(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply a square root of Y to a vertex, as Stim's SQRT_Y.
+        """
+    def SQRT_Y_DAG(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        """
+        Apply the inverse of SQRT_Y to a vertex.
+        """
     def VOP(self, arg0: typing.SupportsInt | typing.SupportsIndex, arg1: LocCliffOp) -> None:
         """
         Apply a local Clifford operation to a vertex.

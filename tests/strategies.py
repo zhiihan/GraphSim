@@ -9,7 +9,10 @@ from hypothesis import strategies as st
 
 import graphsim
 
-SINGLE_GATES = ["H", "S", "X", "Z"]
+SINGLE_GATES = [
+    *("H", "S", "X", "Z"),
+    *("SQRT_X", "SQRT_X_DAG", "SQRT_Y", "SQRT_Y_DAG"),
+]
 PAIR_GATES = ["CZ", "CX"]
 # Change the graph without being a quantum operation on the state.
 GRAPH_SINGLE = ["local_complement"]
