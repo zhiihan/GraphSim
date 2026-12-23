@@ -57,13 +57,15 @@ def test_local_clifford_rotations():
     "gate, images",
     [
         # The images of X, Y and Z.
+        ("Y", ["-X", "+Y", "-Z"]),
+        ("S_DAG", ["-Y", "+X", "+Z"]),
         ("SQRT_X", ["+X", "+Z", "-Y"]),
         ("SQRT_X_DAG", ["+X", "-Z", "+Y"]),
         ("SQRT_Y", ["-Z", "+Y", "+X"]),
         ("SQRT_Y_DAG", ["+Z", "+Y", "-X"]),
     ],
 )
-def test_square_root_gates(gate, images):
+def test_gate_images(gate, images):
     for prepare, image in zip(["H", "HS", ""], images, strict=True):
         gr = graphsim.GraphRegister(1)
         for g in prepare:

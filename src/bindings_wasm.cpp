@@ -101,7 +101,9 @@ struct Register {
 
     void H(unsigned v) { gr.hadamard(v); }
     void S(unsigned v) { gr.phaserot(v); }
+    void S_DAG(unsigned v) { gr.phaserot_dag(v); }
     void X(unsigned v) { gr.bitflip(v); }
+    void Y(unsigned v) { gr.pauli_y(v); }
     void Z(unsigned v) { gr.phaseflip(v); }
     void SQRT_X(unsigned v) { gr.sqrt_x(v); }
     void SQRT_X_DAG(unsigned v) { gr.sqrt_x_dag(v); }
@@ -630,7 +632,9 @@ EMSCRIPTEN_BINDINGS(graphsim) {
         .function("merge", &Register::merge, emscripten::allow_raw_pointers())
         .function("H", &Register::H)
         .function("S", &Register::S)
+        .function("S_DAG", &Register::S_DAG)
         .function("X", &Register::X)
+        .function("Y", &Register::Y)
         .function("Z", &Register::Z)
         .function("SQRT_X", &Register::SQRT_X)
         .function("SQRT_X_DAG", &Register::SQRT_X_DAG)
