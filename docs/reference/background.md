@@ -27,14 +27,28 @@ history.
 
 ## References
 
-The algorithm is {cite:t}`anders2006`. Please cite this paper if you use
-GraphSim.
+The algorithm is from {cite:t}`anders2006`, *Fast simulation of stabilizer circuits
+using a graph-state representation*
+([arXiv:quant-ph/0504117](https://arxiv.org/abs/quant-ph/0504117),
+[Phys. Rev. A 73, 022334](https://doi.org/10.1103/PhysRevA.73.022334)). Please cite
+this paper if you use GraphSim.
 
-Graph states and local Cliffords: {cite:t}`hein2004`,
-{cite:t}`vandennest2004`, and {cite:t}`elliott2008`, whose notation for
-stabilizer states the test suite uses. The reduced and canonical forms in
-[Canonical forms](/states/canonical.md) and the fast CZ rules in
-[Settings](/reference/settings.md) are from {cite:t}`hu2022`.
+Simulating stabilizer circuits: {cite:t}`gottesman1998` presents the Gottesman-Knill
+theorem ([arXiv:quant-ph/9807006](https://arxiv.org/abs/quant-ph/9807006)), and
+{cite:t}`aaronson2004` the tableau simulator CHP, which the paper above compares
+GraphSim with ([arXiv:quant-ph/0406196](https://arxiv.org/abs/quant-ph/0406196)).
+
+Graph states and local Cliffords: {cite:t}`hein2004` describe graph states and how
+measurements change them
+([arXiv:quant-ph/0307130](https://arxiv.org/abs/quant-ph/0307130)).
+{cite:t}`vandennest2004` show that every stabilizer state is a graph state up to local
+Cliffords, and that local complementation connects the equivalent graphs
+([arXiv:quant-ph/0308151](https://arxiv.org/abs/quant-ph/0308151)). The test suite uses
+the notation for stabilizer states of {cite:t}`elliott2008`
+([arXiv:quant-ph/0703278](https://arxiv.org/abs/quant-ph/0703278)). The reduced and
+canonical forms in [Canonical forms](/states/canonical.md) and the fast CZ rules in
+[Settings](/reference/settings.md) are from {cite:t}`hu2022`
+([arXiv:2109.10210](https://arxiv.org/abs/2109.10210)).
 
 Circuits and noise: {py:class}`graphsim.Circuit` uses the circuit format of Stim
 {cite:p}`gidney2021`, documented in
