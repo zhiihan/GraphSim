@@ -14,64 +14,10 @@ from graphsim._core import GraphCode, GraphRegister
 from graphsim._layouts import layout as _layout
 from graphsim._palette import THEMES, ZX_COLORS, text_color_on
 
-# (hollow, loop, sign Z, sign flip of the neighbors X) of C = H^h S^l Z^z X^x, for
-# the 16 VOPs that can be drawn directly: see stabilizerGraph.ts in graphsim-wasm.
-_DECORATIONS = {
-    "IA": (0, 0, 0, 0), "XA": (0, 0, 0, 1), "YA": (0, 0, 1, 1), "ZA": (0, 0, 1, 0),
-    "IB": (0, 1, 1, 1), "XB": (0, 1, 1, 0), "YB": (0, 1, 0, 0), "ZB": (0, 1, 0, 1),
-    "IC": (1, 0, 1, 1), "XC": (1, 0, 1, 0), "YC": (1, 0, 0, 0), "ZC": (1, 0, 0, 1),
-    "IE": (1, 1, 1, 0), "XE": (1, 1, 1, 1), "YE": (1, 1, 0, 1), "ZE": (1, 1, 0, 0),
-}  # fmt: skip
-
 _NODE_RADIUS = 17 / 80  # the app draws nodes 34 px wide, a cell 80 px wide
 _LOOP_RADIUS = 11 / 80
 _SELECTION = "#f43f5e"
 _PHASES = ["", "π/2", "π", "3π/2"]
-
-
-def _stabilizer_graph(register: GraphRegister):
-    """Hollow, loop and sign of every node, and the edges, of the stabilizer graph.
-
-    A VOP with no drawing (D and F) is removed by local complementations with
-    compensating Cliffords, which change the graph but not the state.
-    """
-    reg = register.copy()
-
-    def undrawable(r):
-        return [i for i, v in enumerate(r.vop_list()) if v not in _DECORATIONS]
-
-    limit = 2 * len(reg) + 16
-    for _ in range(limit):
-        bad = undrawable(reg)
-        if not bad:
-            break
-        for q in bad:
-            if reg.vop_list()[q] not in _DECORATIONS:
-                reg.lc_rewrite(q)
-    for _ in range(limit):
-        bad = undrawable(reg)
-        if not bad:
-            break
-        best, best_count = bad[0], math.inf
-        for q in [bad[0], *sorted(reg.adjacency_list()[bad[0]])]:
-            trial = reg.copy()
-            trial.lc_rewrite(q)
-            count = len(undrawable(trial))
-            if count < best_count:
-                best, best_count = q, count
-        reg.lc_rewrite(best)
-    if undrawable(reg):
-        raise ValueError("could not find a stabilizer graph for this state")
-    vops, adj = reg.vop_list(), reg.adjacency_list()
-    nodes = [
-        {"hollow": bool(_DECORATIONS[v][0]), "loop": bool(_DECORATIONS[v][1]), "negative": bool(_DECORATIONS[v][2])}
-        for v in vops
-    ]  # fmt: skip
-    for j, v in enumerate(vops):
-        if _DECORATIONS[v][3]:
-            for k in adj[j]:
-                nodes[k]["negative"] = not nodes[k]["negative"]
-    return nodes, adj
 
 
 def draw(
@@ -147,7 +93,14 @@ def draw(
         adjacency = graph.adjacency_list()
         nodes = [{} for _ in range(n)]
     else:
-        nodes, adjacency = _stabilizer_graph(graph)
+        stabilizer = graph.stabilizer_graph()
+        adjacency = stabilizer.adjacency
+        nodes = [
+            {"hollow": hollow, "loop": loop, "negative": negative}
+            for hollow, loop, negative in zip(
+                stabilizer.hollow, stabilizer.loop, stabilizer.negative, strict=True
+            )
+        ]
     zx = mode == "zx"
     show_phases = zx or phases
 

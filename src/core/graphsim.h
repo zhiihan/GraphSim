@@ -86,6 +86,18 @@ struct ConnectionInfo {
     bool non2;
 };
 
+/*! A state drawn as a stabilizer graph (Elliott, Eastin and Caves,
+quant-ph/0703278): |+> on every qubit, CZ on every edge, then on each qubit Z
+(negative), S (loop) and H (hollow), in that order. */
+struct StabilizerGraph {
+    vector<bool> hollow;
+    vector<bool> loop;
+    vector<bool> negative;
+    //! The neighbors of each vertex, in ascending order.
+    vector<vector<VertexIndex>> neighbors;
+    void print(ostream &os = cout) const;
+};
+
 //! A quantum register.
 /*! GraphRegister is the central class of graphsim. It represents a register of
 qubits that can be entangled with each other. It offers functions to initialize
@@ -141,6 +153,7 @@ class GraphRegister {
     void toggle_edge(VertexIndex v1, VertexIndex v2);
     vector<unordered_set<unsigned long>> adjacency_list() const;
     vector<string> vop_list() const;
+    StabilizerGraph stabilizer_graph() const;
     vector<string> stabilizer_list() const;
     vector<string> canonical_stabilizers() const;
     GraphRegister reduced_form() const;

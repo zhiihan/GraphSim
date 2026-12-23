@@ -6,7 +6,7 @@ import collections.abc
 import numpy
 import numpy.typing
 import typing
-__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'SplitDecomposition', 'SplitNode', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'set_default_fast_cphase', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
+__all__: list[str] = ['Circuit', 'CircuitInstruction', 'CircuitRepeatBlock', 'CompiledDetectorSampler', 'CompiledMeasurementSampler', 'ConcatenatedCode', 'ConcatenatedDecoder', 'FusionBasis', 'FusionDecoder', 'GateTarget', 'GraphCode', 'GraphRegister', 'LocCliffOp', 'LossDecoder', 'NoiseEvent', 'ShotResult', 'SplitDecomposition', 'SplitNode', 'StabilizerGraph', 'VopGraph', 'ZxGraph', 'default_fast_cphase', 'lco_H', 'lco_S', 'lco_X', 'lco_Y', 'lco_Z', 'repr_mode', 'set_default_fast_cphase', 'set_repr_mode', 'supported_gates', 'target_combiner', 'target_inv', 'target_pauli', 'target_rec', 'target_x', 'target_y', 'target_z']
 class LocCliffOp:
     """
     Class representing a Local Clifford Operator.
@@ -156,6 +156,88 @@ class SplitDecomposition:
         """
         The number of qubits of the register.
         """
+class VopGraph:
+    """
+            The graph and vertex operators of a register, from GraphRegister.vop_graph().
+    
+            Its ``repr`` lists each vertex's operator and neighbors. It does not
+            follow later changes to the register.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def adjacency(self) -> list[set[int]]:
+        """
+        The set of neighbors of each vertex.
+        """
+    @property
+    def vops(self) -> list[str]:
+        """
+        The name of each vertex operator, as in GraphRegister.vop_list().
+        """
+class StabilizerGraph:
+    """
+            A state as a stabilizer graph, from GraphRegister.stabilizer_graph().
+    
+            The graph of Elliott, Eastin and Caves (quant-ph/0703278). It stands for
+            :math:`|+\\rangle` on every qubit, CZ on every edge, then on each qubit Z
+            (a minus sign), S (a loop) and H (a hollow node), in that order. Its
+            ``repr`` lists each vertex's markings and neighbors. It does not follow
+            later changes to the register.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def adjacency(self) -> list[set[int]]:
+        """
+        The set of neighbors of each vertex.
+        """
+    @property
+    def hollow(self) -> list[bool]:
+        """
+        Whether each node is hollow (H) instead of solid.
+        """
+    @property
+    def loop(self) -> list[bool]:
+        """
+        Whether each node has a loop (S).
+        """
+    @property
+    def negative(self) -> list[bool]:
+        """
+        Whether each node has a minus sign (Z).
+        """
+class ZxGraph:
+    """
+            A state as a ZX diagram, from GraphRegister.zx_graph().
+    
+            The stabilizer graph with each vertex as a spider with one output: a
+            solid node is a green Z spider and a hollow node a red X spider, and the
+            loop and sign become the phase. An edge between two spiders of the same kind is a
+            Hadamard edge, and an edge between a Z and an X spider is a plain wire.
+            Its ``repr`` lists each spider's phase and neighbors. It does not follow
+            later changes to the register.
+            
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def adjacency(self) -> list[set[int]]:
+        """
+        The set of neighbors of each vertex.
+        """
+    @property
+    def phases(self) -> list[int]:
+        """
+        The phase of each spider in units of :math:`\\pi/2`: 0, 1, 2 or 3.
+        """
+    @property
+    def spiders(self) -> list[str]:
+        """
+        The kind of each spider, ``"Z"`` or ``"X"``.
+        """
 class GraphRegister:
     """
     A quantum register representing a graph state and local Clifford operators.
@@ -243,7 +325,9 @@ class GraphRegister:
         Return the number of qubits in the register.
         """
     def __repr__(self) -> str:
-        ...
+        """
+        The state as text, in the form chosen with graphsim.set_repr_mode.
+        """
     def add_edge(self, v1: typing.SupportsInt | typing.SupportsIndex, v2: typing.SupportsInt | typing.SupportsIndex) -> None:
         """
         Add an edge between two vertices.
@@ -393,6 +477,16 @@ class GraphRegister:
                     ``"edge_tests"`` looks for a split across one edge at a time, in
                     O(n^3/64), and is there to check the other.
         """
+    def stabilizer_graph(self) -> StabilizerGraph:
+        """
+                    The state as a stabilizer graph, whatever ``repr_mode()`` is.
+        
+                    Shows the same text as the register's own ``repr`` in ``"stabilizer"``
+                    mode, and is the graph that ``graphsim.draw(reg, mode="stabilizer")``
+                    draws. A vertex operator that cannot be written as a loop, a sign and
+                    a hollow node is removed by local complementations on a copy, so the
+                    edges can differ from adjacency_list(). The register does not change.
+        """
     def stabilizer_list(self) -> list[str]:
         """
         Get the list of stabilizer generators.
@@ -401,9 +495,23 @@ class GraphRegister:
         """
         Toggle an edge between two vertices.
         """
+    def vop_graph(self) -> VopGraph:
+        """
+                    The stored graph and vertex operators, whatever ``repr_mode()`` is.
+        
+                    Shows the same text as the register's own ``repr`` in ``"vop"`` mode.
+        """
     def vop_list(self) -> list[str]:
         """
         Get the list of local Clifford operators.
+        """
+    def zx_graph(self) -> ZxGraph:
+        """
+                    The state as a ZX diagram, whatever ``repr_mode()`` is.
+        
+                    The graph of stabilizer_graph() with the loops and signs written as
+                    phases. Shows the same text as the register's own ``repr`` in ``"zx"``
+                    mode, and is what ``graphsim.draw(reg, mode="zx")`` draws.
         """
     @property
     def fast_cphase(self) -> bool:
@@ -1805,6 +1913,10 @@ def default_fast_cphase() -> bool:
     """
     Whether new registers use the :math:`O(d)` CZ rules. See set_default_fast_cphase.
     """
+def repr_mode() -> str:
+    """
+    What ``repr`` shows for a GraphRegister: ``"vop"``, ``"stabilizer"`` or ``"zx"``. See set_repr_mode.
+    """
 def set_default_fast_cphase(on: bool) -> None:
     """
               Set whether new registers use the :math:`O(d)` CZ rules (GraphRegister.fast_cphase).
@@ -1812,6 +1924,16 @@ def set_default_fast_cphase(on: bool) -> None:
               Applies to every GraphRegister created afterwards, including the ones
               Circuit simulates on. Existing registers and copies keep their own
               setting. Default False.
+    """
+def set_repr_mode(mode: str) -> None:
+    """
+              Set what ``repr`` shows for every GraphRegister, existing ones included.
+    
+              ``"vop"`` (the default) shows the stored graph and vertex operators, as
+              GraphRegister.vop_graph() does. ``"stabilizer"`` shows the stabilizer
+              graph, as GraphRegister.stabilizer_graph() does. ``"zx"`` shows that
+              graph as a ZX diagram, as GraphRegister.zx_graph() does. Only the text
+              changes, not the registers.
     """
 def supported_gates() -> list[str]:
     """

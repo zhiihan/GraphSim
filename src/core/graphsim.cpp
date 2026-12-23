@@ -975,3 +975,104 @@ vector<string> GraphRegister::canonical_stabilizers() const {
     }
     return out;
 }
+
+// ---=== stabilizer graphs ===---
+
+/*! How a VOp C is drawn in a stabilizer graph: C = H^hollow S^loop Z^negative
+X^flip up to a global phase. On a graph state, X on a vertex is Z on all its
+neighbors, so flip changes the neighbors' signs. */
+struct Decoration {
+    bool drawable, hollow, loop, negative, flip;
+};
+
+//! Indexed by LocCliffOp::op. The VOps with permutation D or F have no such form.
+static const Decoration decorations[num_LocCliffOps] = {
+    {1, 0, 0, 0, 0}, {1, 0, 0, 0, 1}, {1, 0, 0, 1, 1}, {1, 0, 0, 1, 0}, // IA XA YA ZA
+    {1, 0, 1, 1, 1}, {1, 0, 1, 1, 0}, {1, 0, 1, 0, 0}, {1, 0, 1, 0, 1}, // IB XB YB ZB
+    {1, 1, 0, 1, 1}, {1, 1, 0, 1, 0}, {1, 1, 0, 0, 0}, {1, 1, 0, 0, 1}, // IC XC YC ZC
+    {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, // ID XD YD ZD
+    {1, 1, 1, 1, 0}, {1, 1, 1, 1, 1}, {1, 1, 1, 0, 1}, {1, 1, 1, 0, 0}, // IE XE YE ZE
+    {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, // IF XF YF ZF
+};
+
+static bool drawable(LocCliffOp op) { return decorations[op.op].drawable; }
+
+//! The state as a stabilizer graph. The register does not change.
+/*! If every VOp can be drawn, the edges are the register's own. Otherwise a
+copy is rewritten by local complementations until they can, with the same
+choices as graphsim-wasm's stabilizerGraph.ts, so both show the same graph. */
+StabilizerGraph GraphRegister::stabilizer_graph() const {
+    GraphRegister reg(*this);
+    const VertexIndex n = reg.vertices.size();
+    const size_t limit = 2 * size_t(n) + 16;
+    auto undrawable = [&reg, n] {
+        vector<VertexIndex> bad;
+        for (VertexIndex v = 0; v < n; v++) {
+            if (!drawable(reg.vertices[v].byprod)) bad.push_back(v);
+        }
+        return bad;
+    };
+    vector<VertexIndex> bad = undrawable();
+    // Rewriting at a vertex makes its VOp drawable, but changes its neighbors'.
+    for (size_t k = 0; k < limit && !bad.empty(); k++) {
+        for (VertexIndex v : bad) {
+            if (!drawable(reg.vertices[v].byprod)) reg.lc_rewrite(v);
+        }
+        bad = undrawable();
+    }
+    // If that goes around in circles, rewrite where the fewest are left.
+    for (size_t k = 0; k < limit && !bad.empty(); k++) {
+        // The change in the number of undrawable VOps from lc_rewrite(v).
+        auto change = [&reg](VertexIndex v) {
+            const LocCliffOp op = reg.vertices[v].byprod;
+            long d = long(drawable(op)) - long(drawable(op * lco_smiX.herm_adjoint()));
+            for (VertexIndex u : reg.vertices[v].neighbors) {
+                const LocCliffOp nb = reg.vertices[u].byprod;
+                d += long(drawable(nb)) - long(drawable(nb * lco_spiZ.herm_adjoint()));
+            }
+            return d;
+        };
+        VertexIndex best = bad[0];
+        long best_change = change(best);
+        for (VertexIndex u : reg.vertices[bad[0]].neighbors) {
+            const long c = change(u);
+            if (c < best_change) {
+                best = u;
+                best_change = c;
+            }
+        }
+        reg.lc_rewrite(best);
+        bad = undrawable();
+    }
+    // A reduced form only has VOps that can be drawn, so this always works.
+    if (!bad.empty()) reg = reg.reduced_form();
+
+    StabilizerGraph g;
+    g.hollow.resize(n);
+    g.loop.resize(n);
+    g.negative.resize(n);
+    g.neighbors.resize(n);
+    for (VertexIndex v = 0; v < n; v++) {
+        const Decoration &d = decorations[reg.vertices[v].byprod.op];
+        g.hollow[v] = d.hollow;
+        g.loop[v] = d.loop;
+        if (d.negative) g.negative[v] = !g.negative[v];
+        g.neighbors[v] = to_vector(reg.vertices[v].neighbors);
+        if (d.flip) {
+            for (VertexIndex u : g.neighbors[v]) g.negative[u] = !g.negative[u];
+        }
+    }
+    return g;
+}
+
+//! Prints one line per vertex: its node, loop and sign, and its neighbors.
+void StabilizerGraph::print(ostream &os) const {
+    for (size_t v = 0; v < neighbors.size(); v++) {
+        os << "Vertex " << v << ": " << (hollow[v] ? "hollow" : "solid");
+        if (loop[v]) os << ", loop";
+        if (negative[v]) os << ", minus";
+        os << ", neighbors ";
+        for (VertexIndex u : neighbors[v]) os << u << " ";
+        os << endl;
+    }
+}
