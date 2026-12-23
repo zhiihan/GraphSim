@@ -124,5 +124,6 @@ exact state.
 
 ## Where next
 
+- [Split decomposition](/states/split-decomposition.md) cuts a graph into cliques, stars and prime graphs, along cuts that are the same across an LC class.
 - [Comparing states with canonical forms](/states/canonical.md) identifies the exact state instead of the class.
 - [Canonical forms in detail](/reference/canonical-forms.md) defines the forms and gives the algorithm.

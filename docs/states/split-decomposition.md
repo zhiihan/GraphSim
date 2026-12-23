@@ -69,6 +69,36 @@ second.
 A graph with several connected components gets a tree for each. Two joined qubits
 count as a clique. The numbering depends only on the graph.
 
+## Read the result
+
+To get the edges of the graph back, start with the edges inside each node that
+join two qubits: 0–1 and 2–3 in the line above. Across a marker pair, everything
+joined to one marker is joined to everything joined to the other. Marker 4 is
+joined to 1 and marker 5 to 2, which gives the edge 1–2.
+
+A longer line has more splits, and each one adds a node. Set $k$ of `splits()` is
+the cut at pair $k$ of `marker_pairs`:
+
+```python
+>>> d = graph(6, [(v, v + 1) for v in range(5)]).split_decomposition()
+>>> d.splits()
+[{0, 1}, {0, 1, 2}, {4, 5}]
+>>> d.marker_pairs
+[(6, 7), (8, 9), (10, 11)]
+>>> [node.vertices for node in d.nodes]
+[[0, 1, 6], [2, 7, 8], [3, 9, 10], [4, 5, 11]]
+```
+
+Splits that cross each other are not listed. A star with center 0 and leaves 1, 2
+and 3 has the splits {0, 1} | {2, 3} and {0, 2} | {1, 3}, and cutting along one
+rules out the other. So a star or a clique stays whole, and a graph that is one
+has nothing to cut:
+
+```python
+>>> graph(4, [(0, 1), (0, 2), (0, 3)]).split_decomposition().splits()
+[]
+```
+
 ## Prime graphs
 
 A ring of five or more qubits is prime. A leaf or a pair of twins (two qubits with
@@ -174,3 +204,8 @@ Times in seconds, for one run on one core of a cloud machine:
   `recompose()` gives the graph back.
 - Local complementations leave `splits()` as it was.
 - Fusing the pieces gives the original state, up to Paulis.
+
+## Where next
+
+- [LC classes](/states/lc-classes.md) are the states that local Cliffords connect.
+- [Drawing graphs](/states/drawing.md) draws a register, such as a node's `register()`.

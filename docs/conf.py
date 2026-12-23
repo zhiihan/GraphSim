@@ -66,8 +66,6 @@ exclude_patterns = [
     "loss-sampling",
     "javascript/loss-decoder.md",
     "reference/loss-decoder-notes.md",
-    # Split decomposition is hidden too: list it in states/index.md to show it.
-    "states/split-decomposition.md",
     "**.ipynb_checkpoints",
     "Thumbs.db",
     ".DS_Store",
