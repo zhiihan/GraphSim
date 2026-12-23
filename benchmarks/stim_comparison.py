@@ -1,12 +1,14 @@
 """Time GraphSim against Stim's tableau simulator on random Clifford circuits.
 
-Draws the two charts in docs/states/simulation.md. Two kinds of circuit on n qubits:
+Draws the two charts in docs/states/simulation.md. Three kinds of circuit on n
+qubits:
 
 - local: six layers of nearest-neighbor CZs on a line with a few single-qubit
   gates, so every qubit keeps a small degree;
-- random: 3n CZs between random pairs, which makes the graph dense.
+- random: 3n CZs between random pairs, which makes the graph dense;
+- complete: one CZ on every pair, which gives the graph with the most edges.
 
-Both end by measuring every fourth qubit. GraphSim runs with the default CZ and with
+All end by measuring every fourth qubit. GraphSim runs with the default CZ and with
 fast CZ (``set_default_fast_cphase``). Each time is the best of three, and depends on
 the machine.
 
@@ -33,6 +35,13 @@ import stim
 
 import graphsim
 
+# The same axes on every panel, so that they can be compared by eye.
+XLIM, YLIM = (75, 35_000), (0.02, 5_000)
+TITLES = {
+    "local": "local circuits (small degree)",
+    "random": "random pairs (dense graph)",
+    "complete": "all pairs (complete graph)",
+}
 # Stim's time for one measure call per qubit grows eightfold per doubling.
 MAX_SINGLE_MEASURE = 1600
 
@@ -42,6 +51,8 @@ SIZES = {
     "local": (100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600),
     # GraphSim's time grows up to eightfold per doubling here, so stop earlier.
     "random": (100, 200, 400, 800, 1600, 3200),
+    # Here the circuit itself has n(n - 1)/2 CZs.
+    "complete": (100, 200, 400, 800, 1600),
 }
 
 
@@ -54,6 +65,10 @@ def circuit_text(n, kind, seed=0, gates=("S", "H", "SQRT_X")):
             lines += [
                 f"{rng.choice(gates)} {q}" for q in range(n) if rng.random() < 0.3
             ]
+    elif kind == "complete":
+        lines += [
+            "CZ " + " ".join(f"{a} {b}" for b in range(a + 1, n)) for a in range(n - 1)
+        ]
     else:
         for _ in range(3 * n):
             a, b = rng.sample(range(n), 2)
@@ -119,12 +134,8 @@ def api_runs(n, kind):
 
 
 def draw(runs, filename, ylabel, names):
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
-    titles = {
-        "local": "local circuits (small degree)",
-        "random": "random pairs (dense graph)",
-    }
-    for ax, kind in zip(axes, ("local", "random"), strict=True):
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
+    for ax, kind in zip(axes, SIZES, strict=True):
         sizes = SIZES[kind]
         times = [[] for _ in names]
         for n in sizes:
@@ -143,7 +154,9 @@ def draw(runs, filename, ylabel, names):
             )
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_title(titles[kind], fontsize=10)
+        ax.set_xlim(*XLIM)
+        ax.set_ylim(*YLIM)
+        ax.set_title(TITLES[kind], fontsize=10)
         ax.set_xlabel("qubits")
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_ylabel(ylabel)
@@ -172,8 +185,8 @@ def main():
         (
             "GraphRegister",
             "GraphRegister, fast CZ",
-            "TableauSimulator",
-            "TableauSimulator, measuring one by one",
+            "TableauSimulator, measure_many()",
+            "TableauSimulator, measure()",
         ),
     )
 

@@ -151,7 +151,7 @@ make different trade-offs:
 | Circuits | the same text format | the same text format |
 
 Which one is faster depends on the circuit, and mostly on the degree: the number of
-neighbors a qubit has in the graph. The charts below use two kinds of random Clifford
+neighbors a qubit has in the graph. The charts below use three kinds of Clifford
 circuit on $n$ qubits:
 
 - **Local circuit (small degree).** The qubits sit on a line, and CZs act only between
@@ -163,8 +163,10 @@ circuit on $n$ qubits:
   random from the whole register and followed by a random $S$, $H$ or $\sqrt{X}$ on a
   random qubit. A graph is *dense* when the degree grows in proportion to $n$. Here each
   qubit ends up joined to about a quarter of the others.
+- **All pairs (complete graph).** There is one CZ on every pair of qubits and no other
+  gate. Every qubit is joined to all the others, so no graph has more edges.
 
-Both start with an $H$ on every qubit and end by measuring every fourth one. These are
+All three start with an $H$ on every qubit and end by measuring every fourth one. These are
 the degrees just before the measurements, with the default CZ:
 
 | Circuit | Qubits | Average degree | Largest degree |
@@ -173,39 +175,50 @@ the degrees just before the measurements, with the default CZ:
 | Local | 25,600 | 3.2 | 19 |
 | Random pairs | 100 | 24 | 49 |
 | Random pairs | 3,200 | 859 | 1,328 |
+| All pairs | $n$ | $n - 1$ | $n - 1$ |
 
-This chart times both simulators on one machine. In local circuits, Stim is
-faster on small registers and GraphSim on large ones. With the default CZ, GraphSim takes the lead between 1,600 and 3,200 qubits, and with [fast
-CZ](/reference/settings.md) between 800 and 1,600. At 25,600 qubits it is about 25
-times faster than Stim in this run, and with fast CZ about 60 times; the exact numbers
-change from run to run and between machines. With random pairs, Stim stays far ahead:
+This chart times both simulators on one machine. The numbers change from run to run and
+between machines.
 
-![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
+- In local circuits, Stim is faster on small registers and GraphSim on large ones.
+  GraphSim takes the lead between 800 and 1,600 qubits. At 25,600 qubits it is about 50
+  times faster than Stim, and with [fast CZ](/reference/settings.md) about 80 times.
+- With random pairs, Stim is faster at every size: 13 times at 3,200 qubits, or 4 times
+  against fast CZ.
+- With all pairs, the two are close. Stim is up to 2 times faster than the default CZ,
+  and fast CZ is up to 1.7 times faster than Stim.
+
+![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits, random pairs and all pairs](/images/states/stim-comparison.png)
 
 The chart above runs a whole circuit in one call. When you call one method per gate
 from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
 `TableauSimulator`, the calls themselves take time too. This chart times the same
 kinds of circuit that way: both simulators get the same list of calls, such as
-`reg.CZ(0, 1)` and `sim.cz(0, 1)`, and the time for one circuit is the total for making the simulator and all of its calls.
-The only single-qubit gates are $S$ and $H$.
+`reg.CZ(0, 1)` and `sim.cz(0, 1)`, and the time for one circuit is the total for making
+the simulator and all of its calls. The only single-qubit gates are $S$ and $H$.
 
 ![Time to simulate random circuits with one method call per gate, with GraphRegister and with Stim's TableauSimulator, against the number of qubits](/images/states/stim-comparison-api.png)
 
-`GraphRegister` is faster for local circuits at every size here, 20 to 30 times at
-25,600 qubits. For random pairs, Stim is ahead at every size, or from 800 qubits on
-with fast CZ. That is with Stim measuring all the qubits in one `measure_many` call. With
-one `measure` call per qubit (the dotted line), as when later gates depend on each result, Stim reworks
-its whole tableau every time, and `GraphRegister` is faster on local circuits by about
-90 times at 1,600 qubits.
+Stim has two lines, because it can measure all the qubits in one `measure_many()` call
+or one at a time with `measure()`, as when later gates depend on each result. Each
+`measure()` call reworks the whole tableau. Against `measure_many()`:
 
-The reason is the degree $d$ from the sections above: the graph way pays off when
-qubits keep few neighbors. {cite:t}`anders2006` expect this for quantum error
+- In local circuits, `GraphRegister` is faster at every size, about 40 times at 25,600
+  qubits.
+- With random pairs, Stim is ahead from 400 qubits on, or from 1,600 with fast CZ.
+- With all pairs, `GraphRegister` is about 4 times faster.
+
+Many edges alone don't make GraphSim slow. In the complete graph every CZ meets a VOP
+that commutes with it, so it only toggles one edge. The slow case is a dense graph whose
+VOPs keep changing, as with random pairs: then CZs have to rewrite the graph around
+qubits of high degree $d$. So the graph way pays off when qubits keep few neighbors.
+{cite:t}`anders2006` expect this for quantum error
 correction and entanglement purification, where circuits avoid acting on one qubit
 too often so that errors don't spread.
 
 (Both charts are drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
 returning the final register.) So GraphSim is a good fit for large, sparse states, and
-Stim for small or dense ones. GraphSim is also the simulator that keeps the graph, which is what makes drawing a state,
+Stim for dense states with many mixed gates. GraphSim is also the simulator that keeps the graph, which is what makes drawing a state,
 [comparing states exactly](/states/canonical.md) and testing [LC
 equivalence](/states/lc-classes.md) <!-- hidden: and [loss-tolerant decoding](/loss-decoding/idea.md) -->possible. For sampling a circuit many times, GraphSim's [frame
 samplers](/circuits/frame-samplers.md) work the way Stim's do and are
