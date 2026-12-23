@@ -150,27 +150,37 @@ make different trade-offs:
 | What you can read off | the graph, the VOPs, canonical forms, LC equivalence | stabilizers and the tableau |
 | Circuits | the same text format | the same text format |
 
-Which one is faster depends on the circuit. This chart times random Clifford
-circuits on both, on one machine. In *local* circuits, where every qubit stays joined
-to a few neighbors, Stim is faster on small registers and GraphSim on large ones. With
-the default CZ, GraphSim takes the lead between 1,600 and 3,200 qubits, and with [fast
+Which one is faster depends on the circuit, and mostly on the degree: the number of
+neighbors a qubit has in the graph. The charts below use two kinds of random Clifford
+circuit on $n$ qubits:
+
+- **Local circuit (small degree).** The qubits sit on a line, and CZs act only between
+  neighbors on it. There are six layers of CZs, alternating between the pairs
+  (0, 1), (2, 3), ... and (1, 2), (3, 4), .... After each layer, every qubit gets a
+  random $S$, $H$ or $\sqrt{X}$ with probability 0.3. The average degree stays the same
+  however large $n$ is: about 3.
+- **Random pairs (dense graph).** There are $3n$ CZs, each between two qubits picked at
+  random from the whole register and followed by a random $S$, $H$ or $\sqrt{X}$ on a
+  random qubit. A graph is *dense* when the degree grows in proportion to $n$. Here each
+  qubit ends up joined to about a quarter of the others.
+
+Both start with an $H$ on every qubit and end by measuring every fourth one. These are
+the degrees just before the measurements, with the default CZ:
+
+| Circuit | Qubits | Average degree | Largest degree |
+| --- | --- | --- | --- |
+| Local | 100 | 2.7 | 9 |
+| Local | 25,600 | 3.2 | 19 |
+| Random pairs | 100 | 24 | 49 |
+| Random pairs | 3,200 | 859 | 1,328 |
+
+This chart times both simulators on one machine. In local circuits, Stim is
+faster on small registers and GraphSim on large ones. With the default CZ, GraphSim takes the lead between 1,600 and 3,200 qubits, and with [fast
 CZ](/reference/settings.md) between 800 and 1,600. At 25,600 qubits it is about 30
 times faster than Stim in this run, and with fast CZ about 70 times; the exact numbers
-change from run to run and between machines. In circuits with random pairs, the graph
-becomes dense and Stim stays far ahead:
+change from run to run and between machines. With random pairs, Stim stays far ahead:
 
 ![Time to simulate random circuits with GraphSim, GraphSim with fast CZ, and Stim against the number of qubits, for local circuits and for random pairs](/images/states/stim-comparison.png)
-
-The two kinds of circuit differ in the degree, the number of neighbors of a qubit in
-the graph. Both start with an $H$ on every qubit and end by measuring every fourth one:
-
-- *Local* circuits put the qubits on a line and apply six alternating layers of CZs
-  between neighbors. After each layer, every qubit gets a random $S$, $H$ or
-  $\sqrt{X}$ with probability 0.3. Just before the measurements the average degree is
-  about 3 at any size (3.2 at 25,600 qubits, and at most 19).
-- *Random pairs* applies $3n$ CZs, each between two random qubits and followed by a
-  random $S$, $H$ or $\sqrt{X}$ on a random qubit. The average degree grows with the
-  register, to about a quarter of the other qubits (859 at 3,200 qubits).
 
 The chart above runs a whole circuit in one call. When you call one method per gate
 from Python, as with {py:class}`GraphRegister <graphsim.GraphRegister>` and Stim's
@@ -193,7 +203,7 @@ qubits keep few neighbors. {cite:t}`anders2006` expect this for quantum error
 correction and entanglement purification, where circuits avoid acting on one qubit
 too often so that errors don't spread.
 
-(The picture is drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
+(Both charts are drawn by `benchmarks/stim_comparison.py`. GraphSim's time includes
 returning the final register.) So GraphSim is a good fit for large, sparse states, and
 Stim for small or dense ones. GraphSim is also the simulator that keeps the graph, which is what makes drawing a state,
 [comparing states exactly](/states/canonical.md) and testing [LC
